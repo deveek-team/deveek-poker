@@ -1,6 +1,6 @@
 import { RANKS, type Card, type JokerId, type Move } from '@deveek/protocol'
 import { chooseMove } from './bot-strategy'
-import { BOT_PROFILES } from './bot-styles'
+import { botProfileByJoker, botProfileByName } from './bot-styles'
 import { scoreCards } from './cards'
 import type { Table } from './index'
 
@@ -226,7 +226,7 @@ function shouldActivate(
 export function playBot(table: Table, rolls?: Uint32Array<ArrayBuffer>) {
   const p = table.current!
   let view = table.view(p.seat)
-  const profile = BOT_PROFILES.find(({ name }) => name === p.name)
+  const profile = botProfileByJoker(p.joker) ?? botProfileByName(p.name)
   const skill = view.skill
 
   if (skill && !skill.betMax && !skill.dareBetMax && !skill.freezeBet && !skill.check) {

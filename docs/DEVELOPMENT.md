@@ -34,10 +34,10 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 
 1. [客户端](../apps/client/src/network.ts)提交手数、轮次和动作。[协议](../packages/protocol/src/index.ts)定义命令、规则、技能与快照。
 2. [联机房间](../apps/server/src/room.ts)从连接识别玩家，管理计时、重连与补码审批。[命令处理](../packages/poker-engine/src/command.ts)检查权限、轮次和时限。
-3. [牌桌引擎](../packages/poker-engine/src/index.ts)推进牌局，[牌力计算](../packages/poker-engine/src/cards.ts)参与结算。[陪练](../packages/poker-engine/src/bots.ts)按自己的视角结合[求解器](../packages/poker-engine/src/bot-strategy.ts)和[风格](../packages/poker-engine/src/bot-styles.ts)决策。[本地练习](../apps/client/src/practice.ts)复用引擎和命令，并通过独立 Web Worker 调用[GTO 建议](../packages/poker-engine/src/gto.ts)（仅读取玩家可见状态，查看时暂停本地倒计时）。
+3. [牌桌引擎](../packages/poker-engine/src/index.ts)推进牌局，[牌力计算](../packages/poker-engine/src/cards.ts)参与结算。[陪练](../packages/poker-engine/src/bots.ts)按自己的视角结合[求解器](../packages/poker-engine/src/bot-strategy.ts)、[翻前 GTO](../packages/poker-engine/src/gto-preflop.ts)和[24 小丑风格](../packages/poker-engine/src/bot-styles.ts)决策。[本地练习](../apps/client/src/practice.ts)复用引擎和命令，并通过独立 Web Worker 调用[GTO 建议](../packages/poker-engine/src/gto.ts)（仅读取玩家可见状态，查看时暂停本地倒计时）。
 4. 按座位分别调用 `Table.view(seat)`。对手只看到按规则公开的牌，包含主动亮牌、技能亮牌与摊牌。牌堆、私密提示和未公开底牌不得泄露给其他座位。
 5. [下注显示](../apps/client/src/Wagers.tsx)用 `bet` 表示本轮投入，`invested` 表示整手投入，`chips` 表示余额。`last` 只显示动作。[加注](../apps/client/src/Actions.tsx)传本轮目标总额。
-6. 登录和恢复会话时可通过可选的 `joker` 字段读写 `poker_users.joker`。离线修改的头像缓存在本机，下一次登录或恢复会话时同步。普通模式入座和重返时采用玩家头像，超级模式只采用房间内的选牌结果。
+6. 登录和恢复会话时可通过可选的 `joker` 字段读写 `poker_users.joker`。离线修改的头像缓存在本机，下一次登录或恢复会话时同步。普通模式入座和重返时采用玩家头像；陪练在单人练习、普通模式和超级模式均从 24 张非默认小丑中随机分配对应角色，普通模式仅无技能，超级模式由真人三选一选牌、陪练直接沿用自身小丑与技能。
 
 **排查问题**。在[调试页](http://localhost:5173/?debug=1)模拟掉线，核对座位、手数、轮次和原截止时间。日志不记票据和私牌。复现结算问题时给 [table.start(deck)](../packages/poker-engine/src/table.test.ts) 传固定牌序，从庄家左边开始发两圈，每轮公共牌前烧一张。
 
@@ -100,7 +100,7 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 
 #### 如何运行与对照测试
 
-- **一键全量博弈性验收**（默认每档 300 手、超级模式 240 手，覆盖 4 / 6 / 8 人桌，有 `FAIL` 时返回非零退出码）：
+- **一键全量博弈性验收**（默认每档 300 手、超级模式 240 手，覆盖 4 / 6 / 8 人桌；默认按 `os.availableParallelism()` 多线程分片并发，可用 `WORKERS=N` 调整线程数，有 `FAIL` 时返回非零退出码）：
 
   ```sh
   pnpm test:playability

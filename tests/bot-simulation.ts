@@ -68,7 +68,7 @@ for (let start = 0; start < hands; start += 50) {
   const table = new Table({ ...DEFAULT_RULES, stack })
   const profiles = practiceBotOrder(random(seed + start))
   const hero = table.add({ name: 'Player', joker: 'classic' })
-  for (const { name } of profiles.slice(0, seats - 1)) table.add({ name, joker: 'classic' }, true)
+  for (const { name, joker } of profiles.slice(0, seats - 1)) table.add({ name, joker }, true)
   for (let h = start; h < Math.min(hands, start + 50); h++) {
     // Keep deals independent of the number of actions in previous hands.
     const deal = random(seed + h * 13457)

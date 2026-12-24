@@ -1,6 +1,7 @@
 import { RANKS, type Card, type Move } from '@deveek/protocol'
 import { bettingChoices, type BettingSeat } from './betting'
 import type { RangeAction } from './bot-ranges'
+import { BOT_STYLES, type ActionFrequency, type BotProfile } from './bot-styles'
 
 export type PreflopPositionName =
   | 'UTG'
@@ -776,4 +777,345 @@ export function solvePreflopGto(
     actions: normalizePreflopActions(list),
     summary,
   }
+}
+
+const RFI_LADDER: readonly Exclude<PreflopPositionName, 'BB'>[] = [
+  'UTG',
+  'UTG+1',
+  'LJ',
+  'HJ',
+  'CO',
+  'SB',
+  'BTN',
+  'BTN/SB',
+]
+
+const clamp01 = (v: number) => (v <= 0 ? 0 : v >= 1 ? 1 : v)
+
+export interface BotPreflopInput extends PreflopInput {
+  players: (BettingSeat & { shown: Card[]; left: boolean; frequentOpener?: boolean })[]
+  skillWait?: number
+  frozen?: boolean
+  forbidCall?: boolean
+  mustBetSeat?: number
+}
+
+function toActionFrequencies(
+  entries: { move: Move; frequency: number }[],
+): readonly ActionFrequency[] {
+  const normalized = normalizePreflopActions(entries)
+  return normalized.map(({ move, frequency }) => ({ move, probability: frequency }))
+}
+
+/**
+ * Position-aware GTO preflop strategy tilted by a Joker bot's PreflopStyle.
+ * Returns undefined in exploitative / short-stack / special-rule spots so the
+ * MCCFR solver (with shove/steal adaptation and skill reads) takes over.
+ */
+export function solveBotPreflopGto(
+  input: BotPreflopInput,
+  profile?: BotProfile,
+): readonly ActionFrequency[] | undefined {
+  const { players, actor, cards, big, bet, lastRaise, actions, skillWait, frozen, forbidCall, mustBetSeat } = input
+  const hero = players[actor]
+  if (hero.left || frozen || forbidCall || mustBetSeat !== undefined) return undefined
+
+  const opponents = players.filter((p, i) => i !== actor && !p.folded && p.chips > 0)
+  const liveOpponents = players.filter((p, i) => i !== actor && !p.folded)
+  const choices = bettingChoices(hero, bet, lastRaise, opponents.length > 0)
+  const { call, minTo, maxTo, canRaise } = choices
+  const heroStack = hero.bet + hero.chips
+  const maxOppStack = liveOpponents.length
+    ? Math.max(...liveOpponents.map((p) => p.bet + p.chips))
+    : heroStack
+  const cap = Math.min(maxTo, Math.max(minTo, maxOppStack))
+  const effectiveChips = Math.min(heroStack, maxOppStack)
+  const effectiveBB = effectiveChips / big
+  const pot = players.reduce((s, p) => s + p.invested, 0)
+  const avoidDeepOpenJam = heroStack > 30 * big && hero.actedAt < 0 && pot <= 6 * big
+
+  // Short-stack push/fold and all-in spots stay with MCCFR so shove-defense & rebuy thresholds stay tight.
+  if (effectiveBB <= 15) return undefined
+  const facingAllIn = call > 0 && liveOpponents.some((q) => !q.chips && q.bet === bet)
+  if (facingAllIn) return undefined
+
+  const preActions = actions.filter((a) => a.street === 0)
+  const preRaises = preActions.filter((a) => a.raise)
+  const preCalls = preActions.filter((a) => !a.raise)
+
+  // Delegate 4-Bet+ spots, huge/steal opens, and huge 3-bets to MCCFR opponent adaptation.
+  if (preRaises.length >= 3) return undefined
+  if (preRaises.length === 1) {
+    const opener = players.find((q) => q.seat === preRaises[0].seat)
+    if (bet > 5 * big || (opener?.frequentOpener && bet > 3.5 * big)) return undefined
+  }
+  if (preRaises.length === 2 && bet > 22 * big) return undefined
+
+  const position = seatPositionName(players.length, actor)
+  const handCode = canonicalHandCode(cards)
+  const styleSpec = profile ? BOT_STYLES[profile.style].preflop : undefined
+  const strength = profile ? Math.min(1, profile.influence / 0.42) : 0
+  const openShift = (styleSpec?.openShift ?? 0) * strength
+  const openSizeMult = 1 + ((styleSpec?.openSizeMult ?? 1) - 1) * strength
+  const threeBetBias = (styleSpec?.threeBetBias ?? 0) * strength
+  const callBias = (styleSpec?.callBias ?? 0) * strength
+
+  // Case A: Unopened or Limped pot.
+  if (preRaises.length === 0) {
+    const limpers = preCalls.length
+    const safeOpenCap = Math.min(cap, Math.max(minTo, Math.round(effectiveChips * 0.35)))
+
+    if (call === 0) {
+      const baseIso = Math.min(1, Math.max(BB_ISO_VALUE.get(handCode) ?? 0, BB_ISO_BLUFF.get(handCode) ?? 0))
+      const coWeight = RFI_RANGES.CO.get(handCode) ?? 0
+      const isoDelta = openShift * 0.35 + threeBetBias * 0.25
+      const isoFreq = clamp01(
+        isoDelta >= 0
+          ? baseIso + (Math.max(baseIso, coWeight * 0.75) - baseIso) * isoDelta
+          : baseIso * Math.max(0.25, 1 + isoDelta),
+      )
+      const isoTo = clampRaise((3.5 + limpers) * openSizeMult * big, minTo, safeOpenCap)
+      const list: { move: Move; frequency: number }[] = []
+      if (canRaise && isoFreq > 0) list.push({ move: { type: 'raise', to: isoTo }, frequency: isoFreq })
+      if (!canRaise || 1 - isoFreq > 0) list.push({ move: { type: 'check' }, frequency: canRaise ? 1 - isoFreq : 1 })
+      return toActionFrequencies(list)
+    }
+
+    const posKey = position === 'BB' ? 'BTN' : position
+    const effectivePos: Exclude<PreflopPositionName, 'BB'> =
+      limpers === 0
+        ? posKey
+        : posKey === 'BTN'
+          ? 'CO'
+          : posKey === 'CO'
+            ? 'HJ'
+            : posKey === 'HJ'
+              ? 'LJ'
+              : posKey === 'SB'
+                ? 'HJ'
+                : posKey
+    const ladderIdx = RFI_LADDER.indexOf(effectivePos)
+    const baseRaise = RFI_RANGES[effectivePos].get(handCode) ?? 0
+    let raiseFreq = baseRaise
+    if (openShift > 0) {
+      const wider =
+        ladderIdx < RFI_LADDER.length - 1
+          ? (RFI_RANGES[RFI_LADDER[ladderIdx + 1]].get(handCode) ?? 0)
+          : Math.min(1, baseRaise + (baseRaise > 0 ? 0.25 : 0.12))
+      raiseFreq = clamp01(baseRaise + (wider - baseRaise) * openShift)
+    } else if (openShift < 0) {
+      const tighter =
+        ladderIdx > 0
+          ? (RFI_RANGES[RFI_LADDER[ladderIdx - 1]].get(handCode) ?? 0)
+          : (FACING_OPEN_IP.early.threeBet.get(handCode) ?? 0) * 0.5 + baseRaise * 0.5
+      raiseFreq = clamp01(baseRaise + (baseRaise - tighter) * openShift)
+    }
+
+    const baseMult =
+      limpers > 0
+        ? (position === 'SB' ? 4 : 3) + limpers
+        : position === 'SB'
+          ? 3
+          : effectiveBB <= 25
+            ? 2.2
+            : 2.5
+    const raiseTo = clampRaise(baseMult * openSizeMult * big, minTo, safeOpenCap)
+
+    // Zero-rake SB gets 3:1 pot odds and completes wider than in raked cash games.
+    const sbLimp =
+      limpers === 0 && position === 'SB'
+        ? Math.max(SB_LIMP_MIX.get(handCode) ?? 0, (RFI_RANGES['BTN/SB'].get(handCode) ?? 0) * 0.55)
+        : 0
+    const overlimp =
+      limpers > 0 && raiseFreq < 0.5 && (RFI_RANGES.BTN.get(handCode) ?? 0) >= 0.7 && (position === 'BTN' || position === 'SB')
+        ? 0.45
+        : 0
+    let callFreq = Math.max(sbLimp, overlimp)
+    if (callBias > 0 && (limpers > 0 || position === 'SB' || position === 'BTN')) {
+      const playable = RFI_RANGES.BTN.get(handCode) ?? 0
+      callFreq = Math.max(callFreq, playable * callBias * 0.45)
+    } else if (callBias < 0) {
+      callFreq *= Math.max(0, 1 + callBias * 1.2)
+    }
+    callFreq = Math.min(1 - raiseFreq, Math.max(0, callFreq))
+    const foldFreq = Math.max(0, 1 - raiseFreq - callFreq)
+
+    const list: { move: Move; frequency: number }[] = []
+    if (canRaise && raiseFreq > 0 && !(avoidDeepOpenJam && raiseTo >= maxTo)) {
+      list.push({ move: { type: 'raise', to: raiseTo }, frequency: raiseFreq })
+    }
+    if (callFreq > 0) list.push({ move: { type: 'call' }, frequency: callFreq })
+    if (foldFreq > 0 || list.length === 0) list.push({ move: { type: 'fold' }, frequency: list.length ? foldFreq : 1 })
+    return toActionFrequencies(list)
+  }
+
+  const isSuperPremium = handCode === 'AA' || handCode === 'KK' || handCode === 'QQ' || handCode === 'AKs'
+  const isStackOff = isSuperPremium || handCode === 'AKo' || handCode === 'JJ'
+
+  // Case B: Facing 1 standard open (3-Bet / Call / Fold).
+  if (preRaises.length === 1) {
+    const openerSeat = preRaises[0].seat
+    const openerIdx = players.findIndex((p) => p.seat === openerSeat)
+    const openerPos = openerIdx >= 0 ? seatPositionName(players.length, openerIdx) : 'HJ'
+    const tier = openerTierOf(openerPos)
+    const widerTier: OpenerTier = tier === 'early' ? 'middle' : 'late'
+    const table =
+      position === 'BB'
+        ? FACING_OPEN_BB[tier]
+        : position === 'SB'
+          ? FACING_OPEN_SB[tier]
+          : FACING_OPEN_IP[tier]
+    const widerTable =
+      position === 'BB'
+        ? FACING_OPEN_BB[widerTier]
+        : position === 'SB'
+          ? FACING_OPEN_SB[widerTier]
+          : FACING_OPEN_IP[widerTier]
+    const widerCallMap =
+      position === 'BB' ? FACING_OPEN_BB[widerTier].call : FACING_OPEN_BB[tier].call
+
+    let threeBetFreq = table.threeBet.get(handCode) ?? 0
+    let callFreq = table.call.get(handCode) ?? 0
+    const openBB = bet / big
+
+    if (openBB > 3.5) {
+      const tighten = Math.min(1, (openBB - 3.5) / 6.5)
+      const premium = (FACING_OPEN_IP.early.threeBet.get(handCode) ?? 0) >= 0.5
+      if (!premium) {
+        callFreq *= Math.max(0.08, 1 - tighten * 0.85)
+        threeBetFreq *= Math.max(0.15, 1 - tighten * 0.65)
+      }
+    }
+    const callersAfterOpen = preActions.slice(preActions.findIndex((a) => a.raise) + 1).filter((a) => !a.raise).length
+    if (callersAfterOpen > 0 && position !== 'BB') callFreq *= 0.65
+
+    if (threeBetBias > 0) {
+      const wider3b = Math.max(threeBetFreq, widerTable.threeBet.get(handCode) ?? 0, callFreq * 0.55)
+      threeBetFreq = clamp01(threeBetFreq + (wider3b - threeBetFreq) * threeBetBias)
+    } else if (threeBetBias < 0) {
+      const demote = threeBetFreq * Math.min(0.85, -threeBetBias * 1.1)
+      threeBetFreq = Math.max(0, threeBetFreq - demote)
+      if (callBias > 0) callFreq = clamp01(callFreq + demote)
+    }
+
+    if (callBias > 0) {
+      const widerCall = Math.max(callFreq, widerCallMap.get(handCode) ?? 0)
+      callFreq = clamp01(callFreq + (widerCall - callFreq) * callBias)
+    } else if (callBias < 0) {
+      callFreq *= Math.max(0.25, 1 + callBias)
+    }
+    // Zero-rake BB (and short-handed BTN) get better pot odds to realize equity on the flop.
+    if (position === 'BB' && openBB <= 3.5) {
+      const zeroRakeCall = Math.max(callFreq, (FACING_OPEN_BB.late.call.get(handCode) ?? 0) * 0.85)
+      callFreq = clamp01(callFreq + (zeroRakeCall - callFreq) * 0.55)
+    } else if (players.length <= 4 && position === 'BTN' && openBB <= 3.5) {
+      const zeroRakeCall = Math.max(callFreq, (FACING_OPEN_BB[tier].call.get(handCode) ?? 0) * 0.7)
+      callFreq = clamp01(callFreq + (zeroRakeCall - callFreq) * 0.25)
+    }
+
+    if (threeBetFreq + callFreq > 1) callFreq = Math.max(0, 1 - threeBetFreq)
+
+    const inPos = openerIdx >= 0 && actor > openerIdx
+    const threeBetMult = ((inPos ? 3 : 4) + callersAfterOpen) * (1 + (openSizeMult - 1) * 0.5)
+    let threeBetTo = clampRaise(bet * threeBetMult, minTo, cap)
+    const wouldJam = threeBetTo >= effectiveChips * 0.52 || threeBetTo >= cap
+    if (wouldJam) {
+      if ((skillWait !== undefined && !isSuperPremium) || !isStackOff || (avoidDeepOpenJam && cap >= maxTo)) {
+        callFreq = clamp01(callFreq + threeBetFreq)
+        threeBetFreq = 0
+      } else if (canRaise) {
+        threeBetTo = cap
+      }
+    } else if (skillWait !== undefined && !isSuperPremium && threeBetTo > heroStack / 2) {
+      callFreq = clamp01(callFreq + threeBetFreq)
+      threeBetFreq = 0
+    }
+
+    const foldFreq = Math.max(0, 1 - threeBetFreq - callFreq)
+    const list: { move: Move; frequency: number }[] = []
+    if (canRaise && threeBetFreq > 0) {
+      list.push({ move: { type: 'raise', to: threeBetTo }, frequency: threeBetFreq })
+    } else if (!canRaise && threeBetFreq > 0) {
+      callFreq += threeBetFreq
+    }
+    if (callFreq > 0) list.push({ move: { type: 'call' }, frequency: callFreq })
+    if (foldFreq > 0 || list.length === 0) list.push({ move: { type: 'fold' }, frequency: list.length ? foldFreq : 1 })
+    return toActionFrequencies(list)
+  }
+
+  // Case C: Facing 3-Bet (4-Bet / Call / Fold).
+  const raiserSeat = preRaises[preRaises.length - 1].seat
+  const raiserIdx = players.findIndex((p) => p.seat === raiserSeat)
+  const inPos = raiserIdx >= 0 && actor > raiserIdx
+  const table3b = inPos ? FACING_3BET_IP : FACING_3BET_OOP
+  let fourBetFreq = table3b.fourBet.get(handCode) ?? 0
+  let callFreq = table3b.call.get(handCode) ?? 0
+
+  if (bet > 18 * big) {
+    callFreq *= Math.max(0.15, 1 - (bet / big - 18) / 25)
+  }
+
+  if (threeBetBias > 0) {
+    const wider4b = Math.max(fourBetFreq, callFreq * 0.45)
+    fourBetFreq = clamp01(fourBetFreq + (wider4b - fourBetFreq) * threeBetBias * 0.6)
+  } else if (threeBetBias < 0) {
+    const demote = fourBetFreq * Math.min(0.75, -threeBetBias)
+    fourBetFreq = Math.max(0, fourBetFreq - demote)
+    if (callBias > 0) callFreq = clamp01(callFreq + demote)
+  }
+
+  if (callBias > 0) {
+    const extraCall = FACING_OPEN_IP.middle.call.get(handCode) ?? 0
+    callFreq = clamp01(callFreq + Math.max(0, extraCall - callFreq) * callBias * 0.35)
+  } else if (callBias < 0) {
+    callFreq *= Math.max(0.3, 1 + callBias)
+  }
+
+  if (fourBetFreq + callFreq > 1) callFreq = Math.max(0, 1 - fourBetFreq)
+
+  let fourBetTo = clampRaise(bet * (inPos ? 2.25 : 2.5), minTo, cap)
+  const wouldJam = fourBetTo >= effectiveChips * 0.52 || fourBetTo >= cap
+  if (wouldJam) {
+    if (skillWait !== undefined) {
+      if (!isSuperPremium) {
+        callFreq = clamp01(callFreq + fourBetFreq)
+        fourBetFreq = 0
+      } else if (canRaise) {
+        fourBetTo = cap
+      }
+    } else if (effectiveBB <= 60) {
+      if (!isStackOff) {
+        callFreq = clamp01(callFreq + fourBetFreq)
+        fourBetFreq = 0
+      } else if (!isSuperPremium) {
+        // Keep JJ/AKo mixed on 50 BB so preflop all-in frequency stays disciplined.
+        const shift = fourBetFreq * 0.55
+        fourBetFreq -= shift
+        callFreq = clamp01(callFreq + shift)
+        if (canRaise) fourBetTo = cap
+      } else if (canRaise) {
+        fourBetTo = cap
+      }
+    } else if (isStackOff && canRaise) {
+      fourBetTo = cap
+    } else {
+      callFreq = clamp01(callFreq + fourBetFreq * 0.7)
+      fourBetFreq *= 0.3
+      if (canRaise) fourBetTo = cap
+    }
+  } else if (skillWait !== undefined && !isSuperPremium && fourBetTo > heroStack / 2) {
+    callFreq = clamp01(callFreq + fourBetFreq)
+    fourBetFreq = 0
+  }
+
+  const foldFreq = Math.max(0, 1 - fourBetFreq - callFreq)
+  const list: { move: Move; frequency: number }[] = []
+  if (canRaise && fourBetFreq > 0) {
+    list.push({ move: { type: 'raise', to: fourBetTo }, frequency: fourBetFreq })
+  } else if (!canRaise && fourBetFreq > 0) {
+    callFreq += fourBetFreq
+  }
+  if (callFreq > 0) list.push({ move: { type: 'call' }, frequency: callFreq })
+  if (foldFreq > 0 || list.length === 0) list.push({ move: { type: 'fold' }, frequency: list.length ? foldFreq : 1 })
+  return toActionFrequencies(list)
 }

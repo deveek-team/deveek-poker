@@ -208,8 +208,11 @@ export class Table {
     ensure(this.players.length < this.rules.limit, '房间已满')
     let seat = 0
     while (this.players.some((p) => p.seat === seat)) seat++
-    // In skills rooms only the draft may assign a non-default Joker.
-    const seatProfile = this.rules.mode === 'skills' ? { ...profile, joker: DEFAULT_JOKER } : profile
+    // Humans draft their skill Joker before the first deal; bots keep their assigned SkillJoker.
+    const seatProfile =
+      this.rules.mode === 'skills' && (!bot || profile.joker === DEFAULT_JOKER)
+        ? { ...profile, joker: DEFAULT_JOKER }
+        : profile
     const p = player(seat, seatProfile, this.rules.stack, bot, this.nextPlayerId++)
     this.players.push(p)
     this.players.sort((a, b) => a.seat - b.seat)

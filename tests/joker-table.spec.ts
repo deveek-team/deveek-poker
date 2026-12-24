@@ -2,7 +2,7 @@ import { testToken } from './test-token'
 import type { Page } from '@playwright/test'
 import { test, expect, login } from './fixtures'
 import { Client, type Room } from '@colyseus/sdk'
-import { JOKERS, MAX_SEATS, type Snapshot } from '@deveek/protocol'
+import { JOKERS, JOKER_SKILLS, MAX_SEATS, SKILL_JOKERS, type SkillJoker, type Snapshot } from '@deveek/protocol'
 import { mkdirSync, writeFileSync } from 'node:fs'
 const btn = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 const sizes = [
@@ -89,11 +89,69 @@ test('the home portrait is keyboard-selectable and follows the player into a cla
   await page.setViewportSize({ width: 667, height: 375 })
   await btn(page, '开始游戏').click()
   await expect(page.locator('.my-profile img.avatar')).toHaveAttribute('src', '/art/prism.png')
-  await expect(page.locator('.seat img.avatar')).toHaveAttribute('src', '/art/classic.png')
+  const botSrc = await page.locator('.seat img.avatar').getAttribute('src')
+  expect(botSrc).not.toBe('/art/classic.png')
+  expect(botSrc).not.toBe('/art/prism.png')
+  const botJoker = botSrc?.match(/^\/art\/([a-z]+)\.png$/)?.[1] as SkillJoker
+  expect(SKILL_JOKERS).toContain(botJoker)
   await page.locator('.my-profile .avatar').click()
   await expect(page.locator('.seat-detail')).toContainText('幻彩小丑')
   await expect(page.locator('.joker-detail')).toHaveCount(0)
   await expect(page.locator('.seat-cards .card')).toHaveCount(2)
+  await btn(page, '关闭').click()
+  await page.locator('.seat .avatar').click()
+  await expect(page.locator('.seat-detail')).toContainText(JOKERS.find((j) => j.id === botJoker)!.name)
+  await expect(page.locator('.joker-detail')).toHaveCount(0)
+})
+
+test('bots use distinct random non-default Jokers in practice and skills rooms', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 })
+  await page.goto('/')
+  await login(page)
+  await btn(page, '单人练习').click()
+  await btn(page, '开始练习').click()
+  await expect(page.locator('.seat')).toHaveCount(3)
+  const practiceSrcs = await page.locator('.seat img.avatar').evaluateAll((nodes) =>
+    nodes.map((n) => n.getAttribute('src')),
+  )
+  expect(new Set(practiceSrcs).size).toBe(3)
+  for (const src of practiceSrcs) {
+    expect(src).not.toBe('/art/classic.png')
+    const id = src?.match(/^\/art\/([a-z]+)\.png$/)?.[1] as SkillJoker
+    expect(SKILL_JOKERS).toContain(id)
+  }
+  await page.locator('.seat .avatar').first().click()
+  await expect(page.locator('.joker-detail')).toHaveCount(0)
+  await btn(page, '关闭').click()
+  await btn(page, '离开房间').click()
+  await btn(page, '离开').click()
+
+  await btn(page, '创建房间').click()
+  await btn(page, '超级模式').click()
+  await page.getByRole('dialog').getByRole('button', { name: '创建房间' }).click()
+  await btn(page, '添加陪练').click()
+  await expect(page.locator('.entry:not(.own)')).toHaveCount(1)
+  await btn(page, '添加陪练').click()
+  await expect(page.locator('.entry:not(.own)')).toHaveCount(2)
+  const lobbyBots = await page.locator('.entry:not(.own) img.avatar').evaluateAll((nodes) =>
+    nodes.map((n) => n.getAttribute('src')),
+  )
+  expect(lobbyBots).toHaveLength(2)
+  expect(new Set(lobbyBots).size).toBe(2)
+  for (const src of lobbyBots) {
+    expect(src).not.toBe('/art/classic.png')
+    expect(SKILL_JOKERS).toContain(src?.match(/^\/art\/([a-z]+)\.png$/)?.[1] as SkillJoker)
+  }
+  await btn(page, '开始游戏').click()
+  await page.getByRole('dialog', { name: '选择本局小丑' }).locator('.joker-draft button').first().click()
+  await expect(page.locator('.seat')).toHaveCount(2)
+  const tableBots = await page.locator('.seat img.avatar').evaluateAll((nodes) =>
+    nodes.map((n) => n.getAttribute('src')),
+  )
+  expect(new Set(tableBots)).toEqual(new Set(lobbyBots))
+  const firstId = tableBots[0]!.match(/^\/art\/([a-z]+)\.png$/)![1] as SkillJoker
+  await page.locator('.seat .avatar').first().click()
+  await expect(page.locator('.joker-detail')).toContainText(JOKER_SKILLS[firstId].name)
 })
 async function checkLayout(page: Page, stage: string, engine: string) {
   const problems: string[] = []

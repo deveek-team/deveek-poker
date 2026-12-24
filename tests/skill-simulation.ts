@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { botRebuyFloor, Table } from '@deveek/poker-engine'
 import { playBot } from '@deveek/poker-engine/bots'
 import { DEFAULT_RULES, SKILL_JOKERS, JOKER_RECOVERY } from '@deveek/protocol'
-import { BOT_PROFILES } from '../packages/poker-engine/src/bot-styles'
+import { botProfileByJoker } from '../packages/poker-engine/src/bot-styles'
 import { solve } from '../packages/poker-engine/src/cards'
 import { pack } from './oracle'
 
@@ -61,9 +61,10 @@ const stats = {
 for (let offset = 0; offset < hands; offset += 20) {
   const t = new Table({ ...DEFAULT_RULES, mode: 'skills' })
   for (let i = 0; i < seats; i++) {
-    const p = t.add({ name: BOT_PROFILES[i].name, joker: 'classic' }, true)
     // Rotate through the entire pool without draft selection bias.
-    p.joker = SKILL_JOKERS[((offset / 20) * seats + i) % SKILL_JOKERS.length]
+    const joker = SKILL_JOKERS[((offset / 20) * seats + i) % SKILL_JOKERS.length]
+    const profile = botProfileByJoker(joker)!
+    t.add({ name: profile.name, joker: profile.joker }, true)
   }
   for (let h = offset; h < Math.min(hands, offset + 20); h++) {
     const random = rng(seed + h * 74231)

@@ -3,7 +3,8 @@ import { test, expect, login } from './fixtures'
 import {createServer} from 'node:http'
 import {once} from 'node:events'
 import type {AddressInfo} from 'node:net'
-import { HAND_NAMES, JOKER_SKILLS, MAX_SEATS, type SkillJoker } from '@deveek/protocol'
+import { HAND_NAMES, JOKER_SKILLS, MAX_SEATS, SKILL_JOKERS, type SkillJoker } from '@deveek/protocol'
+import { BOT_PROFILES } from '@deveek/poker-engine/command'
 import { setPracticeDeck } from './practice-deck'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -728,8 +729,13 @@ test('practice chooses the seat count and redraws opponents for a new room', asy
   await button(page, '开始练习').click()
   await expect(names).toHaveCount(MAX_SEATS - 1)
   expect((await names.allTextContents()).sort()).toEqual(
-    ['黑桃七', '薄荷汽水', '日落', '月光', '小红帽', '绿豆冰', '大橘'].sort(),
+    BOT_PROFILES.slice(1, MAX_SEATS).map((p) => p.name).sort(),
   )
+  const avatars = await page.locator('.seat img.avatar').evaluateAll((nodes) =>
+    nodes.map((n) => n.getAttribute('src')?.match(/^\/art\/([a-z]+)\.png$/)?.[1]),
+  )
+  expect(new Set(avatars).size).toBe(MAX_SEATS - 1)
+  for (const id of avatars) expect(SKILL_JOKERS).toContain(id)
 })
 
 async function dealPracticeHand(page: Page, flopCard: string) {
@@ -875,7 +881,7 @@ test('the felt follows confirmed hands and returns to default on the next deal',
   await button(page, '跟注 20').click()
   for (const rank of ['1', '3', '7']) {
     await expect(felt).toHaveAttribute('data-rank', rank, { timeout: 12000 })
-    await button(page, '过牌').click()
+    await page.getByRole('button', { name: /^(过牌|跟注)/ }).click()
   }
   await expect(page.getByRole('timer')).toBeVisible({ timeout: 20000 })
   await expect(felt).toHaveAttribute('data-rank', '7')

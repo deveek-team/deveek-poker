@@ -1,8 +1,14 @@
-import { DEFAULT_JOKER, type Command } from '@deveek/protocol'
+import { usernameKey, type Command } from '@deveek/protocol'
 import { practiceBotOrder, type BotProfile } from './bot-styles'
 import { ensure, type Player, type Table } from './index'
 
-export { BOT_PROFILES, practiceBotOrder } from './bot-styles'
+export {
+  BOT_PROFILES,
+  BOT_STYLES,
+  botProfileByJoker,
+  botProfileByName,
+  practiceBotOrder,
+} from './bot-styles'
 
 export function execute(
   t: Table,
@@ -61,9 +67,13 @@ export function execute(
     case 'addBot': {
       ensure(t.phase === 'waiting', '请返回房间准备')
       const order = botProfiles ?? practiceBotOrder()
-      const profile = order.find(({ name }) => !t.players.some((q) => q.name === name))
+      const profile =
+        order.find(
+          ({ name, joker }) =>
+            !t.players.some((q) => usernameKey(q.name) === usernameKey(name) || q.joker === joker),
+        ) ?? order.find(({ name }) => !t.players.some((q) => usernameKey(q.name) === usernameKey(name)))
       ensure(profile, '房间已满')
-      t.add({ name: profile.name, joker: DEFAULT_JOKER }, true)
+      t.add({ name: profile.name, joker: profile.joker }, true)
       break
     }
     case 'removeBot': {

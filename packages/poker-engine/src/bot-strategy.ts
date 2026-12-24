@@ -1,8 +1,9 @@
 import { RANKS, type Move } from '@deveek/protocol'
 import { bettingChoices, owesAction, uncalled, type BettingSeat } from './betting'
 import { dealSampler, type BotPosition, type DealSample, type Responses } from './bot-ranges'
-import { styleStrategy, type BotProfile } from './bot-styles'
+import { styleStrategy, type ActionFrequency, type BotProfile } from './bot-styles'
 import { potLayers } from './cards'
+import { solveBotPreflopGto } from './gto-preflop'
 
 interface Seat extends BettingSeat {
   index: number
@@ -397,6 +398,31 @@ export function solveStrategy(position: BotPosition, seed: number) {
   return root.moves.map((move, i) => ({ move, probability: probabilities[i] }))
 }
 
+function blendStrategies(
+  a: readonly ActionFrequency[],
+  b: readonly ActionFrequency[],
+  weightA: number,
+): readonly ActionFrequency[] {
+  const weightB = 1 - weightA
+  const merged: ActionFrequency[] = []
+  const add = (move: Move, probability: number) => {
+    if (probability <= 0) return
+    const existing = merged.find(
+      (item) =>
+        item.move.type === move.type &&
+        (item.move.type !== 'raise' || (move.type === 'raise' && item.move.to === move.to)),
+    )
+    if (existing) existing.probability += probability
+    else merged.push({ move, probability })
+  }
+  for (const item of a) add(item.move, item.probability * weightA)
+  for (const item of b) add(item.move, item.probability * weightB)
+  const total = merged.reduce((sum, item) => sum + item.probability, 0)
+  return total > 0
+    ? merged.map((item) => ({ move: item.move, probability: item.probability / total }))
+    : b
+}
+
 export function chooseMove(
   position: BotPosition,
   profile?: BotProfile,
@@ -408,10 +434,29 @@ export function chooseMove(
     ? Math.max(...opponents.map((q) => q.bet + q.chips))
     : actor.bet + actor.chips
   const allInTo = Math.min(actor.bet + actor.chips, effective)
-  const strategy = styleStrategy(solveStrategy(position, seed), profile, {
+  const preflop = !position.board.length
+  const facingBet = position.bet > actor.bet
+  const base = styleStrategy(solveStrategy(position, seed), profile, {
     allInTo,
-    preflop: !position.board.length,
+    preflop,
+    facingBet,
   })
+  const gtoPreflop =
+    preflop && !position.reads.length
+      ? solveBotPreflopGto(position, profile)
+      : undefined
+  // Blend positional GTO + PreflopStyle with zero-rake MCCFR so bots combine
+  // authentic positional charts and personality with lively zero-rake flop play.
+  const gtoWeight = gtoPreflop
+    ? position.skillWait !== undefined
+      ? profile?.style === 'gtoBalanced'
+        ? 0.26
+        : 0.17
+      : profile?.style === 'gtoBalanced'
+        ? 0.38
+        : 0.25
+    : 0
+  const strategy = gtoPreflop ? blendStrategies(gtoPreflop, base, gtoWeight) : base
   const index = drawIndex(
     Float64Array.from(strategy, (item) => item.probability),
     roll / 2 ** 32,

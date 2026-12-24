@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_RULES, JOKER_RECOVERY, SKILL_JOKERS, type SkillJoker } from '@deveek/protocol'
+import { DEFAULT_JOKER, DEFAULT_RULES, JOKER_RECOVERY, SKILL_JOKERS, type SkillJoker } from '@deveek/protocol'
+import { execute } from './command'
 import { Table } from './index'
 import { solveStrategy } from './bot-strategy'
 
@@ -46,6 +47,34 @@ describe('Joker mode', () => {
       expect(view.skill).toBeUndefined()
     }
     expect(() => classic.move(1, { type: 'raise', to: 40, show: 0 })).toThrow()
+  })
+
+  it('keeps random non-classic Joker bots in both classic (no skills) and skills modes while humans still draft', () => {
+    const classic = new Table(DEFAULT_RULES)
+    const classicHost = classic.add(profile)
+    execute(classic, classicHost, classicHost.seat, 0, { op: 'addBot' })
+    const classicBot = classic.players.find((p) => p.bot)!
+    expect(classicBot.joker).not.toBe(DEFAULT_JOKER)
+    classic.start(deck)
+    expect(classic.phase).toBe('preflop')
+    expect(classic.view(classicBot.seat).players.find((p) => p.bot)?.jokerWait).toBeUndefined()
+    expect(classic.view(classicBot.seat).skill).toBeUndefined()
+
+    const skills = new Table({ ...DEFAULT_RULES, mode: 'skills' })
+    const skillsHost = skills.add(profile)
+    execute(skills, skillsHost, skillsHost.seat, 0, { op: 'addBot' })
+    const skillsBot = skills.players.find((p) => p.bot)!
+    const assigned = skillsBot.joker
+    expect(skillsHost.joker).toBe(DEFAULT_JOKER)
+    expect(assigned).not.toBe(DEFAULT_JOKER)
+    skills.start(deck)
+    expect(skills.phase).toBe('draft')
+    expect(skills.view(skillsHost.seat).draft?.options).toHaveLength(3)
+    expect(skills.view(skillsHost.seat).draft?.remaining).toBe(1)
+    skills.selectJoker(skillsHost, skills.view(skillsHost.seat).draft!.options[0])
+    expect(skills.phase).toBe('preflop')
+    expect(skillsBot.joker).toBe(assigned)
+    expect(skills.view(skillsBot.seat).players.find((p) => p.bot)?.jokerWait).toBe(0)
   })
 
   it('offers three private choices, locks first-deal seats, and carries picks into later hands', () => {

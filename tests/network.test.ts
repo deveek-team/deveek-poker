@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, it, expect } from 'vitest'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Client, type Room } from '@colyseus/sdk'
-import { DEFAULT_RULES, MAX_SEATS, type Snapshot, type Command } from '@deveek/protocol'
+import { DEFAULT_JOKER, DEFAULT_RULES, MAX_SEATS, type Snapshot, type Command } from '@deveek/protocol'
+import { BOT_PROFILES, botProfileByName } from '@deveek/poker-engine/command'
 
 let proc: ChildProcess
 const port = Number(process.env.TEST_PORT || 26579)
@@ -66,7 +67,16 @@ describe('live rooms', () => {
       for (let i = 2; i < MAX_SEATS; i++) host.send({ op: 'addBot' })
       await until(() => guest.view?.players.length === MAX_SEATS)
       const bots = guest.view.players.filter((p) => p.bot)
-      expect(bots.map((p) => p.name).sort()).toEqual(['薄荷汽水', '日落', '月光', '小红帽', '绿豆冰', '大橘'].sort())
+      const allowedNames = new Set(BOT_PROFILES.map((p) => p.name))
+      expect(bots).toHaveLength(MAX_SEATS - 2)
+      expect(new Set(bots.map((p) => p.name)).size).toBe(MAX_SEATS - 2)
+      expect(new Set(bots.map((p) => p.joker)).size).toBe(MAX_SEATS - 2)
+      for (const bot of bots) {
+        expect(bot.name).not.toBe('黑桃七')
+        expect(allowedNames.has(bot.name)).toBe(true)
+        expect(bot.joker).not.toBe(DEFAULT_JOKER)
+        expect(botProfileByName(bot.name)?.joker).toBe(bot.joker)
+      }
       host.send({ op: 'addBot' })
       await until(() => host.notice)
       expect(host.notice).toContain('房间已满')
@@ -77,7 +87,12 @@ describe('live rooms', () => {
       await until(() => guest.view.players.length === MAX_SEATS - 1)
       host.send({ op: 'addBot' })
       await until(() => guest.view.players.length === MAX_SEATS)
-      expect(guest.view.players[bots[0].seat]).toMatchObject({ bot: true, name: bots[0].name })
+      const replacement = guest.view.players[bots[0].seat]
+      expect(replacement.bot).toBe(true)
+      expect(allowedNames.has(replacement.name)).toBe(true)
+      expect(replacement.joker).not.toBe(DEFAULT_JOKER)
+      expect(botProfileByName(replacement.name)?.joker).toBe(replacement.joker)
+      expect(new Set(guest.view.players.filter((p) => p.bot).map((p) => p.joker)).size).toBe(MAX_SEATS - 2)
       host.send({ op: 'start' })
       await until(() => guest.view.phase === 'preflop')
       expect(guest.view.players.every((p) => p.status === 'playing')).toBe(true)

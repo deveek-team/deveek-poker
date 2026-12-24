@@ -1,5 +1,5 @@
 import { Table, RuleError } from '@deveek/poker-engine'
-import { execute, practiceBotOrder } from '@deveek/poker-engine/command'
+import { execute } from '@deveek/poker-engine/command'
 import { BOT_THINK_MS, playBot } from '@deveek/poker-engine/bots'
 import type { GtoPosition } from '@deveek/poker-engine/gto'
 import { landscape } from './orientation'
@@ -9,7 +9,6 @@ import { DEFAULT_RULES, RulesSchema, type Command, type Profile, type RebuyReque
 export function openPractice(profile:Profile,seats:number,publish:(s:Snapshot)=>void,notice:(text:string)=>void){
   const table=new Table(RulesSchema.parse({...DEFAULT_RULES,limit:seats,stack:2000}))
   const me=table.add(profile)
-  const botProfiles=practiceBotOrder()
   let rebuy:RebuyRequest|undefined
   let scheduled=-1
   let resultTurn=-1
@@ -102,7 +101,7 @@ export function openPractice(profile:Profile,seats:number,publish:(s:Snapshot)=>
       if(cmd.op==='rebuy'){
         if(rebuy?.status==='approved')return
         rebuy={id:(rebuy?.id??0)+1,playerId:me.id,status:'approved'}
-      }else if(cmd.op!=='reviewRebuy')execute(table,me,me.seat,activeDeadline,cmd,botProfiles)
+      }else if(cmd.op!=='reviewRebuy')execute(table,me,me.seat,activeDeadline,cmd)
     }
     catch(e){
       if(!(e instanceof RuleError))throw e
@@ -111,7 +110,7 @@ export function openPractice(profile:Profile,seats:number,publish:(s:Snapshot)=>
     if(wasCoachPaused&&!paused&&scheduled===table.turn)schedule()
     update()
   }
-  for(let i=1;i<table.rules.limit;i++)execute(table,me,me.seat,0,{op:'addBot'},botProfiles)
+  for(let i=1;i<table.rules.limit;i++)execute(table,me,me.seat,0,{op:'addBot'})
   table.start()
   update()
   document.addEventListener('visibilitychange',syncPause)
