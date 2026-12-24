@@ -2,10 +2,15 @@ import { JOKER_RECOVERY, JOKER_SKILLS, jokerOf, type Card } from '@deveek/protoc
 import { Avatar, Face, Modal, Timer } from './common'
 import { useCountdownWarning } from './countdown'
 import type { Send } from './Seats'
-import type { ClientSnapshot } from './network'
+import { emptyPending, type ClientSnapshot, type PendingTracker } from './network'
 
-export function JokerDraft({ v, send }: { v: ClientSnapshot; send: Send }) {
-  useCountdownWarning(v.turn, v.localDeadline)
+export function JokerDraft({ v, send, pending = emptyPending }: {
+  v: ClientSnapshot
+  send: Send
+  pending?: PendingTracker
+}) {
+  const draftPending = pending.has('draft')
+  useCountdownWarning(v.turn, draftPending ? undefined : v.localDeadline)
   return (
     <Modal title="选择本局小丑" className="joker-draft-dialog">
       <div className="joker-draft-note">
@@ -16,11 +21,15 @@ export function JokerDraft({ v, send }: { v: ClientSnapshot; send: Send }) {
         {v.draft!.options.map((id) => {
           const card = jokerOf(id)
           const skill = JOKER_SKILLS[id]
+          const chosen = pending.is('draft', id)
           return (
             <button
               key={id}
               data-sound="tick"
               type="button"
+              disabled={draftPending}
+              data-pending={chosen || undefined}
+              data-slow={(chosen && pending.slow('draft', id)) || undefined}
               aria-label={'选择 ' + card.name}
               aria-description={`${skill.name}。${skill.text}`}
               onClick={() => send({ op: 'selectJoker', turn: v.turn, joker: id })}

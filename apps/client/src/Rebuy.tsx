@@ -5,8 +5,9 @@ import { fmt, Modal } from './common'
 import { ChipStack } from './ChipStack'
 import { chipIcons } from './chips'
 import type { Send } from './Seats'
+import { emptyPending, type PendingTracker } from './network'
 
-type Props = { v: Snapshot; send: Send }
+type Props = { v: Snapshot; send: Send; pending?: PendingTracker }
 
 export function MyChips({ v, chips, send, open }: Props & { chips: number; open: () => void }) {
   const balance = (
@@ -47,13 +48,16 @@ export function MyChips({ v, chips, send, open }: Props & { chips: number; open:
   )
 }
 
-function RebuyButton({ v, send, close }: Props & { close: () => void }) {
+function RebuyButton({ v, send, pending = emptyPending, close }: Props & { close: () => void }) {
   const status = v.rebuy?.status
   const waiting = status === 'pending' || status === 'approved'
+  const submitting = pending.has('rebuy')
   return (
     <button
       className="block green"
-      disabled={waiting}
+      disabled={waiting || submitting}
+      data-pending={submitting || undefined}
+      data-slow={pending.slow('rebuy') || undefined}
       onClick={() => {
         send({ op: 'rebuy' })
         if (v.me !== v.host) close()
@@ -67,6 +71,7 @@ function RebuyButton({ v, send, close }: Props & { close: () => void }) {
 export function RebuyDialog({
   v,
   send,
+  pending: pendingTracker = emptyPending,
   notify,
   visible,
   close,
@@ -107,6 +112,8 @@ export function RebuyDialog({
           <strong>待审批 · {pending.length}</strong>
           {pending.map(({ id, playerId }) => {
             const player = v.players.find((p) => p.id === playerId)!
+            const scope = 'reviewRebuy:' + id
+            const rowPending = pendingTracker.has(scope)
             return (
               <div className="rebuy-row" key={id}>
                 <div>
@@ -119,6 +126,9 @@ export function RebuyDialog({
                 <button
                   className="block"
                   aria-label={'拒绝 ' + player.name}
+                  disabled={rowPending}
+                  data-pending={pendingTracker.is(scope, 'reject') || undefined}
+                  data-slow={pendingTracker.slow(scope, 'reject') || undefined}
                   onClick={() => send({ op: 'reviewRebuy', id, approve: false })}
                 >
                   拒绝
@@ -126,6 +136,9 @@ export function RebuyDialog({
                 <button
                   className="block green"
                   aria-label={'通过 ' + player.name}
+                  disabled={rowPending}
+                  data-pending={pendingTracker.is(scope, 'approve') || undefined}
+                  data-slow={pendingTracker.slow(scope, 'approve') || undefined}
                   onClick={() => send({ op: 'reviewRebuy', id, approve: true })}
                 >
                   通过
@@ -140,7 +153,7 @@ export function RebuyDialog({
           我的补码 <b>+{amount}</b>
           <p role="status">{message ?? (deferred ? '通过后，本手结束时到账' : '通过后立即到账')}</p>
         </div>
-        <RebuyButton v={v} send={send} close={close} />
+        <RebuyButton v={v} send={send} pending={pendingTracker} close={close} />
       </div>
     </Modal>
   )

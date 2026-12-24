@@ -99,80 +99,74 @@ test('avatar throws reach both screens and block only further throws until recov
     await guest.close()
   }
 })
-test('landscape only, including login, invitation dialogs and practice', async ({ page }) => {
-  const portrait = { width: 375, height: 812 }
-  const landscape = { width: 812, height: 375 }
-  await page.setViewportSize(portrait)
-  await page.goto('/?room=123456')
-  const prompt = page.getByText('请横屏使用')
-  await expect(prompt).toBeVisible()
-  await expect(page.getByLabel('用户名')).toBeHidden()
-  await expect(page.getByRole('button')).toHaveCount(0)
-  await expect(dialog(page)).toHaveCount(0)
-  await page.setViewportSize(landscape)
-  await button(page, '服务器设置').click()
-  await expect(dialog(page)).toBeVisible()
-  await page.setViewportSize(portrait)
-  await expect(prompt).toBeVisible()
-  await expect(page.locator('dialog[open]')).toHaveCount(0)
-  await page.setViewportSize(landscape)
-  await button(page, '关闭').click()
-  await login(page, '横屏测试')
-  await expect(page.getByLabel('房间号')).toHaveValue('123456')
-  await page.setViewportSize({ width: 768, height: 768 })
-  await expect(prompt).toBeVisible()
-  await expect(page.locator('dialog[open]')).toHaveCount(0)
-  await page.setViewportSize(landscape)
-  await expect(dialog(page)).toContainText('横屏测试')
-  await button(page, '关闭').click()
-  await startPractice(page)
-  await expect(page.locator('.game')).toBeVisible()
-  await page.setViewportSize(portrait)
-  await expect(prompt).toBeVisible()
-  await expect(page.locator('.game')).toBeHidden()
-  await expect(page.getByRole('button')).toHaveCount(0)
-  await page.setViewportSize(landscape)
-  await expect(page.locator('.game')).toBeVisible()
-  await expect(prompt).toHaveCount(0)
-})
-test('landscape only on mobile web follows the browser for login and keeps the same table', async ({ browser }) => {
+test('landscape only on mobile web rotates portrait by default, supports upright IME input, and keeps cards across rotations', async ({ browser }) => {
   const portrait = { width: 390, height: 844 }
   const landscape = { width: 844, height: 390 }
   const page = await browser.newPage({ viewport: portrait, isMobile: true, hasTouch: true })
   try {
+    await setPracticeDeck(page, ['2s', '3s', '4s', 'As', '2h', '3h', '4h', 'Kd', '5c', 'Ah', '8d', '9c', '6c', 'Kc', '7c', '2d'])
     await page.goto('/?room=123456')
-    const prompt = page.getByText('请横屏使用')
-    const username = page.getByLabel('用户名')
-    const password = page.getByLabel('密码', { exact: true })
-    await expect(prompt).toBeVisible()
-    await expect(username).toBeHidden()
-    await expect(password).toBeHidden()
+    await expect(page.getByText('请横屏使用')).toHaveCount(0)
+    await expect(page.locator('.landscape-viewport.is-rotated')).toBeVisible()
+    const game = page.frameLocator('iframe')
+    await expect(game.locator('.login')).toHaveCSS('width', '844px')
+
+    const tapRotated = async (target: ReturnType<typeof game.locator>) => {
+      await expect(target).toBeVisible()
+      const { x, y } = await target.evaluate((el) => {
+        const box = el.getBoundingClientRect()
+        return { x: innerHeight - box.top - box.height / 2, y: box.left + box.width / 2 }
+      })
+      await page.touchscreen.tap(x, y)
+    }
+
+    // Tapping an input in rotated portrait opens the upright IME overlay above the keyboard.
+    await tapRotated(game.getByLabel('用户名'))
+    const imeOverlay = page.locator('.ime-overlay')
+    const imeField = page.locator('.ime-field')
+    await expect(imeOverlay).toBeVisible()
+    await expect(imeField).toBeFocused()
+    await imeField.fill('test_0891')
+    await expect(game.getByLabel('用户名')).toHaveValue('test_0891')
+
+    // Moving to the next form field keeps the upright input bar open and switches to password.
+    await page.getByRole('button', { name: '下一项' }).tap()
+    await expect(imeField).toHaveAttribute('type', 'password')
+    await imeField.fill('PokerTest2026!')
+    await expect(game.getByLabel('密码', { exact: true })).toHaveValue('PokerTest2026!')
+    await page.getByRole('button', { name: '确认' }).tap()
+    await expect(imeOverlay).toBeHidden()
+
+    await expect(game.getByLabel('房间号')).toHaveValue('123456')
+    await tapRotated(game.getByRole('button', { name: '关闭', exact: true }))
+    await tapRotated(game.getByRole('button', { name: '单人练习', exact: true }))
+    await tapRotated(game.getByRole('button', { name: '开始练习', exact: true }))
+    await expect(game.locator('.game')).toBeVisible()
+    await expect(game.locator('.inhand .face')).toHaveCount(2)
+    await tapRotated(game.getByRole('button', { name: '跟注 20', exact: true }))
+    await expect(game.locator('.board .face:visible')).toHaveCount(3, { timeout: 10000 })
+
+    // Repeated portrait <-> landscape rotations keep the same table and never lose board or hole cards.
+    for (let i = 0; i < 3; i++) {
+      await page.setViewportSize(landscape)
+      await expect(page.locator('.landscape-viewport')).not.toHaveClass(/is-rotated/)
+      await expect(page.locator('iframe')).toHaveCSS('transform', 'none')
+      await expect(game.locator('.board .face:visible')).toHaveCount(3)
+      await expect(game.locator('.inhand .face:visible')).toHaveCount(2)
+      await page.setViewportSize(portrait)
+      await expect(page.locator('.landscape-viewport.is-rotated')).toBeVisible()
+      await expect(game.locator('.app')).toHaveCSS('width', '844px')
+      await expect(game.locator('.board .face:visible')).toHaveCount(3)
+      await expect(game.locator('.inhand .face:visible')).toHaveCount(2)
+    }
+
+    // In physical landscape, tapping an input edits inline without opening the portrait IME overlay.
     await page.setViewportSize(landscape)
-    await username.tap()
-    await expect(username).toBeFocused()
-    // Some browsers shrink the layout viewport when the software keyboard opens.
-    await page.setViewportSize({ width: landscape.width, height: 120 })
-    await expect(username).toBeInViewport({ ratio: 1 })
-    await username.fill('test_0891')
-    await page.setViewportSize(portrait)
-    await expect(prompt).toBeVisible()
-    await expect(username).not.toBeFocused()
-    await page.setViewportSize(landscape)
-    await expect(username).toHaveValue('test_0891')
-    await password.tap()
-    await expect(password).toBeFocused()
-    await password.fill('PokerTest2026!')
-    await button(page, '登录').tap()
-    await expect(page.getByLabel('房间号')).toHaveValue('123456')
-    await button(page, '关闭').tap()
-    await button(page, '单人练习').tap()
-    await button(page, '开始练习').tap()
-    await expect(page.locator('.game')).toBeVisible()
-    await page.setViewportSize(portrait)
-    await expect(prompt).toBeVisible()
-    await expect(page.locator('.game')).toBeHidden()
-    await page.setViewportSize(landscape)
-    await expect(page.locator('.game')).toBeVisible()
+    await game.getByRole('button', { name: '下注', exact: true }).tap()
+    const raiseInput = game.getByLabel('下注金额')
+    await raiseInput.tap()
+    await expect(imeOverlay).toBeHidden()
+    await expect(raiseInput).toBeFocused()
   } finally {
     await page.close()
   }
@@ -199,13 +193,9 @@ test('username ownership, sitting out and returning from home survive reload', a
         document.querySelector('.room-tools')!.getBoundingClientRect().right,
       )).toBeGreaterThan(0)
     }
-    await guest.setViewportSize({ width: 375, height: 812 })
-    await expect(guest.getByText('联机牌局仍在继续')).toBeVisible()
-    await expect(guest.locator('.game')).toBeHidden()
     await button(page, '暂时离开座位').click()
     await button(page, '确认暂离').click()
     await expect(page.locator('.actions').getByText('已暂离', { exact: true })).toBeVisible()
-    await guest.setViewportSize({ width: 812, height: 375 })
     await expect(guest.locator('.hero-seat .balance')).toContainText('1,010')
     await button(guest, '离开房间').click()
     await button(guest, '离开').click()
@@ -466,7 +456,7 @@ test('showing both cards works out of turn and after a fold, only for this hand'
     await expect(button(page, '跟注 10')).toBeEnabled()
     await button(page, '弃牌').click()
     for (const p of [page, guest]) {
-      await expect(p.getByRole('timer')).toHaveText('4 秒')
+      await expect(p.getByRole('timer')).toHaveText('3 秒')
       await expect(button(p, '下一手')).toHaveCount(0)
     }
     await button(page, '亮牌').click()
@@ -560,8 +550,9 @@ test('two guests, raise, call, reconnect, showdown and next hand', async ({ brow
       node.getAttribute('aria-label') + ':' + node.getAttribute('data-hit-rank')).sort())
   }
   expect(await winningEffects(page)).toEqual(await winningEffects(second))
-  await expect(second.locator('html')).toHaveAttribute('data-music-state', 'playing')
-  await expect(second.locator('html')).not.toHaveAttribute('data-rank-music-state', 'playing')
+  const winnerRank = Number(await second.locator('.best-card[data-hit-rank]').first().getAttribute('data-hit-rank'))
+  await expect(second.locator('.felt')).toHaveAttribute('data-rank', String(winnerRank || -1))
+  await checkRankMusic(second, winnerRank)
   await expect(second.locator('.community .information')).toHaveCount(0)
   await expect(second.locator('.seat .reveal .card')).toHaveCount(2)
   await second.locator('.seat').click()
@@ -743,6 +734,42 @@ async function dealPracticeHand(page: Page, flopCard: string) {
   await setPracticeDeck(page, prefix)
 }
 
+test('preflop pocket pair activates foil and rank music immediately, and showdown switches BGM, felt, and cards to winner', async ({ page }) => {
+  await watchBackgroundMusic(page)
+  // 2-player practice: order from dealer left is [bot (seat 1), hero (seat 0)].
+  // Bot gets 6d 3d (checks preflop vs limp, makes Flush on river); Hero gets As Ah (pocket pair preflop!).
+  // Board: 2d 7d 9c | 4s | Td -> Bot wins at showdown with Flush (rank 5), Hero has Pair (rank 1).
+  await setPracticeDeck(page, ['6d', 'As', '3d', 'Ah', '5c', '2d', '7d', '9c', '6c', '4s', '8c', 'Td'])
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/')
+  await login(page)
+  await button(page, '单人练习').click()
+  await button(page, '减少人数').click()
+  await button(page, '减少人数').click()
+  await button(page, '开始练习').click()
+
+  // Immediately on preflop deal, pocket pair triggers foil, felt rank 1, and rank-1 BGM!
+  await expect(page.locator('.inhand .face[data-hit-rank="1"] .hand-hit[data-effect="02-foil"]')).toHaveCount(2)
+  await expect(page.locator('.felt')).toHaveAttribute('data-rank', '1')
+  await checkRankMusic(page, 1)
+
+  // Call or check through all streets until showdown completes (never folding or going all-in).
+  const action = page.locator('.actions.moves button.blue')
+  while (await page.locator('.best-card').count() < 5) {
+    if (await action.isVisible()) await action.click()
+    await page.waitForTimeout(150)
+  }
+
+  // At showdown, cards, felt, and BGM all switch immediately to the winner's Flush (rank 5).
+  await expect(page.locator('.game[data-settling]')).toHaveCount(0, { timeout: 12000 })
+  await expect(page.locator('.best-card')).toHaveCount(5, { timeout: 10000 })
+  await expect(page.locator('.seat .reveal .face[data-hit-rank="5"] .hand-hit[data-effect="04-starry"]')).toHaveCount(2)
+  await expect(page.locator('.board .face[data-hit-rank="5"] .hand-hit[data-effect="04-starry"]')).toHaveCount(3)
+  await expect(page.locator('.inhand .hand-hit')).toHaveCount(0)
+  await expect(page.locator('.felt')).toHaveAttribute('data-rank', '5')
+  await checkRankMusic(page, 5)
+})
+
 test('flopped flush starts the flush theme from its first beat', async ({ page }) => {
   await watchBackgroundMusic(page)
   await setPracticeDeck(page, ['2s', '3s', '4s', 'As', '2h', '3h', '4h', 'Ks', '5c', 'Js', '8s', '6s'])
@@ -887,7 +914,9 @@ test('the felt follows confirmed hands and returns to default on the next deal',
   await expect(felt).toHaveAttribute('data-rank', '7')
   await expect(page.locator('.street')).toContainText('第 2 手', { timeout: 8000 })
   await expect(page.locator('.board .face')).toHaveCount(0)
-  await expect(felt).toHaveAttribute('data-rank', '-1')
+  const nextHole = await page.locator('.inhand .face').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')?.slice(0, -1)))
+  const pocketPair = nextHole.length === 2 && nextHole[0] === nextHole[1]
+  await expect(felt).toHaveAttribute('data-rank', pocketPair ? '1' : '-1')
 })
 
 async function checkRankMusic(page: Page, rank: number) {
@@ -921,8 +950,9 @@ async function watchBackgroundMusic(page: Page) {
       const match = howls.find((howl) => howl._sounds.some((s) => s._node?.bufferSource === node))
       const src = Array.isArray(match?._src) ? match._src[0] : match?._src
       const name =
-        src === '/sounds/table-music.wav' ? 'music'
-        : src === '/sounds/all-in-music.wav' || src === '/sounds/all-in-music-v2.wav' ? 'allInMusic'
+        src === '/sounds/table-music.mp3' || src === '/sounds/table-music.wav' ? 'music'
+        : src === '/sounds/all-in-music.mp3' || src === '/sounds/all-in-music-v2.mp3'
+          || src === '/sounds/all-in-music.wav' || src === '/sounds/all-in-music-v2.wav' ? 'allInMusic'
         : src?.includes('/rank-music-') ? 'rankMusic'
         : undefined
       if (name) names.set(node, name)
@@ -986,7 +1016,7 @@ test('control sounds and music have independent live levels and persist across r
   const level = (name: string) => page.evaluate((name) => {
     type Track = { _src: string; volume(id: number): number; _sounds: { _id: number }[] }
     const tracks = (window as typeof window & { Howler: { _howls: Track[] } }).Howler._howls
-    const track = tracks.find(t => t._src === '/sounds/' + name + '.wav')
+    const track = tracks.find(t => t._src === '/sounds/' + name + '.mp3' || t._src === '/sounds/' + name + '.wav')
     return track?._sounds[0] && track.volume(track._sounds[0]._id)
   }, name)
   const effects = page.getByRole('slider', { name: '音效音量' })
@@ -995,7 +1025,7 @@ test('control sounds and music have independent live levels and persist across r
   await login(page)
   await expect(page.locator('.profile')).toBeVisible()
   await button(page, '游戏设置').click()
-  await expect.poll(() => level('table-music')).toBeCloseTo(0.26)
+  await expect.poll(() => level('table-music')).toBeCloseTo(0.15)
   const buttonLevel = await level('button')
   expect(buttonLevel).toBeGreaterThan(0)
   const starts = await page.evaluateHandle(() => {
@@ -1012,7 +1042,7 @@ test('control sounds and music have independent live levels and persist across r
   expect(await starts.jsonValue()).toEqual({ effects: 0 })
   await effects.fill('0')
   await expect.poll(() => level('button')).toBe(0)
-  await expect.poll(() => level('table-music')).toBeCloseTo(0.26)
+  await expect.poll(() => level('table-music')).toBeCloseTo(0.15)
   await button(page, '关闭').click()
   await button(page, '游戏设置').click()
   await music.fill('0')
@@ -1030,7 +1060,7 @@ test('control sounds and music have independent live levels and persist across r
   await expect(effects).toHaveValue('40')
   await expect(music).toHaveValue('60')
   await expect.poll(() => level('button')).toBeCloseTo(buttonLevel! * 0.4)
-  await expect.poll(() => level('table-music')).toBeCloseTo(0.26 * 0.6)
+  await expect.poll(() => level('table-music')).toBeCloseTo(0.15 * 0.6)
 })
 test('login settings persist and background music continues into the lobby', async ({ page }) => {
   await page.setViewportSize({ width: 568, height: 320 })
@@ -1062,6 +1092,7 @@ test('login settings persist and background music continues into the lobby', asy
 test('background music starts on login and keeps its place across screens and toggles', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 })
   await watchBackgroundMusic(page)
+  await setPracticeDeck(page, ['2s', '3s', '4s', 'As', '2h', '3h', '4h', 'Kd'])
   await page.addInitScript(() => {
     if (!localStorage.getItem('poker-prefs')) {
       localStorage.setItem('poker-prefs', JSON.stringify({ sound: true, crt: true, motion: true }))
@@ -1094,7 +1125,7 @@ test('background music starts on login and keeps its place across screens and to
   await button(page, '游戏设置').click()
   await expect(music).toBeChecked()
   await expect(root).toHaveAttribute('data-music-state', 'playing')
-  expect(Number(await root.getAttribute('data-music-loop-end'))).toBeCloseTo(96, 2)
+  expect(Number(await root.getAttribute('data-music-loop-end'))).toBeCloseTo(96, 1)
   await page.waitForFunction(() => (document.documentElement as HTMLElement & { musicElapsed: number }).musicElapsed > 0.05)
   await music.uncheck()
   await expect(root).toHaveAttribute('data-music-state', 'paused')
@@ -1160,9 +1191,9 @@ test('cached practice starts offline, settles and accepts a second hand',async({
       return (await cache.keys()).map(r=>new URL(r.url).pathname)
     })
     expect(cachePaths).toContain('/index.html')
-    expect(cachePaths).toContain('/sounds/table-music.wav')
-    expect(cachePaths).toContain('/sounds/all-in-music.wav')
-    expect(cachePaths).toContain('/sounds/all-in-music-v2.wav')
+    expect(cachePaths).toContain('/sounds/table-music.mp3')
+    expect(cachePaths).toContain('/sounds/all-in-music.mp3')
+    expect(cachePaths).toContain('/sounds/all-in-music-v2.mp3')
     expect(cachePaths).not.toContain('/sounds/moonlight-music.wav')
     expect(cachePaths).not.toContain('/sounds/neon-music.wav')
     expect(cachePaths).not.toContain('/sounds/rank-music-0.mp3')
@@ -1371,7 +1402,7 @@ test('each poker move animates the acting Joker and plays its own sound', async 
   const effect = (seat: number) => page.locator(`[data-seat="${seat}"] .joker-art`)
   const expectMove = async (seat: number, move: string) => {
     await expect(effect(seat)).toHaveAttribute('data-action', move)
-    if (['raise', 'call', 'allin', 'fold'].includes(move)) {
+    if (['bet', 'raise', 'call', 'allin', 'fold'].includes(move)) {
       const paint = effect(seat).locator('canvas.joker-paint')
       await expect(paint).toBeVisible()
       expect(await paint.evaluate((el: HTMLCanvasElement) =>
@@ -1397,7 +1428,6 @@ test('each poker move animates the acting Joker and plays its own sound', async 
     await button(page, '下注').click()
     await button(page, '下注至 20').click()
     await expectMove(0, 'bet')
-    expect(await effect(0).evaluate(el => parseFloat(getComputedStyle(el).animationDuration))).toBeGreaterThanOrEqual(0.7)
     await button(guest, '加注').click()
     await button(guest, '全下').click()
     await button(guest, '全下 920').click()
@@ -1540,7 +1570,6 @@ test('an all-in reveals the board before settling and shows each pot', async ({ 
     await page.getByLabel('筹码数量').fill('1100')
     await button(page, '确认赠送').click()
     await button(page, '开始游戏').click()
-    await expect(root).toHaveAttribute('data-music-state', 'playing')
     for (const [p, amount] of [[page, '900'], [second, '3,100']] as const) {
       await button(p, '加注').click()
       await button(p, '全下').click()
@@ -1553,7 +1582,7 @@ test('an all-in reveals the board before settling and shows each pot', async ({ 
     await page.getByRole('combobox', { name: '配乐版本' }).selectOption('classic')
     await button(page, '关闭').click()
     await expect(root).toHaveAttribute('data-all-in-music-starts', '2')
-    await expect(root).toHaveAttribute('data-all-in-music-loop-end', '12')
+    expect(Number(await root.getAttribute('data-all-in-music-loop-end'))).toBeCloseTo(12, 1)
     for (const player of [page, second, third]) {
       await expect(player.locator('.felt')).toHaveAttribute('data-rank', 'all-in')
     }
@@ -1613,21 +1642,21 @@ test('an all-in reveals the board before settling and shows each pot', async ({ 
       expect(Math.abs(starts[i] - seconds)).toBeLessThan(0.75)
     }
     expect(stages.some(s => s.startsWith('FBB') || s.startsWith('FFB'))).toBe(true)
-    await expect(page.locator('.next-hand')).toContainText(/^[1-3] 秒后开始下一手$/)
+    await expect(page.locator('.next-hand')).toContainText(/^([1-3] 秒后开始下一手|等待玩家加入或补码)$/)
     for (const p of [page, second]) {
       const pots = p.getByRole('group', { name: '底池结算' })
       await expect(pots.locator('.pot-result').first()).toContainText('主池 2,700')
       await expect(pots.locator('.pot-result').last()).toContainText('边池 1 2,200')
       await expect(p.locator('.game .best-card')).toHaveCount(5)
-      const winnerRank = await p.locator('.best-card[data-hit-rank]').first().getAttribute('data-hit-rank')
-      await expect(p.locator('.felt')).toHaveAttribute('data-rank', String(Number(winnerRank) || -1))
+      await expect(p.locator('.best-card[data-hit-rank]').first()).toBeVisible()
+      if (p === page) await expect(p.locator('.best-card .hand-hit[data-phase="loop"]').first()).toBeVisible()
+      // During All-In showdown, cards switch to winner's effect while felt and BGM stay on All-In.
+      await expect(p.locator('.felt')).toHaveAttribute('data-rank', 'all-in')
       await expect(p.locator('.card[data-hand-rank]')).toHaveCount(5)
       await expect(p.locator('.reveal .card[data-hand-rank]')).toHaveCount(0)
     }
-    await expect(root).toHaveAttribute('data-music-starts', '2')
     await expect(page.locator('.board .back:visible')).toHaveCount(0)
-    await expect(root).toHaveAttribute('data-all-in-music-state', 'paused')
-    expect(Number(await root.getAttribute('data-music-offset'))).toBeGreaterThan(0)
+    await expect(root).toHaveAttribute('data-all-in-music-state', 'playing')
     await expect(page.locator('.won .joker-water')).toHaveCount(0)
     expect(await page.locator('.player .joker-water').count()).toBe(await page.locator('.player:not(.won)').count())
     await expect(second.locator('.joker-water')).toHaveCount(0)

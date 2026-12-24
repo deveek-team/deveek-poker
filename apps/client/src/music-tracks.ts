@@ -13,9 +13,9 @@ export function musicPack(saved?: string): MusicPack {
 }
 
 export function musicTrackSrc(name: typeof tableTheme | TableMusic, pack: MusicPack) {
-  if (name === tableTheme) return `/sounds/${tableTheme}.wav`
+  if (name === tableTheme) return `/sounds/${tableTheme}.mp3`
   if (name === 'all-in-music') {
-    return pack === 'v2' ? '/sounds/all-in-music-v2.wav' : '/sounds/all-in-music.wav'
+    return pack === 'v2' ? '/sounds/all-in-music-v2.mp3' : '/sounds/all-in-music.mp3'
   }
   const rank = name.slice('rank-music-'.length)
   return pack === 'v2' ? `/sounds/rank-music-v2-${rank}.mp3` : `/sounds/rank-music-${rank}.mp3`

@@ -3,6 +3,7 @@ import {
   boardRevealMs,
   TABLE_TIMING_MS,
   DEFAULT_JOKER,
+  HAND_NAMES,
   HISTORY_LIMIT,
   JOKER_RECOVERY,
   JOKER_SKILLS,
@@ -50,7 +51,7 @@ export function ensure(value: unknown, message: string): asserts value {
 }
 
 const newHand = () => ({
-  foldOnTurn: false,
+  autoCheckFold: false,
   cards: [] as Card[],
   heldGifts: 0,
   bet: 0,
@@ -234,7 +235,10 @@ export class Table {
   }
   sitOut(p: Player, away: boolean) {
     p.away = away
-    if (!away) return
+    if (!away) {
+      p.autoCheckFold = false
+      return
+    }
     if (this.draft) {
       this.draft.participants = this.draft.participants.filter((q) => q !== p)
       this.draft.offers.delete(p)
@@ -244,11 +248,8 @@ export class Table {
     }
     // Returning before the turn cannot undo a fold or affect all-in eligibility.
     if (!this.idle && able(p)) {
-      p.foldOnTurn = true
-      if (this.pendingSkill?.seat === p.seat) {
-        this.resolvePending(p, this.pendingSkill.id === 'moon' ? 'keep' : 'skip')
-      }
-      if (this.current === p) this.move(p.seat, { type: 'fold' })
+      p.autoCheckFold = true
+      if (this.current === p) this.autoCheckOrFold()
     }
   }
   leave(p: Player) {
@@ -602,7 +603,7 @@ export class Table {
         this.swapped = true
         this.actor = next.seat
         this.turn++
-        if (next.foldOnTurn) this.move(next.seat, { type: 'fold' })
+        if (next.autoCheckFold) this.autoCheckOrFold()
         return
       }
       case 'honey': {
@@ -896,13 +897,16 @@ export class Table {
     this.boardBeforeAction = this.board.length
     this.advance(seat)
   }
-  timeout() {
+  private autoCheckOrFold() {
     if (!this.current) return
     if (this.pendingSkill?.seat === this.current.seat) {
       this.resolvePending(this.current, this.pendingSkill.id === 'moon' ? 'keep' : 'skip')
     }
     const taunted = this.challenge?.type === 'taunt' && this.challenge.to === this.current
     this.move(this.actor, { type: this.choices().call || taunted ? 'fold' : 'check' })
+  }
+  timeout() {
+    this.autoCheckOrFold()
   }
   private advance(after: number) {
     this.actor = -1
@@ -923,7 +927,7 @@ export class Table {
     )
     if (next) {
       this.actor = next.seat
-      if (next.foldOnTurn) this.move(next.seat, { type: 'fold' })
+      if (next.autoCheckFold) this.autoCheckOrFold()
       return
     }
     this.challenge = undefined
@@ -1016,8 +1020,12 @@ export class Table {
       const own = p.seat === me
       const visible = own || (this.showdown && live(p))
       const cards = (visible ? p.cards : p.shown).slice()
-      const solved = visible && cards.length && this.board.length >= 3 && !p.folded
-        ? this.solvedHand(cards)
+      const solved = visible && cards.length && !p.folded
+        ? this.board.length >= 3
+          ? this.solvedHand(cards)
+          : cards.length === 2 && cards[0][0] === cards[1][0]
+            ? { rank: HAND_NAMES[1], best: cards.slice() }
+            : undefined
         : undefined
       if (own) ownBestCards = solved?.best
       return {

@@ -12,8 +12,28 @@ export const handEffects = [
 
 type Combination = { rank: number; cards: Card[] }
 export type MadeHand = Combination & {
+  owner?: number
   phase: 'static' | 'loop'
   resetting?: Card[]
+}
+
+const preloadedEffects = new Set<string>()
+export function preloadHandEffects() {
+  for (const effect of handEffects) {
+    if (preloadedEffects.has(effect)) continue
+    preloadedEffects.add(effect)
+    const image = new Image()
+    image.decoding = 'async'
+    image.src = '/art/effects/' + effect + '.png'
+    void image.decode?.().catch(() => {})
+  }
+}
+
+export function handRankOf(player: PlayerView | undefined, best: Card[] | undefined) {
+  if (!player?.rank || !best?.length) return -1
+  const rank = HAND_NAMES.indexOf(player.rank)
+  if (best.length === 5 || (best.length === 2 && rank === 1)) return rank
+  return -1
 }
 
 export function madeCards(rank: number, best: Card[]) {
@@ -39,7 +59,7 @@ export function useMadeHand({ hand, player, best, inspecting, showdown, motion }
   motion: boolean
 }): MadeHand | undefined {
   const playerId = player?.id
-  const rank = player?.rank && best?.length === 5 ? HAND_NAMES.indexOf(player.rank) : -1
+  const rank = handRankOf(player, best)
   const current = { rank, cards: rank >= 0 && best ? madeCards(rank, best) : [] }
   const observed = useRef({ hand, playerId, ...current })
   const [resetting, setResetting] = useState<Card[]>()
@@ -64,7 +84,7 @@ export function useMadeHand({ hand, player, best, inspecting, showdown, motion }
     return () => cancelAnimationFrame(frame)
   }, [resetting])
   if (!handEffects[rank]) return
-  return { ...current, phase: motion ? 'loop' : 'static', resetting }
+  return { ...current, owner: playerId, phase: motion ? 'loop' : 'static', resetting }
 }
 
 export function HandHit({ rank, index }: { rank: number; index: number }) {

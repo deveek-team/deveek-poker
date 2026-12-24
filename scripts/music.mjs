@@ -1,7 +1,7 @@
 // Generates Lulu Poker's background music library into apps/client/public/sounds/:
-// - Default table theme: table-music.wav (午夜牌桌)
-// - V2 escalating pack (default): rank-music-v2-1.mp3..rank-music-v2-9.mp3 + all-in-music-v2.wav
-// - Classic pack:                 rank-music-1.mp3..rank-music-9.mp3 + all-in-music.wav
+// - Default table theme: table-music.mp3 (午夜牌桌)
+// - V2 escalating pack (default): rank-music-v2-1.mp3..rank-music-v2-9.mp3 + all-in-music-v2.mp3
+// - Classic pack:                 rank-music-1.mp3..rank-music-9.mp3 + all-in-music.mp3
 //
 // Usage:
 //   node scripts/music.mjs                        # regenerate all tracks (table + classic + v2)
@@ -429,13 +429,19 @@ const ffmpeg = resolveFfmpeg()
 mkdirSync(dir, { recursive: true })
 
 if (shouldRender('table')) {
-  writeFileSync(new URL('table-music.wav', dir), midnight())
-  console.log('wrote table-music.wav')
+  const output = fileURLToPath(new URL('table-music.mp3', dir))
+  execFileSync(ffmpeg, [
+    '-v', 'error', '-y', '-i', 'pipe:0', '-c:a', 'libmp3lame', '-b:a', '128k', output,
+  ], { input: midnight() })
+  console.log('wrote table-music.mp3')
 }
 
 if (shouldRender('classic-all-in')) {
-  writeFileSync(new URL('all-in-music.wav', dir), classicAllIn())
-  console.log('wrote all-in-music.wav (classic)')
+  const output = fileURLToPath(new URL('all-in-music.mp3', dir))
+  execFileSync(ffmpeg, [
+    '-v', 'error', '-y', '-i', 'pipe:0', '-c:a', 'libmp3lame', '-b:a', '96k', output,
+  ], { input: classicAllIn() })
+  console.log('wrote all-in-music.mp3 (classic)')
 }
 
 for (const [index, song] of classicSongs.entries()) {

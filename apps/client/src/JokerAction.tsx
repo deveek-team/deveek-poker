@@ -2,10 +2,10 @@ import { useLayoutEffect, useRef } from 'react'
 import type { PokerAction } from '@deveek/protocol'
 
 export const JOKER_ACTION_MS = 1000
-type Action = Exclude<PokerAction['kind'], 'bet' | 'check'>
+type Action = Exclude<PokerAction['kind'], 'check'>
 type FirePhase = 'ignite' | 'burn' | 'fade' | 'quench'
-const { abs, sin, cos, PI, max, round, floor } = Math
-const clamp = (t: number) => Math.min(1, max(0, t))
+const { abs, sin, cos, PI, max, min, round, floor } = Math
+const clamp = (t: number) => min(1, max(0, t))
 const ease = (t: number) => 1 - (1 - clamp(t)) ** 3
 const smooth = (t: number) => clamp(t) ** 2 * (3 - 2 * clamp(t))
 const pulse = (t: number, peak = 0.32) => (t < peak ? ease(t / peak) : 1 - smooth((t - peak) / (1 - peak)))
@@ -13,6 +13,7 @@ function noise(seed: number) {
   const n = sin(seed * 125.79 + 588) * 43758.541
   return n - floor(n)
 }
+const crimson = ['#d93848', '#ff6b4a', '#ffb84d', '#fff4cc']
 const gold = ['#ef7037', '#ffb82e', '#ffde66', '#ffffdf']
 const ash = ['#29434e', '#59838b', '#92b4af', '#f0ecd8']
 const fire = ['#e73844', '#ff6a2c', '#ffce39', '#fff5a1']
@@ -49,10 +50,14 @@ function material(image: HTMLImageElement, action: Action) {
     position[j] =
       action === 'fold'
         ? (y / 95) * 0.72 + noise(floor(x / 3) * 219 + floor(y / 3)) * 0.28
-        : x * 0.71 + y * 0.36
+        : action === 'bet'
+          ? y
+          : x * 0.71 + y * 0.36
   }
   return (t: number, strength: number) => {
     const edge = 1.1 * ease(t * 0.91)
+    const wave = 108 - clamp((t - 0.34) / 0.48) * 126
+    const rimBurst = t >= 0.36 && t <= 0.5 ? pulse((t - 0.36) / 0.14, 0.35) * 0.85 : 0
     for (let j = 0; j < luma.length; j++) {
       const i = j * 4,
         l = luma[j],
@@ -78,6 +83,13 @@ function material(image: HTMLImageElement, action: Action) {
         g = l * (255 - k * (130 + 117 * cos(phase + 2.1))) + 5 + shine * 82
         b = l * (255 - k * (124 + 110 * cos(phase + 4.2))) + 20 + shine * 100
         a *= clamp(shine * 2 + 0.31)
+      } else if (action === 'bet') {
+        const waveShine = t >= 0.35 ? max(0, 1 - abs(u - wave) / 15) : 0
+        const rimShine = rimBurst ? max(0, 1 - (95 - u) / 26) * rimBurst : 0
+        const s = min(1, waveShine + rimShine)
+        r = min(255, 338 * l + 8 + s * 105)
+        g = min(255, 118 * l ** 1.42 + 4 + s * 138)
+        b = min(255, 56 * l * l + 6 + s * 150)
       } else {
         r = 342 * l
         g = 202 * l ** 1.35 + 8 + shine * 84
@@ -104,14 +116,32 @@ function renderer(canvas: HTMLCanvasElement, image: HTMLImageElement, action: Ac
     ctx.fillStyle = c
     ctx.fillRect(round(x), round(y), round(w), round(h))
   }
-  function star(x: number, y: number, size: number, c: string) {
+  function star(x: number, y: number, size: number, c: string, core = '#fffde7') {
     const r = round(size)
     if (r < 2) return
     for (let k = -r; k <= r; k++) {
       const w = floor(r * 0.72 * (1 - abs(k / r)) ** 3)
       rect(x - w, y + k, 2 * w + 1, 1, c)
     }
-    rect(x - r * 0.23, y - r * 0.23, r * 0.46, r * 0.46, '#fffde7')
+    rect(x - r * 0.23, y - r * 0.23, r * 0.46, r * 0.46, core)
+  }
+  function stampRing(rp: number, front: boolean) {
+    if (rp <= 0 || rp >= 1) return
+    const e = ease(rp)
+    const rx = 24 + 46 * e
+    const ry = 6 + 15 * e
+    const cy = 49
+    for (let k = 0; k < 96; k++) {
+      const a = (k / 96) * PI * 2
+      if ((sin(a) >= 0) !== front) continue
+      if (rp > 0.52 && noise(k * 13.7 + 2) > (1 - rp) * 2.05) continue
+      const sz = rp < 0.3 ? 3 : 2
+      const col = crimson[rp < 0.24 ? 3 : rp < 0.5 ? 2 : rp < 0.78 ? 1 : 0]
+      rect(cos(a) * rx - sz / 2, cy + sin(a) * ry - sz / 2, sz, sz, col)
+      if (rp < 0.42) {
+        rect(cos(a) * (rx - 3.5) - 1, cy + sin(a) * (ry - 1.5) - 1, 2, 2, rp < 0.22 ? '#ffffff' : crimson[3])
+      }
+    }
   }
   function sparks(t: number, palette: string[], count: number) {
     for (let i = 1; i <= count; i++) {
@@ -210,14 +240,21 @@ function renderer(canvas: HTMLCanvasElement, image: HTMLImageElement, action: Ac
     }
     ctx.globalAlpha = 1
   }
-  function card(tile: HTMLCanvasElement | HTMLImageElement, y: number, angle: number, scale: number) {
+  function card(
+    tile: HTMLCanvasElement | HTMLImageElement,
+    y: number,
+    angle: number,
+    sx: number,
+    sy = sx,
+    shadowDy = 0,
+  ) {
     ctx.save()
     ctx.translate(0, round(y))
     ctx.rotate(angle)
-    ctx.scale(scale, scale)
+    ctx.scale(sx, sy)
     ctx.fillStyle = '#05151ed9'
     ctx.beginPath()
-    ctx.roundRect(-34, -42, 71, 95, 5)
+    ctx.roundRect(-34, -42 + shadowDy, 71, 95, 5)
     ctx.fill()
     ctx.drawImage(tile, -35, -47, 71, 95)
     ctx.restore()
@@ -227,6 +264,57 @@ function renderer(canvas: HTMLCanvasElement, image: HTMLImageElement, action: Ac
     const kick = pulse(t)
     const bounce = sin(PI * t * 3) * (1 - t)
     switch (action) {
+      case 'bet': {
+        let y = 0,
+          angle = 0,
+          sx = 1,
+          sy = 1,
+          shadowDy = 0
+        if (t < 0.28) {
+          const u = smooth(t / 0.28)
+          y = -9 * u
+          sx = 1 + 0.04 * u
+          sy = 1 + 0.06 * u
+          angle = -0.045 * u
+          shadowDy = 2 * u
+        } else if (t < 0.4) {
+          const d = ((t - 0.28) / 0.12) ** 2
+          y = -9 + 16 * d
+          sx = 1.04 + 0.06 * d
+          sy = 1.06 - 0.16 * d
+          angle = -0.045 * (1 - d)
+          shadowDy = 2 * (1 - d) - 2 * d
+        } else {
+          const u = (t - 0.4) / 0.6
+          const damp = cos(u * PI * 2.5) * (1 - u) ** 2
+          y = 7 * damp
+          sx = 1 + 0.1 * damp
+          sy = 1 - 0.1 * damp
+          shadowDy = -2 * damp
+        }
+        const strength =
+          t < 0.34
+            ? 0.32 * smooth(t / 0.34)
+            : t < 0.44
+              ? 0.32 + 0.64 * ease((t - 0.34) / 0.1)
+              : 0.96 * (1 - smooth((t - 0.44) / 0.56))
+        const rp = clamp((t - 0.37) / 0.46)
+        stampRing(rp, false)
+        card(shade(t, strength), y, angle, sx, sy, shadowDy)
+        stampRing(rp, true)
+        for (let i = 1; i <= 30; i++) {
+          const p = clamp((t - 0.35 - noise(i * 3) * 0.11) / 0.48)
+          if (p <= 0 || p >= 1) continue
+          const sxPos = (i % 2 ? 1 : -1) * (22 + (28 + noise(i * 5) * 40) * ease(p))
+          const syPos = 45 - (16 + noise(i * 9) * 32) * sin(PI * p * 0.85) + 12 * p * p - noise(i * 2) * 14 * p
+          const r = sin(PI * p) * (1.2 + noise(i * 7) * 1.7)
+          if (i % 7 === 0) star(sxPos, syPos, 3.8 * r, crimson[3])
+          else rect(sxPos - r, syPos - r, r * 2, r * 2, crimson[i % 4])
+        }
+        star(-44, 30, 10 * pulse(clamp((t - 0.35) / 0.45)), crimson[2], crimson[3])
+        star(44, 16, 11 * pulse(clamp((t - 0.42) / 0.46)), crimson[3], '#ffffff')
+        break
+      }
       case 'raise':
         sparks(t, gold, 39)
         card(shade(t, kick), -15 * kick + 5 * sin(PI * 5 * t) * (1 - t), -0.11 * bounce, 1 + 0.11 * kick)
@@ -332,7 +420,7 @@ function PaintedAction({ action, fire }: { action: Action; fire?: FirePhase }) {
 }
 
 export function JokerAction({ kind, fire }: { kind: PokerAction['kind']; fire?: FirePhase }) {
-  if (kind === 'bet' || kind === 'check') {
+  if (kind === 'check') {
     return (
       <div className="joker-action-effect" aria-hidden>
         <i />

@@ -1,7 +1,11 @@
 import { useEffect, useRef } from 'react'
 import { COUNTDOWN_WARNING_MS } from './countdown'
 
-export function TurnFuse({ deadline, duration }: { deadline: number; duration?: number }) {
+export function TurnFuse({ deadline, duration, paused = false }: {
+  deadline: number
+  duration?: number
+  paused?: boolean
+}) {
   const initialRef = useRef<number | undefined>(undefined)
   if (initialRef.current === undefined) initialRef.current = Math.max(1, deadline - performance.now())
   const total = duration ?? initialRef.current
@@ -16,7 +20,7 @@ export function TurnFuse({ deadline, duration }: { deadline: number; duration?: 
     const root = rootRef.current
     const fill = fillRef.current
     const tip = tipRef.current
-    if (!root || !fill || !tip) return
+    if (!root || !fill || !tip || paused) return
 
     let lastNow = -1
     let lastSeconds = -1
@@ -61,13 +65,13 @@ export function TurnFuse({ deadline, duration }: { deadline: number; duration?: 
     const tick = window.setInterval(update, 64)
     update()
     return () => clearInterval(tick)
-  }, [deadline, duration, total])
+  }, [deadline, duration, total, paused])
 
   const initialShift = `translate3d(${initialPercent - 100}%,0,0)`
   return (
     <span
       ref={rootRef}
-      className={'turn-fuse' + (initialUrgent ? ' urgent' : '')}
+      className={'turn-fuse' + (initialUrgent ? ' urgent' : '') + (paused ? ' paused' : '')}
       role="progressbar"
       aria-label="剩余行动时间"
       aria-valuenow={Math.ceil(initialPercent)}

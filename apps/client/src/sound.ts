@@ -4,30 +4,30 @@ import type { PokerAction } from '@deveek/protocol'
 type HandSound = `hand-${number}`
 type Sound = PokerAction['kind'] | keyof typeof volume
 const volume = {
-  button: 0.43,
-  toggle: 0.4,
-  tick: 0.32,
-  flip: 0.57,
-  joker: 0.46,
-  deal: 0.66,
-  win: 0.59,
-  toss: 0.45,
-  splat: 0.55,
-  pop: 0.54,
-  boom: 0.46,
+  button: 0.56,
+  toggle: 0.52,
+  tick: 0.44,
+  flip: 0.84,
+  joker: 0.74,
+  deal: 0.86,
+  win: 0.92,
+  toss: 0.74,
+  splat: 0.82,
+  pop: 0.8,
+  boom: 0.78,
   allin: 1,
-  chip: 0.52,
-  check: 0.62,
-  fold: 0.66,
-  call: 0.73,
-  bet: 0.72,
-  raise: 0.63,
-  turn: 0.54,
-  quench: 0.61,
+  chip: 0.96,
+  check: 0.92,
+  fold: 0.96,
+  call: 0.98,
+  bet: 0.98,
+  raise: 0.9,
+  turn: 0.84,
+  quench: 0.84,
 }
 const samples = new Map<Sound | HandSound, { cue: Howl; base: number }>()
 let effectsGain = 0
-const handVolume = [0.15, 0.19, 0.22, 0.27, 0.29, 0.42, 0.51, 0.53, 0.63, 0.67]
+const handVolume = [0.36, 0.5, 0.56, 0.62, 0.68, 0.74, 0.8, 0.84, 0.9, 0.94]
 let allInId: number | undefined
 let activeHandCue: Howl | undefined
 let queuedHandCue: (() => void) | undefined
@@ -70,7 +70,11 @@ function sample(name: Sound | HandSound, base: number) {
   samples.set(name, { cue, base })
   return cue
 }
-export function play(name: Sound, rate = 1) {
+export function warmButtonSound() {
+  if (!effectsGain || document.hidden) return
+  sample('button', volume.button)
+}
+export function play(name: Sound, rate = 1, gainScale = 1) {
   if (!effectsGain || document.hidden) return
   const cue = sample(name, volume[name])
   if (name === 'allin') {
@@ -79,7 +83,10 @@ export function play(name: Sound, rate = 1) {
     allInId = cue.play() ?? undefined
   } else {
     const id = cue.play()
-    if (id != null && rate !== 1) cue.rate(rate, id)
+    if (id != null) {
+      if (rate !== 1) cue.rate(rate, id)
+      if (gainScale !== 1) cue.volume(volume[name] * effectsGain * gainScale, id)
+    }
   }
 }
 export function playHandCue(rank: number) {
@@ -111,8 +118,12 @@ export function previewEffects(position = 0.5) {
 export function listenForControls() {
   function click(event: MouseEvent) {
     if (!(event.target instanceof Element)) return
-    const button = event.target.closest<HTMLButtonElement>('button:enabled:not([aria-disabled="true"], [data-poker-move])')
+    const button = event.target.closest<HTMLButtonElement>('button:enabled:not([aria-disabled="true"])')
     if (!button) return
+    if ('pokerMove' in button.dataset) {
+      if (button.dataset.pokerMove === 'online') play('button', 1.06, 0.65)
+      return
+    }
     if (button.dataset.sound === 'joker') play('joker')
     else if (button.dataset.sound === 'tick') play('tick', 0.85)
     else if (button.dataset.sound === 'flip') play('flip')

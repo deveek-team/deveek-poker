@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { HAND_NAMES } from '@deveek/protocol'
-import { handEffects, madeCards } from './hand-effects'
+import { handEffects, handRankOf, madeCards } from './hand-effects'
 
 it('assigns the corner star to high card and shares foil only between one pair and two pair', () => {
   expect(handEffects).toHaveLength(HAND_NAMES.length)
@@ -8,6 +8,13 @@ it('assigns the corner star to high card and shares foil only between one pair a
   expect(handEffects[1]).toBe('02-foil')
   expect(handEffects[2]).toBe(handEffects[1])
   expect(new Set(handEffects.filter(Boolean)).size).toBe(HAND_NAMES.length - 1)
+})
+
+it('recognizes a preflop pocket pair immediately', () => {
+  const pocket = ['As', 'Ah']
+  expect(handRankOf({ rank: '一对' } as never, pocket)).toBe(1)
+  expect(madeCards(1, pocket)).toEqual(['As', 'Ah'])
+  expect(handRankOf({ rank: '高牌' } as never, ['As', 'Kd'])).toBe(-1)
 })
 
 it.each([

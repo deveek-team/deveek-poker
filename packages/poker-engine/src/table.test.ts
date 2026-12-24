@@ -92,6 +92,46 @@ describe('rules', () => {
     t.start()
     expect(p.cards).toHaveLength(2)
   })
+  it('checks on timeout or sitOut when free, and folds when facing a bet', () => {
+    const t = table(2000, 2000)
+    // Heads-up preflop: seat 0 (SB/BTN) faces 10 to call -> timeout folds.
+    t.timeout()
+    expect(t.players[0].folded).toBe(true)
+    expect(t.phase).toBe('result')
+
+    // Next hand: seat 1 (SB/BTN) limps; seat 0 (BB) has free check -> timeout checks to flop!
+    t.start()
+    play(t, 'call')
+    expect(t.actor).toBe(0)
+    expect(t.choices().call).toBe(0)
+    t.timeout()
+    expect(t.players[0].folded).toBe(false)
+    expect(t.phase).toBe('flop')
+
+    // On flop, actor (seat 0) sits out when free -> checks instead of folding!
+    const awayPlayer = t.current!
+    t.sitOut(awayPlayer, true)
+    expect(awayPlayer.folded).toBe(false)
+    expect(awayPlayer.last).toBe('过牌')
+    // Opponent bets -> awayPlayer faces a bet -> automatically folds.
+    play(t, 40)
+    expect(awayPlayer.folded).toBe(true)
+    expect(t.phase).toBe('result')
+  })
+  it('exposes preflop pocket pairs only to the owner and keeps non-pairs unranked', () => {
+    const t = new Table(DEFAULT_RULES)
+    t.add({ name: '甲', joker: 'classic' })
+    t.add({ name: '乙', joker: 'classic' })
+    // Seat 1 (BB) gets Ah Ad (pocket pair), Seat 0 (BTN) gets Ks Qd (non-pair).
+    t.start(['Ah', 'Ks', 'Ad', 'Qd', '2d', '7c', '9s', 'Jc', '3d', '4s', '5d', '6c'])
+    expect(t.phase).toBe('preflop')
+    expect(t.view(1).ownBestCards).toEqual(['Ah', 'Ad'])
+    expect(t.view(1).players[1].rank).toBe('一对')
+    expect(t.view(1).players[0].rank).toBeUndefined()
+    expect(t.view(0).ownBestCards).toBeUndefined()
+    expect(t.view(0).players[0].rank).toBeUndefined()
+    expect(t.view(0).players[1].rank).toBeUndefined()
+  })
   it('waits for an eligible human even with two funded bots at the table', () => {
     const t = new Table(DEFAULT_RULES)
     const host = t.add({ name: '甲', joker: 'classic' })

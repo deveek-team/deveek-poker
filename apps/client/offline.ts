@@ -3,6 +3,14 @@ import {readdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import type {Plugin} from 'vite'
 
+function cachePriority(path: string) {
+  if (path === '/index.html' || path === '/app.webmanifest' || path.startsWith('/assets/')) return 0
+  if (path.startsWith('/art/') || (path.startsWith('/sounds/') && path.endsWith('.wav'))) return 1
+  if (path === '/sounds/table-music.mp3') return 2
+  if (path === '/sounds/all-in-music-v2.mp3' || path.startsWith('/sounds/rank-music-v2-')) return 3
+  return 4
+}
+
 export function offline():Plugin{
   return {
     name:'deveek-offline',
@@ -14,7 +22,7 @@ export function offline():Plugin{
         .filter(entry=>entry.isFile())
         .map(entry=>join(entry.parentPath,entry.name).slice(root.length).replaceAll('\\','/'))
         .filter(path=>!path.endsWith('.woff')&&path!=='/sw.js'&&path!=='/version.json'&&!path.endsWith('.map'))
-        .sort()
+        .sort((a,b)=>cachePriority(a)-cachePriority(b)||a.localeCompare(b))
       const hash=createHash('sha256').update(source)
       const manifest:Record<string,string>={}
       for(const file of files){

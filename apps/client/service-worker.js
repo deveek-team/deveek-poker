@@ -53,7 +53,7 @@ self.addEventListener('install', event => {
 
       // Throttle parallel fetches so SW install does not starve active game traffic.
       let cursor = 0
-      const workers = Array.from({ length: Math.min(4, toFetch.length) }, async () => {
+      const workers = Array.from({ length: Math.min(2, toFetch.length) }, async () => {
         while (cursor < toFetch.length) {
           const [path, mode] = toFetch[cursor++]
           const res = await fetch(new Request(path, { cache: mode }))

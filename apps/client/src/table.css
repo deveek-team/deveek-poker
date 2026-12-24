@@ -184,6 +184,23 @@
   color: #ffffff;
   filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.34));
 }
+.entry > button:not(.throw-target)[data-pending='true']:disabled {
+  filter: none;
+  opacity: 1;
+  transform: translateY(3px);
+  cursor: progress;
+}
+.entry > button:not(.throw-target)[data-pending='true']:disabled::before {
+  transform: translateY(0);
+  opacity: 0;
+}
+.entry > button:not(.throw-target)[data-pending='true']:disabled::after {
+  background: var(--bal-slate-hover);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.45);
+}
+.entry > button:not(.throw-target)[data-pending='true'][data-slow='true']:disabled::after {
+  animation: pending-pulse 900ms ease-in-out infinite;
+}
 .identity {
   flex: 1;
   min-width: 0;
@@ -703,7 +720,7 @@
 .pot-result button:focus-visible {
   outline-offset: 0;
 }
-@media (max-height: 560px) and (orientation: landscape) {
+@media (max-height: 560px) {
   .game:has(.result-actions) .north {
     align-items: safe flex-end;
   }
@@ -839,7 +856,23 @@
 .my-state .show-hand:disabled::before {
   transform: translateY(2px);
 }
-@media (max-height: 560px) and (orientation: landscape) {
+.my-state .show-hand[data-pending='true']:disabled {
+  color: #ffffff;
+  transform: translateY(3px);
+  cursor: progress;
+}
+.my-state .show-hand[data-pending='true']:disabled::before {
+  transform: translateY(0);
+  opacity: 0;
+}
+.my-state .show-hand[data-pending='true']:disabled::after {
+  background: var(--bal-orange-hover);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.45);
+}
+.my-state .show-hand[data-pending='true'][data-slow='true']:disabled::after {
+  animation: pending-pulse 900ms ease-in-out infinite;
+}
+@media (max-height: 560px) {
   .my-state:has(.show-hand) {
     display: grid;
     grid-template-columns: auto auto;
@@ -1427,7 +1460,7 @@
   }
 }
 
-@media (max-height: 560px) and (orientation: landscape) {
+@media (max-height: 560px) {
   .rail {
     --side: clamp(95px, 18%, 146px);
     --head: 24%;
@@ -1484,7 +1517,7 @@
     max-width: 100%;
   }
 }
-@media (max-height: 380px) and (orientation: landscape) {
+@media (max-height: 380px) {
   .rail {
     --head: 27%;
   }
@@ -1533,7 +1566,7 @@
   }
 }
 
-@media (max-height: 440px) and (orientation: landscape) {
+@media (max-height: 440px) {
   .joker-feedback {
     padding: 3px 10px;
     font-size: clamp(11px, 2.4vw, 13px);
@@ -1562,7 +1595,7 @@
     column-gap: 5px;
   }
 }
-@media (max-height: 380px) and (orientation: landscape) {
+@media (max-height: 380px) {
   .rail:has(.north .reveal) {
     --head: 30%;
   }
@@ -1684,8 +1717,12 @@ dialog .turn-fuse {
 .fuse-pixels i:nth-child(5) { --pixel: #fff0a0; --x: 12px; --y: 7px; --life: 540ms; --delay: -160ms; }
 .fuse-pixels i:nth-child(6) { --pixel: var(--flame); --x: -6px; --y: -7px; --life: 480ms; --delay: -300ms; }
 .fuse-pixels i:nth-child(7) { --pixel: var(--flare); --x: 22px; --y: 2px; --life: 580ms; --delay: -490ms; }
-.still .fuse-pixels {
+.still .fuse-pixels,
+.turn-fuse.paused .fuse-pixels {
   display: none;
+}
+.turn-fuse.paused .fuse-fill {
+  opacity: 0.48;
 }
 .game:has(dialog[open]:is(.gift-dialog, :has(.turn-fuse))) :is(.seat-hand, .hero-cards) > .turn-fuse {
   visibility: hidden;
@@ -1699,13 +1736,13 @@ dialog .turn-fuse {
   60% { opacity: 1; }
   to { opacity: 0; transform: translate(var(--x), var(--y)); }
 }
-@media (max-height: 560px) and (orientation: landscape) {
+@media (max-height: 560px) {
   .hero-cards > .turn-fuse {
     height: 2px;
     bottom: calc(100% + 8px);
   }
 }
-@media (max-height: 340px) and (orientation: landscape) {
+@media (max-height: 340px) {
   .hero-cards .fuse-pixels {
     scale: 0.75;
   }
@@ -1889,6 +1926,18 @@ dialog.joker-draft-dialog .panel {
   border-color: var(--bal-orange);
   background: #293e44;
 }
+.joker-draft button[data-pending='true']:disabled {
+  filter: none;
+  opacity: 1;
+  border-color: var(--gold);
+  background: #293e44;
+  transform: translateY(2px);
+  box-shadow: none;
+  cursor: progress;
+}
+.joker-draft button[data-pending='true'][data-slow='true']:disabled {
+  animation: pending-pulse 900ms ease-in-out infinite;
+}
 .joker-draft .avatar {
   width: 100%;
   height: auto;
@@ -1918,7 +1967,7 @@ dialog.joker-draft-dialog .panel {
   flex: none;
   white-space: nowrap;
 }
-@media (max-height: 500px) and (orientation: landscape) {
+@media (max-height: 500px) {
   dialog.joker-draft-dialog .panel {
     gap: 6px;
     padding: 8px 12px;
@@ -1951,7 +2000,7 @@ dialog.joker-draft-dialog .panel {
     font-size: 13px;
   }
 }
-@media (max-height: 340px) and (orientation: landscape) {
+@media (max-height: 340px) {
   dialog.joker-draft-dialog .panel {
     gap: 4px;
     padding-block: 6px;
@@ -2401,7 +2450,7 @@ dialog.gto-dialog .panel {
     font-size: 15px;
   }
 }
-@media (max-height: 360px) and (orientation: landscape) {
+@media (max-height: 360px) {
   dialog.gto-dialog .panel {
     gap: 5px;
     padding: 7px 11px 9px;

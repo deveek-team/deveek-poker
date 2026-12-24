@@ -48,7 +48,7 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 | 改动 | 检查 |
 | --- | --- |
 | 文档、示例 | 检查相对链接和锚点，搜索旧路径，核对命令、默认值与示例图 |
-| 横屏限制 | 构建后运行 `pnpm exec playwright test -g "landscape only"`。手机和电脑在竖屏和正方形窗口只显示转屏提示，恢复横屏后检查登录输入、弹窗触控和牌局。用手机浏览器核对系统键盘与输入框方向一致。出现横屏提示时练习暂停、联机继续 |
+| 横屏限制 | 构建后运行 `pnpm exec playwright test -g "landscape only"`。手机竖屏打开默认自动旋转为横屏，不显示竖屏提示；旋转状态下点击输入框弹出与系统键盘同向的原生输入栏并实时同步；横竖屏反复旋转后牌桌和牌面完整保留 |
 | 引擎、协议、账号或网络 | `pnpm test`，仅引擎可用 `pnpm exec vitest run packages/poker-engine` |
 | 页面或素材 | `pnpm build` 后运行相关 `pnpm exec playwright test -g "用例名"`。增删静态资源时检查 `apps/client/dist/art/` 并跑 `-g "cached practice"` |
 | 全量构建、单测和 Chrome | `pnpm verify`。单独检查类型用 `pnpm typecheck` |

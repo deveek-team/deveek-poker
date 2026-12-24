@@ -2,7 +2,6 @@ import { Table, RuleError } from '@deveek/poker-engine'
 import { execute } from '@deveek/poker-engine/command'
 import { BOT_THINK_MS, playBot } from '@deveek/poker-engine/bots'
 import type { GtoPosition } from '@deveek/poker-engine/gto'
-import { landscape } from './orientation'
 import { DEFAULT_RULES, RulesSchema, type Command, type Profile, type RebuyRequest, type Snapshot } from '@deveek/protocol'
 
 // Local practice owns only this session. The network transport never receives these commands.
@@ -19,7 +18,7 @@ export function openPractice(profile:Profile,seats:number,publish:(s:Snapshot)=>
   let timer:number|undefined
   let closed=false
   let coachPaused=false
-  const shouldPause=()=>document.hidden || !landscape.matches || coachPaused
+  const shouldPause=()=>document.hidden || coachPaused
   let paused=shouldPause()
   function schedule(){
     if((!table.current&&!table.nextHandDelayMs)||paused||closed)return
@@ -114,11 +113,9 @@ export function openPractice(profile:Profile,seats:number,publish:(s:Snapshot)=>
   table.start()
   update()
   document.addEventListener('visibilitychange',syncPause)
-  landscape.addEventListener('change',syncPause)
   return {send,gtoPosition,setCoachPaused,close(){
     closed=true
     clearTimeout(timer)
     document.removeEventListener('visibilitychange',syncPause)
-    landscape.removeEventListener('change',syncPause)
   }}
 }

@@ -26,7 +26,6 @@ try {
   await page.evaluate(() => document.fonts.ready)
   await page.waitForTimeout(1800)
   await snap('home', 1440, 900)
-  await snap('rotate-screen', 390, 844)
   await snap('phone', 844, 390)
   await page.setViewportSize({ width: 1280, height: 800 })
   await button('创建房间').click()

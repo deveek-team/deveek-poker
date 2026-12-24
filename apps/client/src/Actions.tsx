@@ -13,12 +13,13 @@ import { previewEffects } from './sound'
 import { ChooseHole } from './Jokers'
 import { GtoModal } from './GtoPanel'
 import type { Send } from './Seats'
-import type { ClientSnapshot, PracticeCoach } from './network'
+import { emptyPending, type ClientSnapshot, type PendingTracker, type PracticeCoach } from './network'
 
-export function Actions({ v, settling = false, send, leavePractice, coach }: {
+export function Actions({ v, settling = false, send, pending = emptyPending, leavePractice, coach }: {
   v: ClientSnapshot
   settling?: boolean
   send: Send
+  pending?: PendingTracker
   leavePractice: () => void
   coach?: PracticeCoach
 }) {
@@ -31,6 +32,12 @@ export function Actions({ v, settling = false, send, leavePractice, coach }: {
   const [betSkill, setBetSkill] = useState<'freeze' | 'dare'>()
   const me = v.players.find((p) => p.seat === v.me)!
   const skill = v.rules.mode === 'skills' && me.joker !== DEFAULT_JOKER ? JOKER_SKILLS[me.joker] : undefined
+  const moveAttr = v.code ? 'online' : ''
+  const turnPending = pending.has('turn')
+  const turnTarget = pending.target('turn')
+  const turnSlow = pending.slow('turn')
+  const roomPending = pending.has('room')
+  const sitOutPending = pending.has('sitOut')
   const move = (move: Move) => send({
     op: 'move',
     hand: v.hand,
@@ -41,7 +48,15 @@ export function Actions({ v, settling = false, send, leavePractice, coach }: {
   if (me.away) return (
     <div className="actions after">
       <span>已暂离</span>
-      <button className="block green" onClick={() => send({ op: 'sitOut', away: false })}>回到座位</button>
+      <button
+        className="block green"
+        disabled={sitOutPending}
+        data-pending={sitOutPending || undefined}
+        data-slow={pending.slow('sitOut') || undefined}
+        onClick={() => send({ op: 'sitOut', away: false })}
+      >
+        回到座位
+      </button>
     </div>
   )
   if (v.phase === 'result') {
@@ -69,7 +84,13 @@ export function Actions({ v, settling = false, send, leavePractice, coach }: {
             </button>
           </>
         ) : v.host === v.me && (
-          <button className="block" onClick={() => send({ op: 'lobby' })}>
+          <button
+            className="block"
+            disabled={roomPending}
+            data-pending={pending.is('room', 'lobby') || undefined}
+            data-slow={pending.slow('room', 'lobby') || undefined}
+            onClick={() => send({ op: 'lobby' })}
+          >
             <Undo2 />
             返回房间
           </button>
@@ -88,7 +109,9 @@ export function Actions({ v, settling = false, send, leavePractice, coach }: {
         ) : v.host === v.me ? (
           <button
             className="block red"
-            disabled={!me.chips || v.players.filter((p) => p.online && !p.away && (p.chips || p.bot)).length < 2}
+            disabled={roomPending || !me.chips || v.players.filter((p) => p.online && !p.away && (p.chips || p.bot)).length < 2}
+            data-pending={pending.is('room', 'start') || undefined}
+            data-slow={pending.slow('room', 'start') || undefined}
             onClick={() => send({ op: 'start' })}
           >
             <StepForward />
@@ -127,13 +150,22 @@ export function Actions({ v, settling = false, send, leavePractice, coach }: {
     <>
       <div className="action-switch">
         <div className="actions moves" inert={open}>
-          <button className="block fold" data-poker-move onClick={() => move({ type: 'fold' })}>
+          <button
+            className="block fold"
+            disabled={turnPending}
+            data-poker-move={moveAttr}
+            data-pending={turnTarget === 'fold' || undefined}
+            data-slow={(turnTarget === 'fold' && turnSlow) || undefined}
+            onClick={() => move({ type: 'fold' })}
+          >
             弃牌
           </button>
           <button
             className="block blue"
-            disabled={mustBet || noCall}
-            data-poker-move={v.showOnCall ? undefined : true}
+            disabled={turnPending || mustBet || noCall}
+            data-poker-move={v.showOnCall ? undefined : moveAttr}
+            data-pending={turnTarget === 'call' || undefined}
+            data-slow={(turnTarget === 'call' && turnSlow) || undefined}
             onClick={() => {
               if (v.showOnCall) setCallOpen(true)
               else move({ type: call ? 'call' : 'check' })
@@ -147,7 +179,7 @@ export function Actions({ v, settling = false, send, leavePractice, coach }: {
                 ? '不可过牌'
                 : '过牌'}
           </button>
-          <button className="block red" disabled={!canRaise} onClick={() => {
+          <button className="block red" disabled={turnPending || !canRaise} onClick={() => {
             if (amount < minTo || amount > regularMax) setAmount(minTo)
             setOpen(true)
           }}>
@@ -155,7 +187,13 @@ export function Actions({ v, settling = false, send, leavePractice, coach }: {
             {raise}
           </button>
           {v.skill && skill && (
-            <button className="block purple joker-activate" onClick={() => setSkillOpen(true)}>
+            <button
+              className="block purple joker-activate"
+              disabled={turnPending}
+              data-pending={turnTarget === 'skill' || undefined}
+              data-slow={(turnTarget === 'skill' && turnSlow) || undefined}
+              onClick={() => setSkillOpen(true)}
+            >
               发动 · {skill.name}
             </button>
           )}
@@ -199,6 +237,7 @@ export function Actions({ v, settling = false, send, leavePractice, coach }: {
             <button
               className="cancel-raise"
               aria-label={`取消${raise}`}
+              disabled={turnPending}
               onClick={() => {
                 setOpen(false)
                 if (show !== undefined || betSkill) {
@@ -210,12 +249,12 @@ export function Actions({ v, settling = false, send, leavePractice, coach }: {
             >
               <X />
             </button>
-            <button className="preset" onClick={() => adjust(v.bet + Math.round((v.amount + call) / 2))}>半池</button>
-            <button className="preset" onClick={() => adjust(v.bet + v.amount + call)}>满池</button>
-            {show === undefined && betSkill !== 'dare' && <button className="preset allin" onClick={() => adjust(maxTo)}>全下</button>}
+            <button className="preset" disabled={turnPending} onClick={() => adjust(v.bet + Math.round((v.amount + call) / 2))}>半池</button>
+            <button className="preset" disabled={turnPending} onClick={() => adjust(v.bet + v.amount + call)}>满池</button>
+            {show === undefined && betSkill !== 'dare' && <button className="preset allin" disabled={turnPending} onClick={() => adjust(maxTo)}>全下</button>}
           </div>
           <div className="slider">
-            <button aria-label="减少筹码" onClick={() => adjust(amount - v.rules.big)}>
+            <button aria-label="减少筹码" disabled={turnPending} onClick={() => adjust(amount - v.rules.big)}>
               <Minus />
             </button>
             <input
@@ -224,13 +263,14 @@ export function Actions({ v, settling = false, send, leavePractice, coach }: {
               min={minTo}
               max={maxTo}
               value={amount}
+              disabled={turnPending}
               onChange={(e) => {
                 const value = e.currentTarget.valueAsNumber
                 adjust(value)
                 previewEffects((value - minTo) / Math.max(1, maxTo - minTo))
               }}
             />
-            <button aria-label="增加筹码" onClick={() => adjust(amount + v.rules.big)}>
+            <button aria-label="增加筹码" disabled={turnPending} onClick={() => adjust(amount + v.rules.big)}>
               <Plus />
             </button>
             <input
@@ -242,12 +282,15 @@ export function Actions({ v, settling = false, send, leavePractice, coach }: {
               min={minTo}
               max={maxTo}
               value={amount || ''}
+              disabled={turnPending}
               onChange={(e) => setAmount(+e.target.value)}
             />
             <button
               className="block red"
-              data-poker-move
-              disabled={invalid}
+              data-poker-move={moveAttr}
+              disabled={turnPending || invalid}
+              data-pending={turnTarget === 'raise' || undefined}
+              data-slow={(turnTarget === 'raise' && turnSlow) || undefined}
               onClick={() => move({ type: 'raise', to: amount, show, ...(betSkill ? { joker: true as const } : {}) })}
             >
               {amount === regularMax ? '全下' : raise + '至'} {fmt(amount)}
@@ -257,7 +300,7 @@ export function Actions({ v, settling = false, send, leavePractice, coach }: {
       </div>
       {skillOpen && v.skill && skill && (
         <Modal title={skill.name} close={() => setSkillOpen(false)} small>
-          <TurnFuse deadline={v.localDeadline} duration={v.rules.seconds * 1000} />
+          <TurnFuse deadline={v.localDeadline} duration={v.rules.seconds * 1000} paused={turnPending} />
           <p>{skill.text}</p>
           {v.skill.betMax ? (
             <ChooseHole
@@ -296,7 +339,7 @@ export function Actions({ v, settling = false, send, leavePractice, coach }: {
           ) : (
             <button
               className="block red"
-              data-poker-move={v.skill.check || undefined}
+              data-poker-move={v.skill.check ? moveAttr : undefined}
               onClick={() => activate()}
             >
               {v.skill.check ? '发动并过牌' : '确认发动'}
@@ -306,7 +349,7 @@ export function Actions({ v, settling = false, send, leavePractice, coach }: {
       )}
       {v.skillPending && (
         <Modal title={JOKER_SKILLS[v.skillPending.id].name} small>
-          <TurnFuse deadline={v.localDeadline} duration={v.rules.seconds * 1000} />
+          <TurnFuse deadline={v.localDeadline} duration={v.rules.seconds * 1000} paused={turnPending} />
           <p>{v.skillPending.prompt}</p>
           <div className="joker-pending-card">
             <Face card={v.skillPending.card} />
@@ -316,6 +359,9 @@ export function Actions({ v, settling = false, send, leavePractice, coach }: {
               <button
                 className="block"
                 key={value}
+                disabled={turnPending}
+                data-pending={turnTarget === 'skillPending:' + value || undefined}
+                data-slow={(turnTarget === 'skillPending:' + value && turnSlow) || undefined}
                 onClick={() => send({ op: 'skill', hand: v.hand, turn: v.turn, choice: value })}
               >
                 {label}
@@ -326,9 +372,12 @@ export function Actions({ v, settling = false, send, leavePractice, coach }: {
       )}
       {callOpen && v.showOnCall && (
         <Modal title={'亮牌并跟注 ' + fmt(call)} close={() => setCallOpen(false)} small>
-          <TurnFuse deadline={v.localDeadline} duration={v.rules.seconds * 1000} />
+          <TurnFuse deadline={v.localDeadline} duration={v.rules.seconds * 1000} paused={turnPending} />
           <p>选择一张底牌公开。</p>
-          <ChooseHole cards={me.cards} select={(i) => move({ type: 'call', show: i })} />
+          <ChooseHole cards={me.cards} select={(i) => {
+            setCallOpen(false)
+            move({ type: 'call', show: i })
+          }} />
         </Modal>
       )}
       {gtoOpen && !v.code && coach && (

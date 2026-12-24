@@ -42,17 +42,195 @@ type WireSnapshot = Omit<Snapshot, 'history'> & { history?: Summary[]; historyDe
 
 export type ClientSnapshot = Snapshot & { localDeadline: number; chipGifts?: ChipGift[]; localThrowStart?: number }
 
+export interface PendingTracker {
+  has: (scope: string) => boolean
+  is: (scope: string, target: string) => boolean
+  target: (scope: string) => string | undefined
+  slow: (scope: string, target?: string) => boolean
+  value: <T = unknown>(scope: string) => T | undefined
+}
+
+export const emptyPending: PendingTracker = {
+  has: () => false,
+  is: () => false,
+  target: () => undefined,
+  slow: () => false,
+  value: () => undefined,
+}
+
+interface PendingDescriptor {
+  scope: string
+  target: string
+  value?: unknown
+  replace?: boolean
+  isResolved: (next: WireSnapshot) => boolean
+}
+
+interface PendingEntry extends PendingDescriptor {
+  slow: boolean
+  slowTimer: number
+  timeoutTimer: number
+}
+
+const PENDING_SLOW_MS = 450
+const PENDING_TIMEOUT_MS = 4000
+
+function describePending(cmd: Command, prev?: WireSnapshot): PendingDescriptor | undefined {
+  switch (cmd.op) {
+    case 'move': {
+      const target = cmd.move.type === 'fold'
+        ? 'fold'
+        : cmd.move.type === 'raise'
+          ? 'raise'
+          : cmd.move.type === 'check' && cmd.move.joker
+            ? 'skill'
+            : 'call'
+      return {
+        scope: 'turn',
+        target,
+        isResolved: (next) => next.hand !== cmd.hand || next.turn !== cmd.turn || next.actor !== next.me || !next.choices,
+      }
+    }
+    case 'skill': {
+      const hadPending = Boolean(prev?.skillPending)
+      const prevPendingId = prev?.skillPending?.id
+      return {
+        scope: 'turn',
+        target: hadPending ? 'skillPending:' + (cmd.choice ?? '') : 'skill',
+        isResolved: (next) =>
+          next.hand !== cmd.hand
+          || next.turn !== cmd.turn
+          || Boolean(next.skillPending) !== hadPending
+          || next.skillPending?.id !== prevPendingId
+          || (!hadPending && !next.skill),
+      }
+    }
+    case 'selectJoker':
+      return {
+        scope: 'draft',
+        target: cmd.joker,
+        isResolved: (next) => next.phase !== 'draft' || !next.draft || next.draft.options.length === 0,
+      }
+    case 'showHand':
+      return {
+        scope: 'showHand',
+        target: 'showHand',
+        isResolved: (next) => next.hand !== cmd.hand || !next.canShowHand,
+      }
+    case 'start': {
+      const prevPhase = prev?.phase
+      const prevHand = prev?.hand
+      return {
+        scope: 'room',
+        target: 'start',
+        isResolved: (next) => next.phase !== prevPhase || next.hand !== prevHand,
+      }
+    }
+    case 'lobby':
+      return {
+        scope: 'room',
+        target: 'lobby',
+        isResolved: (next) => next.phase === 'waiting',
+      }
+    case 'addBot': {
+      const prevCount = prev?.players.length ?? -1
+      return {
+        scope: 'addBot',
+        target: 'addBot',
+        isResolved: (next) => next.players.length !== prevCount || next.phase !== 'waiting',
+      }
+    }
+    case 'removeBot':
+      return {
+        scope: 'removeBot:' + cmd.seat,
+        target: String(cmd.seat),
+        isResolved: (next) => !next.players.some((p) => p.seat === cmd.seat) || next.phase !== 'waiting',
+      }
+    case 'setNextHandSeconds':
+      return {
+        scope: 'nextHandSeconds',
+        target: String(cmd.seconds),
+        value: cmd.seconds,
+        replace: true,
+        isResolved: (next) => next.rules.nextHandSeconds === cmd.seconds || next.phase !== 'waiting',
+      }
+    case 'sitOut':
+      return {
+        scope: 'sitOut',
+        target: cmd.away ? 'away' : 'back',
+        isResolved: (next) => next.players.find((p) => p.seat === next.me)?.away === cmd.away,
+      }
+    case 'rebuy': {
+      const prevId = prev?.rebuy?.id
+      const prevStatus = prev?.rebuy?.status
+      return {
+        scope: 'rebuy',
+        target: 'rebuy',
+        isResolved: (next) => next.rebuy?.id !== prevId || next.rebuy?.status !== prevStatus,
+      }
+    }
+    case 'reviewRebuy':
+      return {
+        scope: 'reviewRebuy:' + cmd.id,
+        target: cmd.approve ? 'approve' : 'reject',
+        isResolved: (next) => !(next.pendingRebuys ?? []).some((r) => r.id === cmd.id),
+      }
+    default:
+      return undefined
+  }
+}
+
 export function usePoker(notify: (msg: string) => void, session: Session, logout: () => void) {
   const ticketKey = account(session.name) + ':seat'
   const server = endpoint()
   const [view, setView] = useState<ClientSnapshot>()
   const [status, setStatus] = useState<Status>('offline')
+  const [pendingVersion, setPendingVersion] = useState(0)
+  const viewRef = useRef<WireSnapshot | undefined>(undefined)
+  const pendingMap = useRef(new Map<string, PendingEntry>())
   const room = useRef<Room | undefined>(undefined)
   const local=useRef<ReturnType<typeof openPractice>|undefined>(undefined)
   const busy = useRef(false)
   const generation = useRef(0)
   const healthRequest = useRef(0)
+  function bumpPending() {
+    setPendingVersion((n) => n + 1)
+  }
+  function clearPending(scope?: string) {
+    const map = pendingMap.current
+    if (scope !== undefined) {
+      const entry = map.get(scope)
+      if (!entry) return
+      clearTimeout(entry.slowTimer)
+      clearTimeout(entry.timeoutTimer)
+      map.delete(scope)
+      bumpPending()
+      return
+    }
+    if (!map.size) return
+    for (const entry of map.values()) {
+      clearTimeout(entry.slowTimer)
+      clearTimeout(entry.timeoutTimer)
+    }
+    map.clear()
+    bumpPending()
+  }
+  function reconcilePending(snapshot: WireSnapshot) {
+    const map = pendingMap.current
+    if (!map.size) return
+    let changed = false
+    for (const [scope, entry] of map) {
+      if (!entry.isResolved(snapshot)) continue
+      clearTimeout(entry.slowTimer)
+      clearTimeout(entry.timeoutTimer)
+      map.delete(scope)
+      changed = true
+    }
+    if (changed) bumpPending()
+  }
   function publish(snapshot: WireSnapshot) {
+    viewRef.current = snapshot
+    reconcilePending(snapshot)
     const now = performance.now()
     const localDeadline = now + Math.max(0, snapshot.deadline - snapshot.now)
     setView((previous) => {
@@ -101,11 +279,37 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
     }
   }
   function send(cmd: Command) {
-    if(local.current)return local.current.send(cmd)
-    room.current?.send('cmd', cmd)
+    if (local.current) return local.current.send(cmd)
+    const activeRoom = room.current
+    if (!activeRoom) return
+    const descriptor = describePending(cmd, viewRef.current)
+    if (descriptor) {
+      const map = pendingMap.current
+      if (!descriptor.replace && map.has(descriptor.scope)) return
+      if (map.has(descriptor.scope)) clearPending(descriptor.scope)
+      const entry: PendingEntry = {
+        ...descriptor,
+        slow: false,
+        slowTimer: window.setTimeout(() => {
+          if (map.get(descriptor.scope) !== entry) return
+          entry.slow = true
+          bumpPending()
+        }, PENDING_SLOW_MS),
+        timeoutTimer: window.setTimeout(() => {
+          if (map.get(descriptor.scope) !== entry) return
+          clearPending(descriptor.scope)
+          if (room.current === activeRoom) activeRoom.send('cmd', { op: 'sync' })
+        }, PENDING_TIMEOUT_MS),
+      }
+      map.set(descriptor.scope, entry)
+      bumpPending()
+    }
+    activeRoom.send('cmd', cmd)
   }
   function clear() {
     generation.current++
+    clearPending()
+    viewRef.current = undefined
     local.current?.close()
     local.current=undefined
     sessionStorage.removeItem(ticketKey)
@@ -161,9 +365,16 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
         publish(s)
         setStatus('playing')
       })
-      r.onMessage('notice', notify)
+      r.onMessage('notice', (msg: string) => {
+        if (r !== room.current) return
+        clearPending()
+        notify(msg)
+      })
       r.onDrop(() => {
-        if (r === room.current) setStatus('reconnecting')
+        if (r === room.current) {
+          clearPending()
+          setStatus('reconnecting')
+        }
       })
       r.onReconnect(() => {
         if (r !== room.current) return
@@ -216,11 +427,29 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
     document.addEventListener('visibilitychange', refresh)
     const timer = setInterval(health, 12000)
     return () => {
+      clearPending()
       local.current?.close()
       clearInterval(timer)
       document.removeEventListener('visibilitychange', refresh)
     }
   }, [])
+  useEffect(() => {
+    if (status !== 'ready' || view) return
+    const timer = window.setTimeout(() => {
+      void import('@colyseus/sdk').catch(() => {})
+    }, 600)
+    return () => clearTimeout(timer)
+  }, [status, Boolean(view)])
+  const pending = useMemo<PendingTracker>(() => ({
+    has: (scope) => pendingMap.current.has(scope),
+    is: (scope, target) => pendingMap.current.get(scope)?.target === target,
+    target: (scope) => pendingMap.current.get(scope)?.target,
+    slow: (scope, target) => {
+      const entry = pendingMap.current.get(scope)
+      return Boolean(entry?.slow && (target === undefined || entry.target === target))
+    },
+    value: <T = unknown>(scope: string) => pendingMap.current.get(scope)?.value as T | undefined,
+  }), [pendingVersion])
   const gtoPosition = useCallback(() => local.current?.gtoPosition(), [])
   const setPracticePaused = useCallback((paused: boolean) => local.current?.setCoachPaused(paused), [])
   const coach = useMemo<PracticeCoach | undefined>(
@@ -232,6 +461,7 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
     connect,
     view,
     send,
+    pending,
     leave,
     coach,
     status,

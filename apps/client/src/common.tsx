@@ -1,27 +1,9 @@
-import { Activity, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { X, type LucideIcon, Check, Hourglass } from 'lucide-react'
 import { JOKERS, SUIT_GLYPH, rankLabel, type JokerId, type Card } from '@deveek/protocol'
 import { HandHit, type MadeHand } from './hand-effects'
 import { CardBack, CardPrint } from './PlayingCard'
 import { COUNTDOWN_WARNING_MS } from './countdown'
-import { useLandscape } from './orientation'
-
-export function LandscapeOnly({ children, online }: { children: ReactNode; online?: boolean }) {
-  const wide = useLandscape()
-  return (
-    <>
-      {!wide && (
-        <main className="rotate-screen" role="status">
-          <img src="/art/title.png" alt="Lulu Poker" />
-          <h2>请横屏使用</h2>
-          <p>{online ? '联机牌局仍在继续' : matchMedia('(pointer: coarse)').matches
-            ? '请关闭方向锁定，再横放手机' : '旋转设备或加宽窗口'}</p>
-        </main>
-      )}
-      <Activity mode={wide ? 'visible' : 'hidden'}>{children}</Activity>
-    </>
-  )
-}
 
 export function Avatar({ id }: { id: JokerId }) {
   return (
@@ -47,7 +29,9 @@ export function Face({ card, best = false, handRank, hit }: {
       aria-label={rank + SUIT_GLYPH[s]}
       aria-description={best ? '属于获胜牌型' : handRank !== undefined ? '属于你的最佳五张牌' : undefined}
     >
-      {made && made.phase !== 'static' && <HandHit key={made.rank} rank={made.rank} index={index} />}
+      {made && made.phase !== 'static' && (
+        <HandHit key={`${made.rank}-${made.owner ?? 'live'}-${index}`} rank={made.rank} index={index} />
+      )}
       <CardPrint rank={rank} suit={s} />
     </div>
   )
@@ -82,14 +66,29 @@ export function Tool({
   icon: Icon,
   action,
   extra = '',
+  disabled = false,
+  pending = false,
+  slow = false,
 }: {
   title: string
   icon: LucideIcon
   action: () => void
   extra?: string
+  disabled?: boolean
+  pending?: boolean
+  slow?: boolean
 }) {
   return (
-    <button type="button" className={'tool block ' + extra} aria-label={title} title={title} onClick={action}>
+    <button
+      type="button"
+      className={'tool block ' + extra}
+      aria-label={title}
+      title={title}
+      disabled={disabled}
+      data-pending={pending || undefined}
+      data-slow={slow || undefined}
+      onClick={action}
+    >
       <Icon />
     </button>
   )

@@ -496,6 +496,6 @@ export function handMusicCatalog({ legacyTrips }) {
     { id: 'v2-7', rank: 7, output: 'rank-music-v2-7.mp3', title: '四条 · 地下仓库硬派电音 (Industrial Hardstyle)', bpm: 156, bars: 16, targetRmsDb: -11.7, render: quads },
     { id: 'v2-8', rank: 8, output: 'rank-music-v2-8.mp3', title: '同花顺 · 维瓦尔第风暴交响 (Baroque Violin Storm)', bpm: 186, bars: 16, targetRmsDb: -11.2, render: straightFlush },
     { id: 'v2-9', rank: 9, output: 'rank-music-v2-9.mp3', title: '皇家同花顺 · 好莱坞史诗终章 (Epic Choir & Orchestra)', bpm: 176, bars: 16, targetRmsDb: -10.7, render: royal },
-    { id: 'v2-all-in', rank: 10, output: 'all-in-music-v2.wav', title: '全下 · 好莱坞核爆对决 (Cinematic Braam & War Drums)', bpm: 174, bars: 16, targetRmsDb: -10.0, render: allInShowdown },
+    { id: 'v2-all-in', rank: 10, output: 'all-in-music-v2.mp3', title: '全下 · 好莱坞核爆对决 (Cinematic Braam & War Drums)', bpm: 174, bars: 16, targetRmsDb: -10.0, render: allInShowdown },
   ]
 }

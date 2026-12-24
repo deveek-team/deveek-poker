@@ -56,6 +56,11 @@ export function useWebUpdates(idle: boolean) {
   }, [])
 
   useEffect(() => {
-    if (pending && idle) location.reload()
+    if (!pending || !idle) return
+    try {
+      ;(window.top ?? window).location.reload()
+    } catch {
+      location.reload()
+    }
   }, [pending, idle])
 }

@@ -5,7 +5,7 @@ import {
   usernameKey, type JokerId, type Session,
 } from '@deveek/protocol'
 import { account, endpoint, parseEndpoint } from './network'
-import { Avatar, LandscapeOnly, Modal, Picker, Tool } from './common'
+import { Avatar, Modal, Picker, Tool } from './common'
 import { ServerForm, Settings, SettingsTools, type PreferenceProps } from './Extras'
 import './login.css'
 
@@ -83,11 +83,7 @@ export function AccountGate({ children, ...preferences }: PreferenceProps & {
     return () => window.removeEventListener('storage', changed)
   }, [])
   if (!session)
-    return (
-      <LandscapeOnly>
-        {checking ? <main className="login" role="status">正在登录…</main> : <LoginForm {...preferences} onLogin={setSession} />}
-      </LandscapeOnly>
-    )
+    return checking ? <main className="login" role="status">正在登录…</main> : <LoginForm {...preferences} onLogin={setSession} />
   return children(session, () => {
     localStorage.removeItem(sessionKey)
     sessionStorage.removeItem(account(session.name) + ':seat')

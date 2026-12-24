@@ -7,7 +7,7 @@ import { MyChips } from './Rebuy'
 import { ThrowMenu } from './ThrowItems'
 import { JokerDraft } from './Jokers'
 import { useGiftEffects } from './chip-effects'
-import type { ClientSnapshot } from './network'
+import { emptyPending, type ClientSnapshot, type PendingTracker } from './network'
 export type Send = (cmd: Command) => void
 
 export function Code({ code }: { code: string }) {
@@ -48,8 +48,8 @@ export function Code({ code }: { code: string }) {
     </>
   )
 }
-export function Lobby({ v, send, motion, openRebuy }: {
-  v: ClientSnapshot; send: Send; motion: boolean; openRebuy: () => void
+export function Lobby({ v, send, pending = emptyPending, motion, openRebuy }: {
+  v: ClientSnapshot; send: Send; pending?: PendingTracker; motion: boolean; openRebuy: () => void
 }) {
   const [gift, setGift] = useState<{ id: number; turn: number }>()
   const [targetId, setTargetId] = useState<number>()
@@ -60,6 +60,10 @@ export function Lobby({ v, send, motion, openRebuy }: {
   const p = v.players.find((p) => p.seat === v.me)!
   const recipient = gift?.turn === v.turn ? v.players.find((q) => q.id === gift.id) : undefined
   const count = v.players.filter((q) => q.online && !q.away && (q.bot || q.chips > 0)).length
+  const roomPending = pending.has('room')
+  const addBotPending = pending.has('addBot')
+  const sitOutPending = pending.has('sitOut')
+  const nextHandSeconds = pending.value<number>('nextHandSeconds') ?? v.rules.nextHandSeconds
   return (
     <main className="lobby" ref={lobby}>
       <div className="room-heading">
@@ -88,7 +92,8 @@ export function Lobby({ v, send, motion, openRebuy }: {
           {host && !v.draft ? (
             <select
               aria-label="下一手间隔"
-              value={v.rules.nextHandSeconds}
+              disabled={roomPending}
+              value={nextHandSeconds}
               onChange={(e) => send({
                 op: 'setNextHandSeconds',
                 seconds: NEXT_HAND_SECONDS[e.currentTarget.selectedIndex],
@@ -132,7 +137,13 @@ export function Lobby({ v, send, motion, openRebuy }: {
               </button>
             )}
             {q.bot && host && !v.draft && (
-              <button aria-label={'移除 ' + q.name} onClick={() => send({ op: 'removeBot', seat: q.seat })}>
+              <button
+                aria-label={'移除 ' + q.name}
+                disabled={roomPending || pending.has('removeBot:' + q.seat)}
+                data-pending={pending.has('removeBot:' + q.seat) || undefined}
+                data-slow={pending.slow('removeBot:' + q.seat) || undefined}
+                onClick={() => send({ op: 'removeBot', seat: q.seat })}
+              >
                 <Minus />
               </button>
             )}
@@ -148,12 +159,22 @@ export function Lobby({ v, send, motion, openRebuy }: {
       <div className="lobby-actions">
         {v.draft ? <span role="status">等待 {v.draft.remaining} 位玩家选择小丑</span> : null}
         {p.away ? (
-          <button className="block green" onClick={() => send({ op: 'sitOut', away: false })}>回到座位</button>
+          <button
+            className="block green"
+            disabled={sitOutPending}
+            data-pending={sitOutPending || undefined}
+            data-slow={pending.slow('sitOut') || undefined}
+            onClick={() => send({ op: 'sitOut', away: false })}
+          >
+            回到座位
+          </button>
         ) : v.draft ? null : host ? (
           <>
             <button
               className="block"
-              disabled={v.players.length >= v.rules.limit}
+              disabled={roomPending || addBotPending || v.players.length >= v.rules.limit}
+              data-pending={addBotPending || undefined}
+              data-slow={pending.slow('addBot') || undefined}
               onClick={() => send({ op: 'addBot' })}
             >
               <Bot />
@@ -161,7 +182,9 @@ export function Lobby({ v, send, motion, openRebuy }: {
             </button>
             <button
               className="block red"
-              disabled={count < 2 || !p.chips}
+              disabled={roomPending || count < 2 || !p.chips}
+              data-pending={pending.is('room', 'start') || undefined}
+              data-slow={pending.slow('room', 'start') || undefined}
               onClick={() => send({ op: 'start' })}
             >
               <Play />
@@ -178,7 +201,7 @@ export function Lobby({ v, send, motion, openRebuy }: {
         </Modal>
       )}
       {recipient && <GiftDialog v={v} to={recipient} send={send} close={() => setGift(undefined)} />}
-      {v.draft && v.draft.options.length > 0 && <JokerDraft key={v.turn} v={v} send={send} />}
+      {v.draft && v.draft.options.length > 0 && <JokerDraft key={v.turn} v={v} send={send} pending={pending} />}
     </main>
   )
 }

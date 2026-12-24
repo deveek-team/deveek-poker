@@ -1,6 +1,12 @@
 .game .face[data-stage='plain'] .hand-hit {
   visibility: hidden;
 }
+.game .face[data-hit-rank='2'][data-stage='loop'] .hand-hit {
+  filter: hue-rotate(24deg) saturate(1.18) brightness(0.95);
+}
+.game .face:is([data-hit-rank='3'], [data-hit-rank='6'], [data-hit-rank='9']):is(.h, .d)[data-stage='loop'] {
+  color: #9c122a;
+}
 .game .face[data-hit-rank='5'][data-stage='loop'] .card-top {
   stroke: #181831;
   stroke-width: 2px;

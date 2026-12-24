@@ -15,13 +15,32 @@ import { canGift, GiftDialog } from './GiftChips'
 import { ThrowMenu } from './ThrowItems'
 import { RoundBets, Wager } from './Wagers'
 import type { Send } from './Seats'
-import type { ClientSnapshot, PracticeCoach } from './network'
+import { emptyPending, type ClientSnapshot, type PendingTracker, type PracticeCoach } from './network'
 import type { FeltTheme } from './Felt'
 import { play } from './sound'
-import { handEffects, madeCards, useMadeHand, type MadeHand } from './hand-effects'
+import { handEffects, handRankOf, madeCards, preloadHandEffects, useMadeHand, type MadeHand } from './hand-effects'
 import { chipAnchorRect, chipBalance, flyChips, showChipDeltas, useGiftEffects, type ChipDeltaItem } from './chip-effects'
 import './joker-actions.css'
 import { JokerAction } from './JokerAction'
+
+function settleBoardDom(board: HTMLElement | null, from = 0) {
+  if (!board) return
+  const cards = Array.from(board.querySelectorAll<HTMLElement>('.board-card')).slice(from)
+  for (const card of cards) {
+    gsap.killTweensOf(card)
+    gsap.set(card, { clearProps: 'transform' })
+    const face = card.querySelector<HTMLElement>('.face')
+    const back = card.querySelector<HTMLElement>('.back')
+    if (face) {
+      gsap.killTweensOf(face)
+      gsap.set(face, { clearProps: 'transform,visibility' })
+    }
+    if (back) {
+      gsap.killTweensOf(back)
+      gsap.set(back, { clearProps: 'transform,opacity,scale', visibility: 'hidden' })
+    }
+  }
+}
 
 const GAP_SECONDS = TABLE_TIMING_MS.gap / 1000
 // The five frames stay on the felt. Only the cards inside them move.
@@ -301,9 +320,10 @@ function PotResults({
     </div>
   )
 }
-export function Table({ v, send, motion, openRebuy, leavePractice, coach, onMusicChange, onRankChange }: {
+export function Table({ v, send, pending = emptyPending, motion, openRebuy, leavePractice, coach, onMusicChange, onRankChange }: {
   v: ClientSnapshot
   send: Send
+  pending?: PendingTracker
   motion: boolean
   openRebuy: () => void
   leavePractice: () => void
@@ -312,7 +332,9 @@ export function Table({ v, send, motion, openRebuy, leavePractice, coach, onMusi
   onRankChange: (rank: FeltTheme) => void
 }) {
   const done = v.phase === 'result'
-  useCountdownWarning(v.turn, v.actor === v.me && v.deadline > 0 ? v.localDeadline : undefined)
+  const turnPending = pending.has('turn')
+  const showHandPending = pending.has('showHand')
+  useCountdownWarning(v.turn, v.actor === v.me && v.deadline > 0 && !turnPending ? v.localDeadline : undefined)
   const [seen, setSeen] = useState(v)
   const [runout, setRunout] = useState<Snapshot>()
   const [beforeReveal, setBeforeReveal] = useState<Snapshot>()
@@ -333,16 +355,16 @@ export function Table({ v, send, motion, openRebuy, leavePractice, coach, onMusi
       setRunout(seen)
     }
   }
-  const pending = motion ? runout : undefined
-  const settling = Boolean(pending)
+  const pendingRunout = motion ? runout : undefined
+  const settling = Boolean(pendingRunout)
   const settled = done && !settling
+  useEffect(() => { preloadHandEffects() }, [])
   if (settling || (motion && beforeReveal)) {
     const seat = settling ? v.history[0].pots[0]?.winners[0] : v.me
     const rank = v.players.find(p => p.seat === seat)?.rank
     const effect = rank && handEffects[HAND_NAMES.indexOf(rank)]
     if (effect) preload('/art/effects/' + effect + '.png', { as: 'image' })
   }
-  const allIn = !settled && hasAllIn
   const quenched = settled
     ? v.players.filter((p) => p.heat === 'allin' && p.status !== 'folded' && p.won === 0)
     : []
@@ -352,13 +374,14 @@ export function Table({ v, send, motion, openRebuy, leavePractice, coach, onMusi
   const winner = settled && selection?.hand === v.hand ? selection : { pot: 0, seat: primaryWinner }
   const winningPlayer = v.players.find((p) => p.seat === winner.seat)
   const bestCards = winningPlayer?.bestCards
+  const allIn = hasAllIn && (!settled || Boolean(bestCards?.length))
   const index = v.players.findIndex((q) => q.seat === v.me)
   const self = v.players[index]
   // Keep the previous street until the combination is visible.
-  const visibleHand = pending ?? (motion ? beforeReveal : undefined) ?? v
+  const visibleHand = pendingRunout ?? (motion ? beforeReveal : undefined) ?? v
   const own = visibleHand.players.find((p) => p.id === self.id)
   const ownBest = visibleHand.ownBestCards
-  const handRank = own?.rank && ownBest?.length === 5 ? HAND_NAMES.indexOf(own.rank) : -1
+  const handRank = handRankOf(own, ownBest)
   const rankOf = (card: Card) => handRank >= 0 && ownBest?.includes(card) ? handRank : undefined
   const hit = useMadeHand({
     hand: v.hand,
@@ -368,9 +391,16 @@ export function Table({ v, send, motion, openRebuy, leavePractice, coach, onMusi
     showdown: Boolean(bestCards?.length),
     motion,
   })
-  const music = allIn ? 'all-in-music' : !settled && handRank > 0 ? `rank-music-${handRank}` as const : undefined
-  useLayoutEffect(() => onMusicChange(music), [music, onMusicChange])
   const shownRank = bestCards && winningPlayer?.rank ? HAND_NAMES.indexOf(winningPlayer.rank) : handRank
+  const showdownRank = settled && bestCards && winningPlayer?.rank ? HAND_NAMES.indexOf(winningPlayer.rank) : -1
+  const music = allIn
+    ? 'all-in-music'
+    : showdownRank > 0
+      ? (`rank-music-${showdownRank}` as const)
+      : !settled && handRank > 0
+        ? (`rank-music-${handRank}` as const)
+        : undefined
+  useLayoutEffect(() => onMusicChange(music), [music, onMusicChange])
   const felt = allIn ? 'all-in' : shownRank > 0 ? shownRank : -1
   useLayoutEffect(() => onRankChange(felt), [felt, onRankChange])
   useLayoutEffect(() => () => onRankChange(-1), [onRankChange])
@@ -383,9 +413,9 @@ export function Table({ v, send, motion, openRebuy, leavePractice, coach, onMusi
   const right = rest.slice(count - side)
   const seat = (p: PlayerView) => (
     <Seat
-      p={pending ? {
+      p={pendingRunout ? {
         ...p,
-        cards: pending.players.find((q) => q.id === p.id)?.cards ?? [],
+        cards: pendingRunout.players.find((q) => q.id === p.id)?.cards ?? [],
         chips: p.chips - p.won,
         won: 0,
         rank: undefined,
@@ -505,16 +535,27 @@ export function Table({ v, send, motion, openRebuy, leavePractice, coach, onMusi
       showChipDeltas(root, deltaItems, true)
     })
   }, [motion, v, self.net, settled, quenched.length])
+  const boardReveal = useRef<gsap.core.Timeline | undefined>(undefined)
   useLayoutEffect(() => {
     if (!runout) return
+    boardReveal.current?.kill()
+    boardReveal.current = undefined
     if (!motion) {
+      settleBoardDom(board.current)
       setRunout(undefined)
       return
     }
+    settleBoardDom(board.current, 0)
     const sequence = revealBoard(board.current!, runout.board.length)
     sequence.to({}, { duration: GAP_SECONDS })
-    sequence.eventCallback('onComplete', () => setRunout(undefined))
-    return () => { sequence.revert() }
+    sequence.eventCallback('onComplete', () => {
+      settleBoardDom(board.current)
+      setRunout(undefined)
+    })
+    return () => {
+      sequence.kill()
+      settleBoardDom(board.current)
+    }
   }, [motion, runout])
   const previous = useRef({ hand: -1, count: 0, turn: -1 })
   const latestMove = v.players.reduce<PlayerView['lastMove']>(
@@ -529,27 +570,43 @@ export function Table({ v, send, motion, openRebuy, leavePractice, coach, onMusi
     const n = fresh ? 0 : last.count
     const advanced = last.turn !== v.turn
     const action = !fresh && advanced && actionKind && actionTurn !== undefined && actionTurn >= last.turn
-    if (!motion) setBeforeReveal(undefined)
+    if (!motion || fresh) {
+      boardReveal.current?.kill()
+      boardReveal.current = undefined
+      settleBoardDom(board.current)
+      setBeforeReveal(undefined)
+    }
     if (!done && (fresh || (!motion && n !== v.board.length))) play(fresh || !n ? 'deal' : 'flip')
     if (action) play(actionKind)
     if (motion && !done && !fresh && v.board.length > n) {
+      boardReveal.current?.kill()
+      settleBoardDom(board.current)
       let index = v.board.length - 1
       if (v.board.length === 3 && self.rank && v.ownBestCards) {
         // A pocket pair is already complete when the first flop card turns over.
         const cards = madeCards(HAND_NAMES.indexOf(self.rank), v.ownBestCards)
         index = Math.max(0, ...cards.map(card => v.board.indexOf(card)))
       }
-      effects.current?.add(() => revealBoard(board.current!, n, {
+      const seq = revealBoard(board.current!, n, {
         index,
         reveal() {
           if (previous.current.count !== v.board.length) return
           // Commit the cards and start music within GSAP's reveal frame.
           flushSync(() => setBeforeReveal(undefined))
         },
-      }))
+      })
+      seq.eventCallback('onComplete', () => {
+        if (boardReveal.current === seq) boardReveal.current = undefined
+        settleBoardDom(board.current)
+      })
+      boardReveal.current = seq
     }
     previous.current = { hand: v.hand, count: v.board.length, turn: v.turn }
   }, [v.hand, v.board.length, v.turn, motion, done, actionKind, actionTurn])
+  useEffect(() => () => {
+    boardReveal.current?.kill()
+    boardReveal.current = undefined
+  }, [])
   const phase = v.phase === 'waiting' || v.phase === 'draft' || v.phase === 'result' ? undefined : STREETS[v.phase]
   const actions = (
     <Actions
@@ -557,6 +614,7 @@ export function Table({ v, send, motion, openRebuy, leavePractice, coach, onMusi
       v={v}
       settling={settling}
       send={send}
+      pending={pending}
       leavePractice={leavePractice}
       coach={coach}
     />
@@ -602,7 +660,7 @@ export function Table({ v, send, motion, openRebuy, leavePractice, coach, onMusi
           {!settled && (
             <div className="information" inert={settling} style={settling ? { visibility: 'hidden' } : undefined}>
               {v.bet > 0 && <span>当前注额 {fmt(v.bet)}</span>}
-              <RoundBets key={settling ? 'runout' : 'live'} v={pending ?? v} />
+              <RoundBets key={settling ? 'runout' : 'live'} v={pendingRunout ?? v} />
             </div>
           )}
         </div>
@@ -616,11 +674,18 @@ export function Table({ v, send, motion, openRebuy, leavePractice, coach, onMusi
                   key={c}
                   best={self.seat === winner.seat && bestCards?.includes(c)}
                   handRank={rankOf(c)}
-                  hit={hit}
+                  hit={settled && bestCards && self.seat !== winner.seat ? undefined : hit}
                 />
               ))}
             </div>
-            {v.actor === v.me && <TurnFuse key={v.turn} deadline={v.localDeadline} duration={v.rules.seconds * 1000} />}
+            {v.actor === v.me && (
+              <TurnFuse
+                key={v.turn}
+                deadline={v.localDeadline}
+                duration={v.rules.seconds * 1000}
+                paused={turnPending}
+              />
+            )}
           </div>
           {(!done || v.canShowHand !== undefined) && (
             <div className="my-state">
@@ -630,7 +695,9 @@ export function Table({ v, send, motion, openRebuy, leavePractice, coach, onMusi
                   type="button"
                   className="show-hand"
                   data-sound="flip"
-                  disabled={!v.canShowHand}
+                  disabled={!v.canShowHand || showHandPending}
+                  data-pending={showHandPending || undefined}
+                  data-slow={pending.slow('showHand') || undefined}
                   title={v.canShowHand ? '向全桌公开两张底牌，本手内无法收回' : '两张底牌已向全桌公开'}
                   onClick={() => send({ op: 'showHand', hand: v.hand })}
                 >

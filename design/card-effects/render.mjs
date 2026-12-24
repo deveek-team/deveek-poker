@@ -91,56 +91,56 @@ function silver(phase) {
   return fullPaper(rim + sweep) + sMain + sSub
 }
 
-// 1、2 · 一对 / 两对：清透银箔（满铺马卡龙三角棱面 + 单道斜扫光 + 对角星）
+// 1、2 · 一对 / 两对：深冰银箔（饱和冰青蓝棱面 + 单道斜扫光 + 对角星）
 function foil(phase) {
   const t = phase * tau
-  const pal = ['#84eaef', '#9cc8ff', '#d6c2ff', '#ffd4e2', '#fff0ad', '#9cf7de']
-  const bg = pxRect(-25, -30, 50, 62, '#f0f7ff', 0.35)
+  const pal = ['#42cde6', '#5aa4fa', '#9280ff', '#f086b8', '#ffd866', '#4adfb8']
+  const bg = pxRect(-25, -30, 50, 62, '#d6ecff', 0.56)
   const facets = repeat(6, row => repeat(5, col => {
     const idx = row * 3 + col
     const half = side => elPath(
       side ? 'M0 12V0H12Z' : 'M0 12H12V0Z',
       pal[(idx + side) % 6],
-      0.34 + 0.24 * cos(t + idx * 0.84 + side * 1.9),
+      0.50 + 0.24 * cos(t + idx * 0.84 + side * 1.9),
     )
     return move(col * 12 - 30, row * 12 - 34, half(0) + half(1))
   }))
-  const sweep = singleSheen(phase, '#ffffff', 0.72)
-  return fullPaper(bg + facets + sweep) + cornerStars(t, '#8af6ff', '#ffc2e2', 4.6)
+  const sweep = singleSheen(phase, '#ffffff', 0.68)
+  return fullPaper(bg + facets + sweep) + cornerStars(t, '#6cf2ff', '#ff9ed4', 4.8)
 }
 
-// 3 · 三条：丝绸流彩（满面丝滑斜向糖果彩虹 + 柔和扫光 + 牌周微星）
+// 3 · 三条：丝绸流彩（浓郁斜向糖果彩虹 + 柔和扫光 + 牌周微星）
 function rainbow(phase) {
   const t = phase * tau
-  const bands = diagBands(phase, ['#ff9ca8', '#ffc080', '#fff08c', '#9ef5b4', '#8ce8ff', '#c7aaff'], 13)
-  const sheen = singleSheen(phase, '#ffffff', 0.48)
+  const bands = diagBands(phase, ['#ff6e88', '#ff9c4d', '#ffd94d', '#5ee089', '#45ccff', '#a57aff'], 13)
+  const sheen = singleSheen(phase, '#ffffff', 0.42)
   const outStars = twinkleStars(t, [
-    [-30, -12, 2.4, 0.12, '#ffb5c8'],
-    [ 31,  -6, 2.6, 0.48, '#96f2ff'],
-    [-30,  12, 2.2, 0.76, '#fff099'],
-    [ 31,  18, 2.4, 0.28, '#cfaeff'],
+    [-30, -12, 2.4, 0.12, '#ff8eb0'],
+    [ 31,  -6, 2.6, 0.48, '#6eeaff'],
+    [-30,  12, 2.2, 0.76, '#ffe566'],
+    [ 31,  18, 2.4, 0.28, '#be91ff'],
   ])
   return fullPaper(bands + sheen) + outStars + cornerStars(t, '#ffffff', '#ffffff', 5.4)
 }
 
-// 4 · 顺子：霓虹薄荷错位（满面薄荷青底色 + 青/粉扫描线 + 紧致不串牌色差切分）
+// 4 · 顺子：霓虹薄荷错位（浓郁薄荷青底色 + 青/粉扫描线 + 紧致不串牌色差切分）
 function glitch(phase) {
   const t = phase * tau
-  const bg = pxRect(-25, -30, 50, 62, '#c8faef')
+  const bg = pxRect(-25, -30, 50, 62, '#8ef0d8')
   const toneBands =
-    pxRect(-25, -30, 50, 18, '#dcfff7', 0.65)
-    + pxRect(-25,  10, 50, 22, '#96ebd9', 0.62)
-    + pxRect(-25,  22, 50, 10, '#6edec8', 0.65)
-  const sheen = singleSheen(phase, '#ffffff', 0.52)
+    pxRect(-25, -30, 50, 18, '#b5faea', 0.62)
+    + pxRect(-25,  10, 50, 22, '#5ad9bf', 0.68)
+    + pxRect(-25,  22, 50, 10, '#36c2a8', 0.74)
+  const sheen = singleSheen(phase, '#ffffff', 0.46)
 
   const y1 = -26 + ((phase * 64) % 60)
   const y2 = -26 + (((phase + 0.48) * 64) % 60)
   const y3 = -26 + (((phase + 0.80) * 64) % 60)
   const bars =
-    pxRect(-24, y1, 48, 3, '#38e8ff', 0.65)
+    pxRect(-24, y1, 48, 3, '#00dfff', 0.72)
     + pxRect(-24, y1 + 3, 48, 1, '#ffffff', 0.75)
-    + pxRect(-24, y2, 48, 3, '#ff5c9e', 0.55)
-    + pxRect(-24, y3, 48, 2, '#38e8ff', 0.50)
+    + pxRect(-24, y2, 48, 3, '#ff3b8d', 0.62)
+    + pxRect(-24, y3, 48, 2, '#00dfff', 0.56)
 
   const pulse = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * sin(t * 2), 2)
   const shift = round(1.5 + 2.0 * pulse)
@@ -229,16 +229,16 @@ function sakuraFlower(x, y, scale, op = 1) {
 
 function pearl(phase) {
   const t = phase * tau
-  const bands = diagBands(phase, ['#ffeedd', '#ffd1c7', '#ffa8bc', '#e3a6f0', '#ffc4d4', '#ffe0cc'], 13)
-  const sheen = doubleSheen(phase, '#fffdf5', 0.68)
+  const bands = diagBands(phase, ['#ffd4c4', '#ffa1b3', '#f0739c', '#cf76e0', '#f58eb3', '#ffbfa8'], 13)
+  const sheen = doubleSheen(phase, '#fffdf5', 0.58)
 
   const petalConfigs = [
-    [-22, -38, 22, 16, 0.05, '#ff8cb8', '#fff0f6'],
-    [  4, -39, 24, 18, 0.42, '#ffb0ce', '#ffffff'],
-    [ 22, -26, 12, 34, 0.75, '#ff78ad', '#ffe6f0'],
-    [-29,  -8, 12, 34, 0.25, '#ffa6c9', '#fff5f9'],
-    [-14,  28, 24, 12, 0.60, '#ff8cb8', '#fff0f6'],
-    [  8,  26, 20, 12, 0.90, '#ffb8d4', '#ffffff'],
+    [-22, -38, 22, 16, 0.05, '#e85a93', '#ffe6f0'],
+    [  4, -39, 24, 18, 0.42, '#ff85b5', '#ffffff'],
+    [ 22, -26, 12, 34, 0.75, '#e04f8a', '#ffdbe9'],
+    [-29,  -8, 12, 34, 0.25, '#f57aa8', '#fff0f6'],
+    [-14,  28, 24, 12, 0.60, '#e85a93', '#ffe6f0'],
+    [  8,  26, 20, 12, 0.90, '#ff8eba', '#ffffff'],
   ]
   let petals = ''
   for (const [sx, sy, dx, dy, off, co, ci] of petalConfigs) {
@@ -478,8 +478,8 @@ function pixelMeteor(xHead, yHead, tailLen, dx, dy, headCol, tailCols, op = 1) {
 
 function gold(phase) {
   const t = phase * tau
-  const bands = diagBands(phase, ['#fff5c4', '#ffe06e', '#ffb84d', '#ff8c3d', '#ffb54a', '#ffe37a'], 13)
-  const sheen = doubleSheen(phase, '#fffef2', 0.68)
+  const bands = diagBands(phase, ['#ffea94', '#ffcf3b', '#ffa321', '#ed7a1a', '#ffa826', '#ffd447'], 13)
+  const sheen = doubleSheen(phase, '#fffef2', 0.62)
 
   const sunPulse = 0.5 + 0.5 * sin(t)
   const topCrownGlow =

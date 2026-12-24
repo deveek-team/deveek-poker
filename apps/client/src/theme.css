@@ -179,24 +179,6 @@ strong {
   width: 100%;
   user-select: none;
 }
-.rotate-screen {
-  height: 100vh;
-  height: 100dvh;
-  display: grid;
-  place-items: center;
-  align-content: center;
-  gap: 12px;
-  text-align: center;
-  background: #0a434c url(/art/felt.png) center/cover;
-  box-shadow: inset 0 0 120px #041526ba;
-  text-shadow: 0 3px var(--ink);
-}
-.rotate-screen img {
-  width: min(70%, 310px, 60dvh);
-}
-.rotate-screen p {
-  font-size: 17px;
-}
 .felt {
   position: absolute;
   inset: 0;
@@ -324,7 +306,7 @@ button.block:not(:disabled):active::before {
   transform: translateY(0);
   opacity: 0;
 }
-button.block:disabled {
+button.block:disabled:not([data-pending='true']) {
   --face: var(--bal-disabled);
   --shadow: rgba(8, 14, 17, 0.34);
   filter: none;
@@ -332,8 +314,32 @@ button.block:disabled {
   color: #b2bcc0;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.24);
 }
-button.block:disabled svg {
+button.block:disabled:not([data-pending='true']) svg {
   opacity: 0.72;
+}
+button.block[data-pending='true']:disabled {
+  filter: none;
+  opacity: 1;
+  color: #ffffff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.34);
+  transform: translateY(var(--drop));
+  cursor: progress;
+}
+button.block[data-pending='true']:disabled::before {
+  transform: translateY(0);
+  opacity: 0;
+}
+button.block[data-pending='true']:disabled::after {
+  background: var(--hover);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.45);
+}
+button.block[data-pending='true'][data-slow='true']:disabled::after {
+  animation: pending-pulse 900ms ease-in-out infinite;
+}
+@keyframes pending-pulse {
+  50% {
+    filter: brightness(1.18);
+  }
 }
 .tools,
 .profile,
@@ -1289,7 +1295,7 @@ form:has(.picker) {
   padding: 7px 12px;
   font-size: 16px;
 }
-@media (min-width: 480px) and (max-height: 560px) and (orientation: landscape) {
+@media (min-width: 480px) and (max-height: 560px) {
   .toast.at-table {
     top: max(8px, env(safe-area-inset-top));
     max-width: min(

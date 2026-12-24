@@ -42,7 +42,7 @@
 .chip-breakdown img {
   width: 26px;
 }
-@media (max-height: 560px) and (orientation: landscape) {
+@media (max-height: 560px) {
   .game .balance {
     margin-top: 3px;
     gap: 2px;
@@ -65,7 +65,7 @@
     width: 34px;
   }
 }
-@media (max-height: 440px) and (orientation: landscape) {
+@media (max-height: 440px) {
   .seat:has(.reveal) .player-data:has(.chip-stack) {
     flex-wrap: nowrap;
   }

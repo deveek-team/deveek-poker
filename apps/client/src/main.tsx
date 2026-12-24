@@ -23,13 +23,13 @@ import { ThrowEffect } from './ThrowItems'
 import { Felt, type FeltTheme } from './Felt'
 import { Settings, SettingsTools, Leave, Rules, Diagnostics, type Preferences } from './Extras'
 import { History, Leaderboard } from './History'
-import { LandscapeOnly, Tool, Suit } from './common'
+import { Tool, Suit } from './common'
 import { AccountGate, cachedAvatar, saveAvatar } from './Login'
 import { debug, endpoint, usePoker } from './network'
 import { useWebUpdates, versionLabel } from './updates'
-import { audio, listenForControls } from './sound'
+import { audio, listenForControls, warmButtonSound } from './sound'
 import { useBackgroundMusic } from './music'
-import { useLandscape } from './orientation'
+import { installMobileInputBridge } from './mobile-input'
 import { musicPack, type TableMusic } from './music-tracks'
 
 function useSaved<T>(key: string, initial: T): [T, (value: T) => void] {
@@ -46,7 +46,6 @@ function useSaved<T>(key: string, initial: T): [T, (value: T) => void] {
 type Page = HomePage | 'practice' | 'settings' | 'history' | 'leaderboard' | 'rules' | 'leave' | 'rebuy' | 'away' | 'changelog'
 const invite = new URLSearchParams(location.search).get('room') || ''
 function Root() {
-  const wide = useLandscape()
   const [prefs, change] = useSaved<Preferences>('poker-prefs', {
     motion: !matchMedia('(prefers-reduced-motion: reduce)').matches,
     crt: true,
@@ -54,24 +53,36 @@ function Root() {
     music: true,
   })
   useLayoutEffect(() => {
-    audio(wide && prefs.sound, prefs.volume, prefs.effectsVolume)
-  }, [wide, prefs.sound, prefs.volume, prefs.effectsVolume])
+    audio(prefs.sound, prefs.volume, prefs.effectsVolume)
+  }, [prefs.sound, prefs.volume, prefs.effectsVolume])
   useEffect(listenForControls, [])
+  useEffect(installMobileInputBridge, [])
   const [handMusic, setHandMusic] = useState<TableMusic>()
   const [inRoom, setInRoom] = useState(false)
-  useBackgroundMusic(wide && prefs.sound && (prefs.music ?? true), musicPack(prefs.musicPack),
+  const [canReload, setCanReload] = useState(false)
+  useWebUpdates(canReload)
+  useBackgroundMusic(prefs.sound && (prefs.music ?? true), musicPack(prefs.musicPack),
     handMusic, prefs.musicVolume, inRoom)
   return (
     <AccountGate prefs={prefs} change={change}>{(session, logout) => (
-      <App session={session} logout={logout} setHandMusic={setHandMusic} setInRoom={setInRoom} prefs={prefs} change={change} />
+      <App
+        session={session}
+        logout={logout}
+        setHandMusic={setHandMusic}
+        setInRoom={setInRoom}
+        setCanReload={setCanReload}
+        prefs={prefs}
+        change={change}
+      />
     )}</AccountGate>
   )
 }
-function App({ session, logout, setHandMusic, setInRoom, prefs, change }: {
+function App({ session, logout, setHandMusic, setInRoom, setCanReload, prefs, change }: {
   session: Session
   logout: () => void
   setHandMusic: (music?: TableMusic) => void
   setInRoom: (active: boolean) => void
+  setCanReload: (idle: boolean) => void
   prefs: Preferences
   change: (prefs: Preferences) => void
 }) {
@@ -92,7 +103,14 @@ function App({ session, logout, setHandMusic, setInRoom, prefs, change }: {
   const openRebuy = () => open('rebuy')
   const playing = v && v.phase !== 'waiting' && v.phase !== 'draft'
   const reconnect = net.status === 'reconnecting'
-  useWebUpdates(!v && !page && (net.status === 'ready' || net.status === 'offline'))
+  const idle = !v && !page && (net.status === 'ready' || net.status === 'offline')
+  useEffect(() => {
+    setCanReload(idle)
+    return () => setCanReload(false)
+  }, [idle, setCanReload])
+  useEffect(() => {
+    if (v?.code) warmButtonSound()
+  }, [Boolean(v?.code)])
   useEffect(() => {
     if (notice) {
       const t = setTimeout(() => notify(''), 3400)
@@ -119,9 +137,9 @@ function App({ session, logout, setHandMusic, setInRoom, prefs, change }: {
       {v ? (
         <>
           {v.phase === 'waiting' || v.phase === 'draft' ? (
-            <Lobby v={v} send={net.send} motion={prefs.motion} openRebuy={openRebuy} />
+            <Lobby v={v} send={net.send} pending={net.pending} motion={prefs.motion} openRebuy={openRebuy} />
           ) : (
-            <Table v={v} send={net.send} motion={prefs.motion} openRebuy={openRebuy}
+            <Table v={v} send={net.send} pending={net.pending} motion={prefs.motion} openRebuy={openRebuy}
               leavePractice={net.leave} coach={net.coach} onMusicChange={setHandMusic} onRankChange={setFeltRank} />
           )}
           {v.itemThrow && v.localThrowStart !== undefined && (
@@ -131,13 +149,16 @@ function App({ session, logout, setHandMusic, setInRoom, prefs, change }: {
             <Tool title="离开房间" icon={LogOut} action={() => open('leave')} />
             <Tool title={self?.away ? '回到座位' : '暂时离开座位'}
               icon={self?.away ? Armchair : Coffee} extra={self?.away ? 'green' : ''}
+              disabled={net.pending.has('sitOut')}
+              pending={net.pending.has('sitOut')}
+              slow={net.pending.slow('sitOut')}
               action={() => {
                 if (!self?.away && self?.status === 'playing' && v.phase !== 'result') open('away')
                 else net.send({ op: 'sitOut', away: !self?.away })
               }} />
             {playing && <Code code={v.code} />}
           </div>
-          <RebuyDialog key={v.code} v={v} send={net.send} notify={notify}
+          <RebuyDialog key={v.code} v={v} send={net.send} pending={net.pending} notify={notify}
             visible={page === 'rebuy'} close={close} />
         </>
       ) : (
@@ -234,6 +255,6 @@ function App({ session, logout, setHandMusic, setInRoom, prefs, change }: {
       {debug && <Diagnostics net={net} />}
     </div>
   )
-  return <LandscapeOnly online={!!v?.code}>{game}</LandscapeOnly>
+  return game
 }
 createRoot(document.getElementById('root')!).render(<Root />)

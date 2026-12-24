@@ -185,7 +185,7 @@ export function Leave({ close, leave, away, practice }: {
 }) {
   return (
     <Modal title={away ? '暂时离开座位？' : '离开房间？'} close={close} small>
-      <p>{away ? '本手将自动弃牌。保留座位和剩余筹码，回座后从下一手开始。'
+      <p>{away ? '本手将自动过牌或弃牌。保留座位和剩余筹码，回座后从下一手开始。'
         : practice ? '离开后本次练习将结束。'
         : '离开会释放座位。有空位时可带原筹码重返房间。空房保留 ' + EMPTY_ROOM_MINUTES + ' 分钟。'}</p>
       <div className="pair">

@@ -203,7 +203,7 @@
     margin-top: 6px;
   }
 }
-@media (max-height: 560px) and (orientation: landscape) {
+@media (max-height: 560px) {
   .wager,
   .my-state .wager {
     font-size: 11px;

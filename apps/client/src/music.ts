@@ -5,6 +5,7 @@ import { musicTrackSrc, tableTheme, type MusicPack, type TableMusic } from './mu
 type TrackName = typeof tableTheme | TableMusic
 type TrackKey = typeof tableTheme | `${MusicPack}:${TableMusic}`
 const allInTheme = 'all-in-music'
+export const TABLE_MUSIC_LEVEL = 0.15
 const tablePreloadOrder: readonly TableMusic[] = [
   allInTheme,
   'rank-music-1',
@@ -141,8 +142,13 @@ export function useBackgroundMusic(
       let track = tracks.get(key)
       if (!track) {
         const rank = name.startsWith('rank-music-') ? Number(name.slice('rank-music-'.length)) : -1
-        const allInLevel = pack === 'v2' ? 0.31 : 0.29
-        const level = name === allInTheme ? allInLevel : rank < 0 ? 0.26 : 0.26 + rank * 0.004
+        const level = name === allInTheme
+          ? (pack === 'v2' ? 0.13 : 0.17)
+          : rank < 0
+            ? TABLE_MUSIC_LEVEL
+            : pack === 'v2'
+              ? 0.105 + rank * 0.002
+              : 0.14 + rank * 0.0025
         track = createTrack(name, pack, level)
         tracks.set(key, track)
       }
@@ -172,30 +178,33 @@ export function useBackgroundMusic(
     }
 
     let cancelled = false
-    let preloadPumpStarted = false
-    const startPackPreload = () => {
-      if (!preloadPack || preloadPumpStarted || cancelled) return
-      preloadPumpStarted = true
-      const queue = tablePreloadOrder.map((trackName) => get(trackName))
-      let cursor = 0
-      const concurrency = 2
-      const next = () => {
-        if (cancelled) return
-        while (cursor < queue.length) {
-          const track = queue[cursor++]
-          const state = track.sound.state()
-          if (state === 'loaded') continue
-          if (state === 'unloaded') track.sound.load()
-          track.sound.once('load', next)
-          track.sound.once('loaderror', next)
-          return
+    let preloadTimer: number | undefined
+    const queue = preloadPack ? tablePreloadOrder.map((trackName) => get(trackName)) : []
+    let cursor = 0
+    let loading = false
+    const pumpPreload = () => {
+      if (!preloadPack || cancelled || document.hidden || loading) return
+      while (cursor < queue.length) {
+        const track = queue[cursor++]
+        const state = track.sound.state()
+        if (state === 'loaded') continue
+        loading = true
+        const done = () => {
+          loading = false
+          if (cancelled) return
+          clearTimeout(preloadTimer)
+          preloadTimer = window.setTimeout(pumpPreload, 30)
         }
+        track.sound.once('load', done)
+        track.sound.once('loaderror', done)
+        if (state === 'unloaded') track.sound.load()
+        return
       }
-      for (let i = 0; i < concurrency; i++) next()
     }
 
     const sync = () => {
       if (document.hidden) {
+        clearTimeout(preloadTimer)
         for (const track of tracks.values()) pause(track)
         return
       }
@@ -205,7 +214,7 @@ export function useBackgroundMusic(
       if (preloadPack) {
         const theme = get(tableTheme)
         if (theme.sound.state() === 'unloaded') theme.sound.load()
-        startPackPreload()
+        pumpPreload()
       }
       if (context && context.state !== 'running') return
       bringIn(active, transition, gain.current)
@@ -229,6 +238,7 @@ export function useBackgroundMusic(
     sync()
     return () => {
       cancelled = true
+      clearTimeout(preloadTimer)
       for (const gesture of gestures) document.removeEventListener(gesture, unlock, true)
       context?.removeEventListener('statechange', sync)
       active.sound.off('load', sync)

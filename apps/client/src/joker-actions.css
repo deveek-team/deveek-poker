@@ -60,29 +60,6 @@
   opacity: 0;
 }
 
-.joker-art[data-action='bet'] {
-  animation: joker-stamp 1025ms ease-in-out;
-}
-.joker-art[data-action='bet'] i:first-child {
-  bottom: 5%;
-  left: 14%;
-  width: 72%;
-  height: 35%;
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%, 50% 0, 50% 20%, 20% 50%, 50% 80%, 80% 50%, 50% 20%);
-  background: #ffe49c;
-  animation: joker-gold-stamp 713ms ease-out 375ms;
-}
-@keyframes joker-stamp {
-  25%, 32% { transform: translateY(-10%) scale(1.08); }
-  50% { transform: translateY(5%) scaleY(0.92); }
-  73% { transform: translateY(-2%) scaleY(1.03); }
-}
-@keyframes joker-gold-stamp {
-  0% { transform: scale(0.45); }
-  18%, 48% { opacity: 1; }
-  100% { transform: scale(1.65); }
-}
-
 .joker-heat {
   z-index: 2;
   --flame-height: 33%;
