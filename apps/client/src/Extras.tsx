@@ -3,7 +3,7 @@ import { Activity, AudioLines, Check, LogOut, Monitor, Move, Music2, Server, Set
 import { EMPTY_ROOM_MINUTES, HAND_NAMES } from '@deveek/protocol'
 import { Modal, Suit, Tool } from './common'
 import { endpoint, lanDebug,native, parseEndpoint,type Network } from './network'
-import { tableTheme, tableThemes, type TableTheme } from './music-tracks'
+import { musicPack, musicPacks, type MusicPack } from './music-tracks'
 import { previewEffects } from './sound'
 
 export interface Preferences {
@@ -12,7 +12,7 @@ export interface Preferences {
   effectsVolume?: number
   musicVolume?: number
   music?: boolean
-  theme?: TableTheme
+  musicPack?: MusicPack
   crt: boolean
   motion: boolean
 }
@@ -92,12 +92,12 @@ export function Settings({
       </div>
       <label className="setting">
         <Music2 />
-        常规曲目
+        配乐版本
         <select
-          value={tableTheme(prefs.theme)}
-          onChange={(e) => change({ ...prefs, theme: tableTheme(e.target.value) })}
+          value={musicPack(prefs.musicPack)}
+          onChange={(e) => change({ ...prefs, musicPack: musicPack(e.target.value) })}
         >
-          {tableThemes.map(({ track, name }) => <option key={track} value={track}>{name}</option>)}
+          {musicPacks.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </select>
       </label>
       {showServer && <ServerForm close={close} />}

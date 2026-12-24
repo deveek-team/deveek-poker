@@ -715,7 +715,7 @@ async function dealPracticeHand(page: Page, flopCard: string) {
   await setPracticeDeck(page, prefix)
 }
 
-test('flopped flush starts the glass theme from its first beat', async ({ page }) => {
+test('flopped flush starts the flush theme from its first beat', async ({ page }) => {
   await watchBackgroundMusic(page)
   await setPracticeDeck(page, ['2s', '3s', '4s', 'As', '2h', '3h', '4h', 'Ks', '5c', 'Js', '8s', '6s'])
   await page.goto('/')
@@ -724,7 +724,7 @@ test('flopped flush starts the glass theme from its first beat', async ({ page }
   await button(page, '跟注 20').click()
   expect(await checkLiveEffects(page, 3)).toBe(5)
   await checkRankMusic(page, 5)
-  expect(Number(await page.locator('html').getAttribute('data-rank-music-loop-end'))).toBeCloseTo(32 * 60 / 116, 2)
+  expect(Number(await page.locator('html').getAttribute('data-rank-music-loop-end'))).toBeCloseTo(64 * 60 / 174, 1)
 })
 
 test('two pair uses the same synchronized foil on both pairs', async ({ page }) => {
@@ -801,7 +801,7 @@ test('made hands animate their contributing cards and play a different cue when 
         const hit = face.querySelector('.hand-hit')
         started[rank] = !!hit && getComputedStyle(hit).visibility === 'visible' &&
           getComputedStyle(hit).opacity === '1' && getComputedStyle(hit, '::before').animationName === 'hand-loop' &&
-          howler._howls.some(t => t._src === `/sounds/rank-music-${rank}.mp3` && t.playing())
+          howler._howls.some(t => t._src === `/sounds/rank-music-v2-${rank}.mp3` && t.playing())
       }
     }).observe(board, { subtree: true, attributes: true, attributeFilter: ['style'] })
     return started
@@ -873,7 +873,7 @@ async function checkRankMusic(page: Page, rank: number) {
     type Track = { _src: string; playing(): boolean }
     const tracks = (window as typeof window & { Howler: { _howls: Track[] } }).Howler._howls
     return tracks.filter(t => t._src.includes('/rank-music-') && t.playing()).map(t => t._src)
-  })).toEqual([`/sounds/rank-music-${rank}.mp3`])
+  })).toEqual([`/sounds/rank-music-v2-${rank}.mp3`])
   await expect(root).toHaveAttribute('data-rank-music-state', 'playing')
   await expect(root).toHaveAttribute('data-rank-music-offset', '0')
 }
@@ -883,22 +883,30 @@ async function watchBackgroundMusic(page: Page) {
     const source = AudioBufferSourceNode.prototype
     const start = source.start
     const stop = source.stop
+    const names = new WeakMap<AudioBufferSourceNode, string>()
     const prefix = (node: AudioBufferSourceNode) => {
+      const cached = names.get(node)
+      if (cached) return cached
       if (!node.loop) return
-      const length = node.buffer?.duration ?? 0
-      if (length === 96) return 'music'
-      if (length > 15.5 && length < 21) return 'rankMusic'
-      if (length >= 11 && length <= 13) return 'allInMusic'
-      if (length === 24) return 'moonMusic'
-      if (length === 15) return 'neonMusic'
+      type Track = { _src: string | string[]; _sounds: { _node?: { bufferSource?: AudioBufferSourceNode } }[] }
+      const howls = (window as typeof window & { Howler?: { _howls: Track[] } }).Howler?._howls ?? []
+      const match = howls.find((howl) => howl._sounds.some((s) => s._node?.bufferSource === node))
+      const src = Array.isArray(match?._src) ? match._src[0] : match?._src
+      const name =
+        src === '/sounds/table-music.wav' ? 'music'
+        : src === '/sounds/all-in-music.wav' || src === '/sounds/all-in-music-v2.wav' ? 'allInMusic'
+        : src?.includes('/rank-music-') ? 'rankMusic'
+        : undefined
+      if (name) names.set(node, name)
+      return name
     }
-    let lastRank: AudioBufferSourceNode | undefined
+    const latest = new Map<string, AudioBufferSourceNode>()
     source.start = function (when?, offset?, duration?) {
       start.call(this, when, offset, duration)
       const name = prefix(this)
       if (name) {
         const data = document.documentElement.dataset
-        if (name === 'rankMusic') lastRank = this
+        latest.set(name, this)
         const previous = Number(data[`${name}Starts`])
         data[`${name}Starts`] = String((previous || 0) + 1)
         data[`${name}State`] = 'playing'
@@ -915,7 +923,7 @@ async function watchBackgroundMusic(page: Page) {
     }
     source.stop = function (when?) {
       const name = prefix(this)
-      if (name && (name !== 'rankMusic' || lastRank === this)) {
+      if (name && latest.get(name) === this) {
         document.documentElement.dataset[`${name}State`] = 'paused'
       }
       stop.call(this, when)
@@ -1033,7 +1041,7 @@ test('background music starts on login and keeps its place across screens and to
   })
   const root = page.locator('html')
   const music = page.getByRole('switch', { name: '背景音乐' })
-  const themes = page.getByRole('combobox', { name: '常规曲目' })
+  const pack = page.getByRole('combobox', { name: '配乐版本' })
   await page.goto('/')
   await page.getByLabel('用户名', { exact: true }).click()
   await expect(root).toHaveAttribute('data-music-state', 'playing')
@@ -1075,20 +1083,18 @@ test('background music starts on login and keeps its place across screens and to
   await button(page, '开启声音').click()
   await expect(root).toHaveAttribute('data-music-starts', '3')
   await button(page, '游戏设置').click()
-  await expect(themes).toHaveValue('table-music')
-  await themes.selectOption('moonlight-music')
-  await expect(root).toHaveAttribute('data-moon-music-state', 'playing')
-  await themes.selectOption('neon-music')
-  await expect(root).toHaveAttribute('data-neon-music-state', 'playing')
-  await expect(root).toHaveAttribute('data-moon-music-state', 'paused')
+  await expect(pack).toHaveValue('v2')
+  await pack.selectOption('classic')
+  await expect(root).toHaveAttribute('data-music-state', 'playing')
+  await expect(root).toHaveAttribute('data-music-starts', '3')
   await music.uncheck()
   await page.reload()
   await button(page, '游戏设置').click()
   await expect(music).not.toBeChecked()
-  await expect(themes).toHaveValue('neon-music')
+  await expect(pack).toHaveValue('classic')
   expect(await root.getAttribute('data-music-starts')).toBeNull()
   await music.check()
-  await expect(root).toHaveAttribute('data-neon-music-state', 'playing')
+  await expect(root).toHaveAttribute('data-music-state', 'playing')
 })
 test('cached practice starts offline, settles and accepts a second hand',async({page,context,browserName})=>{
   const sockets:string[]=[]
@@ -1128,10 +1134,14 @@ test('cached practice starts offline, settles and accepts a second hand',async({
     expect(cachePaths).toContain('/index.html')
     expect(cachePaths).toContain('/sounds/table-music.wav')
     expect(cachePaths).toContain('/sounds/all-in-music.wav')
-    expect(cachePaths).toContain('/sounds/moonlight-music.wav')
-    expect(cachePaths).toContain('/sounds/neon-music.wav')
+    expect(cachePaths).toContain('/sounds/all-in-music-v2.wav')
+    expect(cachePaths).not.toContain('/sounds/moonlight-music.wav')
+    expect(cachePaths).not.toContain('/sounds/neon-music.wav')
     expect(cachePaths).not.toContain('/sounds/rank-music-0.mp3')
-    for (let i = 1; i < 10; i++) expect(cachePaths).toContain(`/sounds/rank-music-${i}.mp3`)
+    for (let i = 1; i < 10; i++) {
+      expect(cachePaths).toContain(`/sounds/rank-music-${i}.mp3`)
+      expect(cachePaths).toContain(`/sounds/rank-music-v2-${i}.mp3`)
+    }
     expect(cachePaths).toContain('/sounds/hand-0.wav')
     expect(cachePaths).not.toContain('/sounds/hover.wav')
     for (const name of ['button', 'tick', 'toggle', 'win', 'flip', 'joker', 'toss', 'splat', 'pop', 'boom']) {
@@ -1490,25 +1500,27 @@ test('an all-in reveals the board before settling and shows each pot', async ({ 
   const third = await browser.newPage()
   try {
     const code = await create(page, '2,000')
-    await button(page, '游戏设置').click()
-    await page.getByRole('combobox', { name: '常规曲目' }).selectOption('moonlight-music')
-    await expect(root).toHaveAttribute('data-moon-music-state', 'playing')
-    await button(page, '关闭').click()
+    await expect(root).toHaveAttribute('data-music-state', 'playing')
     await join(second, code, '星河')
     await join(third, code, '白夜')
     await button(page, '赠送筹码给 星河').click()
     await page.getByLabel('筹码数量').fill('1100')
     await button(page, '确认赠送').click()
     await button(page, '开始游戏').click()
-    await expect(root).toHaveAttribute('data-moon-music-state', 'playing')
+    await expect(root).toHaveAttribute('data-music-state', 'playing')
     for (const [p, amount] of [[page, '900'], [second, '3,100']] as const) {
       await button(p, '加注').click()
       await button(p, '全下').click()
       await button(p, `全下 ${amount}`).click()
       await expect(root).toHaveAttribute('data-all-in-music-starts', '1')
     }
+    expect(Number(await root.getAttribute('data-all-in-music-loop-end'))).toBeCloseTo(64 * 60 / 174, 2)
+    await expect(root).toHaveAttribute('data-music-state', 'paused')
+    await button(page, '游戏设置').click()
+    await page.getByRole('combobox', { name: '配乐版本' }).selectOption('classic')
+    await button(page, '关闭').click()
+    await expect(root).toHaveAttribute('data-all-in-music-starts', '2')
     await expect(root).toHaveAttribute('data-all-in-music-loop-end', '12')
-    await expect(root).toHaveAttribute('data-moon-music-state', 'paused')
     for (const player of [page, second, third]) {
       await expect(player.locator('.felt')).toHaveAttribute('data-rank', 'all-in')
     }
@@ -1577,10 +1589,10 @@ test('an all-in reveals the board before settling and shows each pot', async ({ 
       await expect(p.locator('.card[data-hand-rank]')).toHaveCount(5)
       await expect(p.locator('.reveal .card[data-hand-rank]')).toHaveCount(0)
     }
-    await expect(root).toHaveAttribute('data-moon-music-starts', '2')
+    await expect(root).toHaveAttribute('data-music-starts', '2')
     await expect(page.locator('.board .back:visible')).toHaveCount(0)
     await expect(root).toHaveAttribute('data-all-in-music-state', 'paused')
-    expect(Number(await root.getAttribute('data-moon-music-offset'))).toBeGreaterThan(0)
+    expect(Number(await root.getAttribute('data-music-offset'))).toBeGreaterThan(0)
     await expect(page.locator('.won .joker-water')).toHaveCount(0)
     expect(await page.locator('.player .joker-water').count()).toBe(await page.locator('.player:not(.won)').count())
     await expect(second.locator('.joker-water')).toHaveCount(0)

@@ -1,16 +1,20 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Howl, Howler } from 'howler'
-import type { TableMusic, TableTheme } from './music-tracks'
+import { musicTrackSrc, tableTheme, type MusicPack, type TableMusic } from './music-tracks'
 
-type TrackName = TableTheme | TableMusic
+type TrackName = typeof tableTheme | TableMusic
+type TrackKey = typeof tableTheme | `${MusicPack}:${TableMusic}`
 const allInTheme = 'all-in-music'
 
-function createTrack(name: TrackName, level: number) {
-  const ranked = name.startsWith('rank-music-')
+function trackKey(name: TrackName, pack: MusicPack): TrackKey {
+  return name === tableTheme ? tableTheme : `${pack}:${name}`
+}
+
+function createTrack(name: TrackName, pack: MusicPack, level: number) {
   return {
-    sound: new Howl({ src: [`/sounds/${name}.${ranked ? 'mp3' : 'wav'}`], loop: true, preload: false, volume: 0 }),
+    sound: new Howl({ src: [musicTrackSrc(name, pack)], loop: true, preload: false, volume: 0 }),
     level,
-    restart: ranked || name === allInTheme,
+    restart: name !== tableTheme,
     id: undefined as number | undefined,
     fadeTimer: undefined as number | undefined,
   }
@@ -59,8 +63,8 @@ function fadeOut(track: Track, duration: number) {
   track.fadeTimer = window.setTimeout(() => pause(track, true), duration)
 }
 
-export function useBackgroundMusic(enabled: boolean, theme: TableTheme, override?: TableMusic, volume = 100) {
-  const music = useRef(new Map<TrackName, Track>())
+export function useBackgroundMusic(enabled: boolean, pack: MusicPack, override?: TableMusic, volume = 100) {
+  const music = useRef(new Map<TrackKey, Track>())
   const gain = useRef(volume / 100)
 
   useEffect(() => {
@@ -91,16 +95,19 @@ export function useBackgroundMusic(enabled: boolean, theme: TableTheme, override
       return
     }
     const get = (name: TrackName) => {
-      let track = tracks.get(name)
+      const key = trackKey(name, pack)
+      let track = tracks.get(key)
       if (!track) {
         const rank = name.startsWith('rank-music-') ? Number(name.slice('rank-music-'.length)) : -1
-        const level = name === allInTheme ? 0.29 : rank < 0 ? 0.26 : 0.26 + rank * 0.004
-        track = createTrack(name, level)
-        tracks.set(name, track)
+        const allInLevel = pack === 'v2' ? 0.31 : 0.29
+        const level = name === allInTheme ? allInLevel : rank < 0 ? 0.26 : 0.26 + rank * 0.004
+        track = createTrack(name, pack, level)
+        tracks.set(key, track)
       }
       return track
     }
-    const name = override ?? theme
+    const name: TrackName = override ?? tableTheme
+    const activeKey = trackKey(name, pack)
     const active = get(name)
     const context = Howler.ctx
     const transition = override ? 18 : 160
@@ -111,17 +118,17 @@ export function useBackgroundMusic(enabled: boolean, theme: TableTheme, override
       }
       if (active.sound.state() === 'unloaded') active.sound.load()
       if (active.sound.state() !== 'loaded') return
-      // Decode after the primary track, even while waiting for the first gesture.
+      // Decode the selected pack after the primary track, even while waiting for the first gesture.
       const preload = (track: Track) => {
         if (track.sound.state() === 'unloaded') track.sound.load()
       }
       preload(get(allInTheme))
-      preload(get(theme))
+      preload(get(tableTheme))
       for (let rank = 1; rank <= 9; rank++) preload(get(`rank-music-${rank}`))
       if (context && context.state !== 'running') return
       bringIn(active, transition, gain.current)
       for (const [key, track] of tracks) {
-        if (key !== name) fadeOut(track, transition)
+        if (key !== activeKey) fadeOut(track, transition)
       }
     }
     function resume() {
@@ -145,5 +152,5 @@ export function useBackgroundMusic(enabled: boolean, theme: TableTheme, override
       document.removeEventListener('visibilitychange', sync)
       document.removeEventListener('visibilitychange', resume)
     }
-  }, [enabled, override, theme])
+  }, [enabled, override, pack])
 }

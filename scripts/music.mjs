@@ -1,8 +1,22 @@
-import { execFileSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
-import { mkdirSync, writeFileSync } from 'node:fs'
+// Generates Lulu Poker's background music library into apps/client/public/sounds/:
+// - Default table theme: table-music.wav (午夜牌桌)
+// - V2 escalating pack (default): rank-music-v2-1.mp3..rank-music-v2-9.mp3 + all-in-music-v2.wav
+// - Classic pack:                 rank-music-1.mp3..rank-music-9.mp3 + all-in-music.wav
+//
+// Usage:
+//   node scripts/music.mjs                        # regenerate all tracks (table + classic + v2)
+//   node scripts/music.mjs --list                 # list available track IDs & metadata
+//   node scripts/music.mjs classic                # regenerate classic pack only
+//   node scripts/music.mjs v2                     # regenerate v2 pack only
+//   node scripts/music.mjs v2-1 v2-6 v2-all-in    # regenerate selected v2 tracks only (shorthand: 1 6 all-in)
 
-import { handMusic } from './hand-music.mjs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+import { handMusic as classicHandMusic } from './hand-music-classic.mjs'
+import { handMusicCatalog } from './hand-music.mjs'
+import { resolveFfmpeg } from './music-engine.mjs'
 
 const sampleRate = 22050
 const sine = (cycles) => Math.sin(2 * Math.PI * cycles)
@@ -72,47 +86,6 @@ function createMix(bars, bpm, beatsPerBar = 4) {
   return { beat, voice, render }
 }
 
-// Midnight Table: G minor, 5/4. The bass divides the bar into 3 + 2.
-const verse = [
-  [31, [53, 58, 62, 69]], // Gm9
-  [36, [52, 58, 62, 69]], // C13
-  [39, [55, 58, 62, 65]], // Ebmaj9
-  [38, [54, 57, 60, 65]], // D7#9
-  [31, [53, 58, 60, 65]], // Gm11
-  [34, [53, 57, 60, 62]], // Bbmaj9
-  [33, [55, 60, 63, 67]], // Am7b5
-  [38, [54, 60, 63, 69]], // D7b9
-]
-const bridge = [
-  [39, [55, 58, 62, 65]], [41, [53, 57, 62, 67]],
-  [38, [53, 57, 60, 64]], [31, [53, 58, 62, 69]],
-  [36, [52, 58, 62, 67]], [36, [51, 58, 62, 67]],
-  [34, [53, 57, 60, 65]], [38, [55, 57, 60, 64]],
-]
-const score = [...verse, ...verse, ...bridge, ...verse]
-
-// Beat, MIDI pitch, held beats. Leave space for the delay to answer.
-const hook = [
-  [[0.56, 74, 0.64], [1.56, 69, 0.33], [2, 70, 1.18], [3.56, 65, 0.7]],
-  [[0.05, 64, 1.55], [2.57, 67, 0.4], [3.08, 69, 0.82]],
-  [[1.55, 70, 0.44], [2.07, 74, 0.83], [3.56, 72, 0.4], [4, 70, 0.55]],
-  [[0.04, 69, 1.3], [2.57, 66, 0.68]],
-]
-const answer = [
-  [[0.57, 74, 0.7], [1.56, 69, 0.3], [2, 70, 1.13], [3.57, 77, 0.5]],
-  [[0.03, 74, 0.81], [1.07, 72, 0.36], [1.57, 69, 1.58]],
-  [[0.56, 67, 0.4], [1.05, 72, 1.06], [2.56, 75, 0.53], [3.55, 74, 0.7]],
-  [[0.06, 72, 0.87], [1.57, 69, 0.36], [2.05, 66, 1.28]],
-]
-const melody = [
-  ...hook, [], [[2.56, 65, 0.42], [3.04, 62, 0.9]], [], [[3.55, 63, 0.4], [4.04, 66, 0.73]],
-  ...answer, [], [], [[1.56, 63, 0.39], [2, 67, 1.53]], [[0, 66, 2]],
-  [[0.58, 67, 1.4], [2.57, 70, 0.52], [3.56, 74, 1.12]],
-  [[0.05, 72, 2.19]], [[1.55, 69, 0.58], [2.56, 65, 0.41], [3.05, 64, 0.88]],
-  [[0, 62, 1.64]], [], [[1.57, 67, 0.84], [3, 63, 1.33]], [[0.07, 62, 1.9]], [],
-  ...hook, ...answer.slice(0, 2), [[0.58, 67, 1.33], [3.04, 63, 0.87]], [[0, 62, 1.7]],
-]
-
 function rhythmSection({ voice, beat }) {
   function synth(at, note, length, level, pan = 0) {
     const f = frequency(note)
@@ -165,7 +138,7 @@ function rhythmSection({ voice, beat }) {
       })
     }
   }
-  // A detuned brass swell opens into its upper harmonics over the held note.
+
   function swell(at, note, length, level, pan) {
     const f = frequency(note)
     const duration = beat * length
@@ -177,8 +150,49 @@ function rhythmSection({ voice, beat }) {
       return Math.tanh(body) * (0.6 + 0.4 * rise) * Math.min(1, t * 36, (duration - t) * 12)
     }, 0.26)
   }
+
   return { synth, growl, drums, swell }
 }
+
+// Midnight Table: G minor, 5/4. The bass divides the bar into 3 + 2.
+const verse = [
+  [31, [53, 58, 62, 69]], // Gm9
+  [36, [52, 58, 62, 69]], // C13
+  [39, [55, 58, 62, 65]], // Ebmaj9
+  [38, [54, 57, 60, 65]], // D7#9
+  [31, [53, 58, 60, 65]], // Gm11
+  [34, [53, 57, 60, 62]], // Bbmaj9
+  [33, [55, 60, 63, 67]], // Am7b5
+  [38, [54, 60, 63, 69]], // D7b9
+]
+const bridge = [
+  [39, [55, 58, 62, 65]], [41, [53, 57, 62, 67]],
+  [38, [53, 57, 60, 64]], [31, [53, 58, 62, 69]],
+  [36, [52, 58, 62, 67]], [36, [51, 58, 62, 67]],
+  [34, [53, 57, 60, 65]], [38, [55, 57, 60, 64]],
+]
+const score = [...verse, ...verse, ...bridge, ...verse]
+
+const hook = [
+  [[0.56, 74, 0.64], [1.56, 69, 0.33], [2, 70, 1.18], [3.56, 65, 0.7]],
+  [[0.05, 64, 1.55], [2.57, 67, 0.4], [3.08, 69, 0.82]],
+  [[1.55, 70, 0.44], [2.07, 74, 0.83], [3.56, 72, 0.4], [4, 70, 0.55]],
+  [[0.04, 69, 1.3], [2.57, 66, 0.68]],
+]
+const answer = [
+  [[0.57, 74, 0.7], [1.56, 69, 0.3], [2, 70, 1.13], [3.57, 77, 0.5]],
+  [[0.03, 74, 0.81], [1.07, 72, 0.36], [1.57, 69, 1.58]],
+  [[0.56, 67, 0.4], [1.05, 72, 1.06], [2.56, 75, 0.53], [3.55, 74, 0.7]],
+  [[0.06, 72, 0.87], [1.57, 69, 0.36], [2.05, 66, 1.28]],
+]
+const melody = [
+  ...hook, [], [[2.56, 65, 0.42], [3.04, 62, 0.9]], [], [[3.55, 63, 0.4], [4.04, 66, 0.73]],
+  ...answer, [], [], [[1.56, 63, 0.39], [2, 67, 1.53]], [[0, 66, 2]],
+  [[0.58, 67, 1.4], [2.57, 70, 0.52], [3.56, 74, 1.12]],
+  [[0.05, 72, 2.19]], [[1.55, 69, 0.58], [2.56, 65, 0.41], [3.05, 64, 0.88]],
+  [[0, 62, 1.64]], [], [[1.57, 67, 0.84], [3, 63, 1.33]], [[0.07, 62, 1.9]], [],
+  ...hook, ...answer.slice(0, 2), [[0.58, 67, 1.33], [3.04, 63, 0.87]], [[0, 62, 1.7]],
+]
 
 function midnight() {
   seed = 294713
@@ -203,7 +217,6 @@ function midnight() {
   }
 
   function pad(at, notes, level) {
-    // Two slow, independently drifting layers behind the keys.
     for (const side of [-1, 1]) {
       for (const note of notes) {
         const f = frequency(note) * (1 + side * 0.0027)
@@ -301,12 +314,8 @@ function midnight() {
   return table.render(1.28)
 }
 
-const dir = new URL('../apps/client/public/sounds/', import.meta.url)
-mkdirSync(dir, { recursive: true })
-writeFileSync(new URL('table-music.wav', dir), midnight())
-
-function allIn() {
-  // Preserve the original noise sequence independently of the table theme.
+// Original All-In theme: used as classic all-in-music.wav AND as v2 Trips (rank-music-v2-3.mp3).
+function classicAllIn() {
   seed = 1998346187
   const showdown = createMix(8, 160)
   const tension = [
@@ -374,99 +383,82 @@ function allIn() {
   }
   return showdown.render(1.74)
 }
-writeFileSync(new URL('all-in-music.wav', dir), allIn())
 
-seed = 992177205
+const dir = new URL('../apps/client/public/sounds/', import.meta.url)
+const v2Catalog = handMusicCatalog({ legacyTrips: classicAllIn })
+const classicSongs = classicHandMusic({ createMix, rhythmSection, sine, frequency, random })
+const args = process.argv.slice(2)
 
-// Soft brushed drums, electric piano and a round bass for the slower table theme.
-const moonlight = createMix(8, 80)
-const moonChords = [
-  [35, [50, 54, 57, 61]], [40, [55, 59, 62, 66]], [45, [55, 59, 61, 66]], [38, [54, 57, 61, 64]],
-  [43, [54, 57, 59, 66]], [40, [55, 59, 62, 66]], [42, [57, 60, 64, 67]], [42, [56, 58, 61, 64]],
-]
-const moonLead = [73, 71, 69, 76, 78, 74, 72, 70]
-for (const [bar, [root, notes]] of moonChords.entries()) {
-  const at = bar * 4
-  for (const [hit, offset] of [0.04, 1.72, 3.1].entries()) {
-    notes.forEach((note, i) => {
-      const f = frequency(note)
-      moonlight.voice(at + offset + i * 0.018, hit === 0 ? 1.55 : 0.88, (hit === 0 ? 0.095 : 0.052), (i - 1.5) * 0.26, (t) => {
-        const tine = sine(f * t + 0.21 * Math.exp(-t * 13) * sine(f * 2 * t))
-        return (tine + 0.13 * sine(f * 2.003 * t)) * Math.min(1, t * 85) * Math.exp(-t * 2.6)
-      }, 0.33)
-    })
+if (args.includes('--list')) {
+  console.log('Default table theme: table -> table-music.wav')
+  console.log('V2 pack (default):   v2 ->')
+  for (const item of v2Catalog) {
+    const dur = ((item.bars * 4 * 60) / item.bpm).toFixed(2)
+    console.log(`  ${item.id.padEnd(9)} -> ${item.output.padEnd(20)} | ${String(item.bpm).padStart(3)} BPM | ${dur.padStart(5)}s | ${item.targetRmsDb.toFixed(1)} dB | ${item.title}`)
   }
-  for (const [offset, note] of [[0, root], [2.13, root + 7], [3.51, root + 12]]) {
-    const f = frequency(note)
-    moonlight.voice(at + offset, 0.65, 0.21, 0, (t) =>
-      (sine(f * t) + 0.21 * sine(f * 2 * t)) * Math.min(1, t * 90) * Math.exp(-t * 4.5))
-  }
-  const arpeggio = [[0.99, moonLead[bar]], [2.62, moonLead[bar] - (bar % 2 ? 3 : 5)]]
-  for (const [offset, note] of arpeggio) {
-    const f = frequency(note)
-    moonlight.voice(at + offset, 1.24, 0.14, bar % 2 ? 0.25 : -0.22, (t) =>
-      (sine(f * t) + 0.22 * sine(f * 2.78 * t) * Math.exp(-t * 10)) *
-      Math.min(1, t * 68) * Math.exp(-t * 4.7), 0.57)
-  }
-  for (const offset of [0.63, 1.05, 1.63, 2.63, 3.05, 3.63]) {
-    let low = 0
-    moonlight.voice(at + offset, 0.21, 0.064, offset > 2 ? -0.26 : 0.31, (t) => {
-      const noise = random() * 2 - 1
-      low += (noise - low) * 0.19
-      return (noise - low) * Math.min(1, t * 72) * Math.exp(-t * 16)
-    }, 0.16)
-  }
+  console.log('Classic pack:        classic -> rank-music-1.mp3..rank-music-9.mp3 + all-in-music.wav')
+  process.exit(0)
 }
-writeFileSync(new URL('moonlight-music.wav', dir), moonlight.render(1.84))
 
-// A syncopated synth-funk alternative with short stabs and a bouncing bassline.
-const neon = createMix(8, 128)
-const neonChords = [
-  [40, [55, 59, 62, 66]], [40, [55, 59, 61, 66]], [45, [55, 59, 61, 64]], [43, [53, 57, 59, 64]],
-  [40, [55, 59, 62, 67]], [48, [55, 59, 62, 64]], [45, [55, 59, 61, 66]], [47, [57, 60, 63, 66]],
-]
-const neonLead = [76, 71, 81, 79, 83, 79, 76, 75]
-for (const [bar, [root, notes]] of neonChords.entries()) {
-  const at = bar * 4
-  for (const [offset, degree] of [[0, 0], [0.77, 12], [1.52, 7], [2.04, 0], [2.77, 10], [3.53, 12]]) {
-    const f = frequency(root + degree)
-    neon.voice(at + offset, 0.29, 0.28, 0, (t) => {
-      const pluck = 0.33 * sine(f * 2 * t) + 0.13 * sine(f * 3 * t)
-      return (sine(f * t) + pluck) * Math.min(1, t * 155) * Math.exp(-t * 8)
-    })
+function expandSelection(tokens) {
+  if (!tokens.length) return null
+  const set = new Set()
+  for (const raw of tokens) {
+    const t = raw.toLowerCase().trim()
+    if (t === 'all') return null
+    if (t === 'classic') {
+      set.add('classic-all-in')
+      for (let r = 1; r <= 9; r++) set.add(`classic-${r}`)
+      continue
+    }
+    if (t === 'v2') {
+      for (const item of v2Catalog) set.add(item.id)
+      continue
+    }
+    if (/^[1-9]$/.test(t)) { set.add(`v2-${t}`); continue }
+    if (t === '10' || t === 'allin' || t === 'all-in') { set.add('v2-all-in'); continue }
+    set.add(t)
   }
-  for (const offset of [0.54, 1.29, 2.57, 3.29]) {
-    notes.forEach((note, i) => {
-      const f = frequency(note)
-      neon.voice(at + offset, 0.25, 0.077, (i - 1.5) * 0.32, (t) =>
-        (sine(f * t) + 0.32 * sine(f * 3.005 * t) * Math.exp(-t * 12)) *
-        Math.min(1, t * 165) * Math.exp(-t * 10), 0.23)
-    })
-  }
-  for (const [offset, note] of [[0.24, neonLead[bar]], [1.76, neonLead[bar] + 2], [3.58, neonLead[bar] - 5]]) {
-    const f = frequency(note)
-    neon.voice(at + offset, 0.44, 0.153, offset < 2 ? 0.22 : -0.28, (t) =>
-      (sine(f * t + 0.11 * sine(8 * t)) + 0.24 * sine(f * 2 * t)) *
-      Math.min(1, t * 120) * Math.exp(-t * 7.7), 0.51)
-  }
-  for (const offset of [0.012, 2.015, 2.84]) {
-    neon.voice(at + offset, 0.21, 0.20, 0, (t) =>
-      sine(53 * t + 1.62 * (1 - Math.exp(-t * 39))) * Math.min(1, t * 340) * Math.exp(-t * 17))
-  }
-  for (const offset of [0.54, 1.02, 1.54, 2.54, 3.02, 3.54]) {
-    const backbeat = offset % 1 < 0.1
-    neon.voice(at + offset, 0.15, backbeat ? 0.16 : 0.063, backbeat ? -0.14 : 0.31, (t) =>
-      (random() * 2 - 1) * Math.min(1, t * 300) * Math.exp(-t * (backbeat ? 22 : 41)), 0.22)
-  }
+  return set
 }
-writeFileSync(new URL('neon-music.wav', dir), neon.render(1.74))
 
-const songs = handMusic({ createMix, rhythmSection, sine, frequency, random })
-for (const [index, song] of songs.entries()) {
+const selected = expandSelection(args)
+const shouldRender = (id) => !selected || selected.has(id)
+const ffmpeg = resolveFfmpeg()
+
+mkdirSync(dir, { recursive: true })
+
+if (shouldRender('table')) {
+  writeFileSync(new URL('table-music.wav', dir), midnight())
+  console.log('wrote table-music.wav')
+}
+
+if (shouldRender('classic-all-in')) {
+  writeFileSync(new URL('all-in-music.wav', dir), classicAllIn())
+  console.log('wrote all-in-music.wav (classic)')
+}
+
+for (const [index, song] of classicSongs.entries()) {
   const rank = index + 1
+  if (!shouldRender(`classic-${rank}`)) continue
   seed = 45173 + rank
   const output = fileURLToPath(new URL(`rank-music-${rank}.mp3`, dir))
-  execFileSync(process.env.FFMPEG_PATH || 'ffmpeg', [
+  execFileSync(ffmpeg, [
     '-v', 'error', '-y', '-i', 'pipe:0', '-c:a', 'libmp3lame', '-b:a', '96k', output,
   ], { input: song() })
+  console.log(`wrote rank-music-${rank}.mp3 (classic)`)
+}
+
+for (const item of v2Catalog) {
+  if (!shouldRender(item.id)) continue
+  const wav = item.render()
+  const target = fileURLToPath(new URL(item.output, dir))
+  if (item.output.endsWith('.wav')) {
+    writeFileSync(target, wav)
+  } else {
+    execFileSync(ffmpeg, [
+      '-v', 'error', '-y', '-i', 'pipe:0', '-c:a', 'libmp3lame', '-b:a', '128k', target,
+    ], { input: wav })
+  }
+  console.log(`wrote ${item.output} (${item.title})`)
 }

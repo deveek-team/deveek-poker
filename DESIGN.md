@@ -77,17 +77,18 @@
 | 小丑 | 按下方流程导出 `art/<id>.png`。涉及字标或启动图标时依次运行 `node scripts/sprites.mjs`、`node scripts/native-art.mjs` |
 | 投掷道具 | 改并运行 [item-sprites.mjs](scripts/item-sprites.mjs)，核对选择器和飞行中的道具 |
 | 背景 | 改 [Felt.tsx](apps/client/src/Felt.tsx) 后，若背景变了，启动客户端并运行 `node scripts/backdrop.mjs` 更新静态图 |
-| 声音 | 短音效见 [sounds.mjs](scripts/sounds.mjs) 和 [sound.ts](apps/client/src/sound.ts)。改 [music.mjs](scripts/music.mjs) 后运行 `node scripts/music.mjs`，在游戏里核对[切曲与续播](apps/client/src/music.ts) |
+| 声音 | 短音效见 [sounds.mjs](scripts/sounds.mjs) 和 [sound.ts](apps/client/src/sound.ts)。旧版与新版牌型/全下曲库分别见 [hand-music-classic.mjs](scripts/hand-music-classic.mjs)、[hand-music.mjs](scripts/hand-music.mjs) 和 [music-engine.mjs](scripts/music-engine.mjs)，改后运行 `node scripts/music.mjs`（可传曲目 ID 单独重渲染），在游戏里核对[切曲与续播](apps/client/src/music.ts) |
 
 ### 声音
 
-默认曲[《午夜牌桌》](apps/client/public/sounds/table-music.wav)用 5/4 拍，100 BPM，32 小节循环一次（96 秒）。贝斯按三拍加两拍分组，第 17 小节收轻鼓点，第 25 小节回到主题。
+常规与高牌统一使用[《午夜牌桌》](apps/client/public/sounds/table-music.wav)（5/4 拍，100 BPM，32 小节循环 96 秒；贝斯按三拍加两拍分组，第 17 小节收轻鼓点，第 25 小节回到主题）。常规曲加载后按「游戏设置 → 配乐版本」预解码当前版本的九首牌型配乐和全下专曲。新牌型亮起时从对应曲目的第一拍起奏，交叉淡入淡出 18 毫秒。牌型不变时保持播放进度，牌局内切换配乐版本也会立即交叉淡切，结算时用 160 毫秒淡回暂停的《午夜牌桌》。
 
-高牌沿用玩家选定的常规曲目。常规曲加载后预解码[九首牌型配乐](scripts/hand-music.mjs)和[全下专曲](apps/client/public/sounds/all-in-music.wav)。新牌型亮起时从对应曲目的第一拍起奏，交叉淡入淡出 18 毫秒。牌型不变时保持播放进度，结算时用 160 毫秒淡回暂停的常规曲目。
+配乐版本提供两套曲库，默认**新版配乐**（`v2`），可在设置中切换为**经典旧版**（`classic`）：
 
-一对用木琴摇摆，两对用放克切分，三条用失真贝斯和碎拍。顺子让两条合成器旋律依次上行，同花用玻璃琴音色和切分低音，葫芦用五拍战鼓。四条用四次重击和骤停，同花顺用七八拍追奏，皇家同花顺用铜管号角和三连音弦乐。全下专曲优先，4/4 拍，160 BPM，每 12 秒循环一次。
+- **新版配乐**（[hand-music.mjs](scripts/hand-music.mjs)，输出 `rank-music-v2-1.mp3` 至 `rank-music-v2-9.mp3` 与 `all-in-music-v2.wav`）：按牌型逐级增强激烈度与响度，各曲目独立编曲。一对用潜行拨弦与马林巴（112 BPM），两对用 70s 铜管放克（128 BPM），三条沿用原全下专曲（160 BPM，12 秒循环）作为中段锚点，顺子用冲浪摇滚追击（166 BPM），同花用液态碎拍与钢琴（174 BPM），葫芦用暗夜电影弦乐脉冲（148 BPM），四条用工业硬派电音（156 BPM），同花顺用维瓦尔第风暴交响摇滚（186 BPM），皇家同花顺用史诗合唱交响（176 BPM）；全下专曲优先且最为激烈，采用巨型低音铜管与战鼓合唱（174 BPM，22.07 秒循环）。
+- **经典旧版**（[hand-music-classic.mjs](scripts/hand-music-classic.mjs)，输出 `rank-music-1.mp3` 至 `rank-music-9.mp3` 与 `all-in-music.wav`）：一对用木琴摇摆，两对用放克切分，三条用失真贝斯和碎拍，顺子双合成器上行，同花用玻璃琴音色，葫芦用五拍战鼓，四条用四次重击骤停，同花顺用七八拍追奏，皇家同花顺用铜管号角和三连音弦乐；全下专曲为 4/4 拍 160 BPM，每 12 秒循环一次。
 
-重新生成音乐或运行 `pnpm assets` 需要带 libmp3lame 的 FFmpeg，可用 `FFMPEG_PATH` 指定可执行文件。检查 `rank-music-1.mp3` 至 `rank-music-9.mp3`，用 `pnpm exec playwright test -g "made hands animate|high card marks|two pair uses|two guests"` 核对高牌续播和新曲起奏时机。
+重新生成全部音乐或运行 `pnpm assets` 需要带 libmp3lame 的 FFmpeg、FluidSynth 与 GM 音色库（默认查找 `.local/soundfonts/MuseScore_General.sf3`），可分别通过 `FFMPEG_PATH`、`FLUIDSYNTH_PATH` 和 `SOUNDFONT_PATH` 指定。可用 `node scripts/music.mjs --list` 查看曲目 ID，或传参单独重渲染（如 `node scripts/music.mjs classic`、`node scripts/music.mjs v2-1 v2-6 v2-all-in`）。检查两套配乐文件后，用 `pnpm exec playwright test -g "made hands animate|high card marks|two pair uses|two guests|flopped flush|all-in reveals|background music|cached practice"` 核对续播、切曲、版本切换与离线缓存。
 
 运行 `node scripts/sounds.mjs` 生成原创短音效，输出到 `apps/client/public/sounds/`。短音效统一在导出时做低通滤波，削弱尖锐泛音和摩擦噪声。鼠标悬浮保持安静。点击、开关和滑杆用柔和的低音轻敲，滑杆连续拖动时限制发声频率。切换头像和三选一用轻敲声，揭晓神秘小丑用低音和弦。牌桌动作按确认结果发声，派彩时仅本手净赚的玩家听到赢钱声，其余玩家听到筹码声。
 

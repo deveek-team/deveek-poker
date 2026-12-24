@@ -31,7 +31,7 @@ import { useWebUpdates, versionLabel } from './updates'
 import { audio, listenForControls } from './sound'
 import { useBackgroundMusic } from './music'
 import { useLandscape } from './orientation'
-import { tableTheme, type TableMusic } from './music-tracks'
+import { musicPack, type TableMusic } from './music-tracks'
 
 function useSaved<T>(key: string, initial: T): [T, (value: T) => void] {
   const [v, set] = useState<T>(() => {
@@ -59,7 +59,7 @@ function Root() {
   }, [wide, prefs.sound, prefs.volume, prefs.effectsVolume])
   useEffect(listenForControls, [])
   const [handMusic, setHandMusic] = useState<TableMusic>()
-  useBackgroundMusic(wide && prefs.sound && (prefs.music ?? true), tableTheme(prefs.theme),
+  useBackgroundMusic(wide && prefs.sound && (prefs.music ?? true), musicPack(prefs.musicPack),
     handMusic, prefs.musicVolume)
   return (
     <AccountGate prefs={prefs} change={change}>{(session, logout) => (
