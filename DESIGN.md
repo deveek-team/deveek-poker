@@ -1,6 +1,6 @@
 # 设计与素材
 
-所有页面、交互和美术都遵循《小丑牌》（Balatro）的像素风格。以[当前牌桌](README.md)和[经典小丑](apps/client/public/art/classic.png)对齐比例、色彩和质感。
+所有页面、交互和美术都参考现有的美术风格。以[当前牌桌](README.md)以及现有页面和 `apps/client/public/art/` 中的素材对齐比例、色彩和质感。
 
 ## 让牌桌自己说话
 
