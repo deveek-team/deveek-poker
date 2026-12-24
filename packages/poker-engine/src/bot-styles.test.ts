@@ -67,4 +67,19 @@ describe('bot play styles', () => {
       })
     }
   })
+
+  it('caps preflop all-in amplification without squashing normal raise sizing', () => {
+    const bigBettor = BOT_PROFILES.find((p) => p.style === 'bigBettor')!
+    const base = [
+      { move: { type: 'call' } as Move, probability: 0.3 },
+      { move: { type: 'raise', to: 60 } as Move, probability: 0.3 },
+      { move: { type: 'raise', to: 120 } as Move, probability: 0.3 },
+      { move: { type: 'raise', to: 1000 } as Move, probability: 0.1 },
+    ]
+    const styled = styleStrategy(base, bigBettor, { allInTo: 1000, preflop: true })
+    // Normal large raise (120) still gets the bigBettor boost over small raise (60).
+    expect(styled[2].probability).toBeGreaterThan(styled[1].probability)
+    // Preflop all-in does not absorb the 4.4x largeRaise multiplier.
+    expect(styled[3].probability).toBeLessThan(0.11)
+  })
 })

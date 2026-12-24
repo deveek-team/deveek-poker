@@ -99,28 +99,6 @@ function preflopMoves({ cards, players, actor, bet, big, actions, skillWait }: B
   })
 }
 
-// Offer an occasional value shove on the first decision. More seats mean
-// more chances for the table to be dealt a premium hand.
-function valueShove({ players, actor, big, bet, cards, skillWait }: BotPosition) {
-  const p = players[actor]
-  const to = p.bet + p.chips
-  if (p.actedAt >= 0 || bet > 6 * big || to <= 25 * big || to > 160 * big) return
-  if (!players.some((q, i) => i !== actor && canAct(q) && q.bet + q.chips >= to / 2)) return
-  const [a, b] = cards.map((card) => RANKS.indexOf(card[0]) + 2)
-  const high = Math.max(a, b)
-  const low = Math.min(a, b)
-  const headsUp = players.length === 2
-  const strong =
-    high === low
-      ? low >= (headsUp ? 6 : 10)
-      : (high === 14 && low >= (headsUp ? 9 : 12)) || (headsUp && high === 13 && low === 12)
-  if (!strong) return
-  // A ready skill is worth keeping chips behind to play the flop.
-  const base = headsUp ? 0.8 : Math.min(0.72, 1.65 / (players.length - 1))
-  const probability = skillWait === undefined ? base : base * (skillWait === 0 ? 0.1 : 0.35)
-  return { move: { type: 'raise', to } as const, probability }
-}
-
 function boardTexture(board: string[]): Round['sizing'] {
   if (!board.length) return 'preflop'
   if (board.length === 5) return 'river'
@@ -416,13 +394,7 @@ export function solveStrategy(position: BotPosition, seed: number) {
   const probabilities = total
     ? average.map((weight) => weight / total)
     : informationAt(root, deals.bucket).strategy
-  const strategy = root.moves.map((move, i) => ({ move, probability: probabilities[i] }))
-  const shove = !board.length && root.moves.some((move) => move.type === 'raise') && valueShove(position)
-  if (shove && !root.moves.some((m) => m.type === 'raise' && m.to === shove.move.to)) {
-    for (const line of strategy) line.probability *= 1 - shove.probability
-    strategy.push(shove)
-  }
-  return strategy
+  return root.moves.map((move, i) => ({ move, probability: probabilities[i] }))
 }
 
 export function chooseMove(
@@ -430,7 +402,16 @@ export function chooseMove(
   profile?: BotProfile,
   [seed, roll] = crypto.getRandomValues(new Uint32Array(2)),
 ): Move {
-  const strategy = styleStrategy(solveStrategy(position, seed), profile)
+  const actor = position.players[position.actor]
+  const opponents = position.players.filter((q, i) => i !== position.actor && canAct(q))
+  const effective = opponents.length
+    ? Math.max(...opponents.map((q) => q.bet + q.chips))
+    : actor.bet + actor.chips
+  const allInTo = Math.min(actor.bet + actor.chips, effective)
+  const strategy = styleStrategy(solveStrategy(position, seed), profile, {
+    allInTo,
+    preflop: !position.board.length,
+  })
   const index = drawIndex(
     Float64Array.from(strategy, (item) => item.probability),
     roll / 2 ** 32,

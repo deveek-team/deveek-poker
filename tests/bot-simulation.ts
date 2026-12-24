@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { Table } from '@deveek/poker-engine'
+import { botRebuyFloor, Table } from '@deveek/poker-engine'
 import { DEFAULT_RULES, type Move } from '@deveek/protocol'
 import { chooseMove } from '../packages/poker-engine/src/bot-strategy'
 import { practiceBotOrder } from '../packages/poker-engine/src/bot-styles'
@@ -82,7 +82,8 @@ for (let start = 0; start < hands; start += 50) {
     if (!hero.chips) table.rebuy(hero)
     const before = hero.chips
     // Posting a short blind can settle the hand inside start().
-    const money = table.players.reduce((s, p) => s + (p.bot && !p.chips ? stack : p.chips), 0)
+    const floor = botRebuyFloor(table.rules)
+    const money = table.players.reduce((s, p) => s + (p.bot && p.chips < floor ? stack : p.chips), 0)
     table.start(deck)
     const flags = new Set<keyof typeof result>()
     const pressure = new Set<number>()

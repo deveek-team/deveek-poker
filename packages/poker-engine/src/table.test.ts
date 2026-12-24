@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_RULES, MAX_SEATS, THROW_MS, type Move } from '@deveek/protocol'
-import { Table } from './index'
+import { botRebuyFloor, Table } from './index'
 import { distribute, shuffled, label, solve } from './cards'
 import { execute } from './command'
 
@@ -109,6 +109,21 @@ describe('rules', () => {
     expect(t.nextHandDelayMs).toBe(4000)
     t.lobby()
     expect(t.nextHandDelayMs).toBe(0)
+  })
+
+  it('tops up short-stacked bots to the starting stack on the next hand while keeping healthy stacks', () => {
+    const t = new Table({ ...DEFAULT_RULES, stack: 1000, big: 20 })
+    const host = t.add({ name: '甲', joker: 'classic' })
+    const lowBot = t.add({ name: '乙', joker: 'classic' }, true)
+    const midBot = t.add({ name: '丙', joker: 'classic' }, true)
+    const floor = botRebuyFloor(t.rules)
+    expect(floor).toBe(300)
+    lowBot.chips = floor - 20
+    midBot.chips = floor
+    t.start()
+    expect(host.chips + host.invested).toBe(1000)
+    expect(lowBot.chips + lowBot.invested).toBe(1000)
+    expect(midBot.chips + midBot.invested).toBe(floor)
   })
 
   it('shows only the sender’s cards once and rejects requests from a previous hand', () => {

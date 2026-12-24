@@ -22,7 +22,7 @@ function legal(move: Move, choices: Choices) {
 }
 
 describe('bot betting solver', () => {
-  it('mixes a value shove into premium openings without pushing trash', () => {
+  it('opens premium hands with normal sizing instead of deep first-action shoves', () => {
     const table = start(4)
     const position = table.botPosition()
     function pushRate(cards: string[]) {
@@ -32,9 +32,9 @@ describe('bot betting solver', () => {
           ?.probability ?? 0
       )
     }
-    const premium = pushRate(['As', 'Ad'])
-    expect(premium).toBeGreaterThan(0)
-    expect(premium).toBeLessThan(1)
+    const premium = solveStrategy({ ...position, cards: ['As', 'Ad'] }, 4302)
+    expect(pushRate(['As', 'Ad'])).toBe(0)
+    expect(premium.some(({ move, probability }) => move.type === 'raise' && probability > 0)).toBe(true)
     expect(pushRate(['7s', '2h'])).toBe(0)
   })
 

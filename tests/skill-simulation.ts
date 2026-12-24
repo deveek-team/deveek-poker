@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { Table } from '@deveek/poker-engine'
+import { botRebuyFloor, Table } from '@deveek/poker-engine'
 import { playBot } from '@deveek/poker-engine/bots'
 import { DEFAULT_RULES, SKILL_JOKERS, JOKER_RECOVERY } from '@deveek/protocol'
 import { BOT_PROFILES } from '../packages/poker-engine/src/bot-styles'
@@ -73,7 +73,8 @@ for (let offset = 0; offset < hands; offset += 20) {
       const j = Math.floor(random() * (i + 1))
       ;[deck[i], deck[j]] = [deck[j], deck[i]]
     }
-    const money = t.players.reduce((sum, p) => sum + (p.chips || t.rules.stack), 0)
+    const floor = botRebuyFloor(t.rules)
+    const money = t.players.reduce((sum, p) => sum + (p.bot && p.chips < floor ? t.rules.stack : p.chips), 0)
     const waits = t.players.map((p) => p.jokerWait)
     t.start(deck)
     for (const p of t.players) assert.equal(p.jokerWait, Math.max(0, waits[p.seat] - 1))

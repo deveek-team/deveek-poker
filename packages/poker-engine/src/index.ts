@@ -74,6 +74,9 @@ export type Player = ReturnType<typeof player>
 const live = (p: Player) => p.cards.length > 0 && !p.folded
 const able = (p: Player) => live(p) && p.chips > 0
 const eligible = (p: Player) => p.online && !p.left && !p.away && (p.chips > 0 || p.bot)
+export function botRebuyFloor(rules: Pick<Rules, 'stack' | 'big'>) {
+  return Math.min(Math.floor(rules.stack * 0.35), 15 * rules.big)
+}
 const sum = (ps: Player[]) => ps.reduce((n, p) => n + p.invested, 0)
 export class Table {
   readonly players: Player[] = []
@@ -348,8 +351,9 @@ export class Table {
     this.deck = deck.slice()
     this.hand++
     this.phase = 'preflop'
+    const floor = botRebuyFloor(this.rules)
     for (const p of participants) {
-      if (p.chips === 0 && p.bot) p.chips = this.rules.stack
+      if (p.bot && p.chips < floor) p.chips = this.rules.stack
       if (p.jokerWait > 0) p.jokerWait--
     }
     const next = (seat: number) => this.after(seat).find((p) => participants.includes(p))!

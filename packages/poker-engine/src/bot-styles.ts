@@ -53,7 +53,16 @@ interface ActionFrequency {
   probability: number
 }
 
-export function styleStrategy(strategy: readonly ActionFrequency[], profile?: BotProfile) {
+export interface StyleContext {
+  readonly allInTo?: number
+  readonly preflop?: boolean
+}
+
+export function styleStrategy(
+  strategy: readonly ActionFrequency[],
+  profile?: BotProfile,
+  context?: StyleContext,
+) {
   if (!profile) return strategy
 
   const leading = Math.max(...strategy.map((action) => action.probability))
@@ -61,14 +70,23 @@ export function styleStrategy(strategy: readonly ActionFrequency[], profile?: Bo
   if (influence <= 0) return strategy
 
   const preference = preferences[profile.style]
+  const allInTo = context?.allInTo
   const raises = strategy.flatMap(({ move, probability }) =>
     probability > 0 && move.type === 'raise' ? [move.to] : [],
   )
-  const low = Math.min(...raises)
-  const high = Math.max(...raises)
+  // Scale normal bet/raise sizes independently from an all-in so a large jam
+  // neither squashes normal big raises nor absorbs the full largeRaise boost.
+  const normalRaises = allInTo !== undefined ? raises.filter((to) => to < allInTo) : raises
+  const scale = normalRaises.length ? normalRaises : raises
+  const low = Math.min(...scale)
+  const high = Math.max(...scale)
   const tilted = strategy.map(({ move, probability }) => {
     if (!probability) return 0
     if (move.type !== 'raise') return probability * preference[move.type]
+    if (allInTo !== undefined && move.to >= allInTo) {
+      const cap = context?.preflop ? 1.15 : 1.75
+      return probability * Math.min(cap, preference.largeRaise)
+    }
     const size = low === high ? 0.5 : (move.to - low) / (high - low)
     return probability * (preference.smallRaise + size * (preference.largeRaise - preference.smallRaise))
   })
