@@ -29,6 +29,7 @@ import {
 import { distribute, label, shuffled, solve } from './cards'
 import { bettingChoices, owesAction, uncalled } from './betting'
 import type { BotPosition, RangeAction, Responses } from './bot-ranges'
+import type { GtoPosition } from './gto'
 import {
   cardKnownRead,
   cardText,
@@ -425,6 +426,34 @@ export class Table {
       frozen: this.streetFrozen || undefined,
       forbidCall: this.current ? this.isNoCall(this.current) || undefined : undefined,
       mustBetSeat: this.challenge?.type === 'taunt' ? this.challenge.to?.seat : undefined,
+    }
+  }
+  gtoPosition(): GtoPosition {
+    const players = this.after(this.dealer)
+      .filter((p) => p.cards.length)
+      .map((p) => ({
+        seat: p.seat,
+        chips: p.chips,
+        bet: p.bet,
+        invested: p.invested,
+        folded: p.folded,
+        actedAt: p.actedAt,
+        shown: p.shown.slice(),
+        left: p.left,
+      }))
+    return {
+      players,
+      actor: players.findIndex((p) => p.seat === this.actor),
+      dealerSeat: this.dealer,
+      smallSeat: this.small,
+      bigSeat: this.big,
+      cards: this.current!.cards.slice(),
+      board: this.board.slice(),
+      deadCards: this.publicDead.slice(),
+      big: this.rules.big,
+      bet: this.bet,
+      lastRaise: this.lastRaise,
+      actions: this.rangeActions.slice(),
     }
   }
   private opponent(p: Player) {

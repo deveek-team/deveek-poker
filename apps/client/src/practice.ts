@@ -1,6 +1,7 @@
 import { Table, RuleError } from '@deveek/poker-engine'
 import { execute, practiceBotOrder } from '@deveek/poker-engine/command'
 import { BOT_THINK_MS, playBot } from '@deveek/poker-engine/bots'
+import type { GtoPosition } from '@deveek/poker-engine/gto'
 import { landscape } from './orientation'
 import { DEFAULT_RULES, RulesSchema, type Command, type Profile, type RebuyRequest, type Snapshot } from '@deveek/protocol'
 
@@ -15,7 +16,9 @@ export function openPractice(profile:Profile,seats:number,publish:(s:Snapshot)=>
   let pending=0
   let timer:number|undefined
   let closed=false
-  let paused=document.hidden || !landscape.matches
+  let coachPaused=false
+  const shouldPause=()=>document.hidden || !landscape.matches || coachPaused
+  let paused=shouldPause()
   function schedule(){
     if((!table.current&&!table.nextHandDelayMs)||paused||closed)return
     deadline=Date.now()+pending
@@ -43,39 +46,62 @@ export function openPractice(profile:Profile,seats:number,publish:(s:Snapshot)=>
       pending=nextHand||table.revealDelayMs+(table.current?.bot?BOT_THINK_MS:table.rules.seconds*1000)
       schedule()
     }
-    publish({...table.view(me.seat),code:'',host:me.seat,rebuy,deadline,now:Date.now()})
+    publish({...table.view(me.seat),code:'',host:me.seat,rebuy,deadline:paused?0:deadline,now:Date.now()})
   }
-  function visibility(){
-    const hidden=document.hidden || !landscape.matches
+  function syncPause(){
+    if(closed)return
+    const hidden=shouldPause()
     if(paused===hidden)return
     paused=hidden
     clearTimeout(timer)
-    if(paused)pending=Math.max(0,deadline-Date.now())
-    else {schedule();update()}
+    if(paused){
+      if(deadline>0)pending=Math.max(0,deadline-Date.now())
+      deadline=0
+      update()
+    }else{
+      schedule()
+      update()
+    }
+  }
+  function setCoachPaused(next:boolean){
+    if(closed||coachPaused===next)return
+    coachPaused=next
+    syncPause()
+  }
+  function gtoPosition():GtoPosition|undefined{
+    if(closed||table.idle||table.current!==me||me.cards.length!==2)return undefined
+    return table.gtoPosition()
   }
   function send(cmd:Command){
     if(closed)return
+    const wasCoachPaused=coachPaused
+    const activeDeadline=paused?Date.now()+Math.max(pending,1):deadline
+    if(wasCoachPaused){
+      coachPaused=false
+      paused=shouldPause()
+    }
     try{
       if(cmd.op==='rebuy'){
         if(rebuy?.status==='approved')return
         rebuy={id:(rebuy?.id??0)+1,playerId:me.id,status:'approved'}
-      }else if(cmd.op!=='reviewRebuy')execute(table,me,me.seat,deadline,cmd,botProfiles)
+      }else if(cmd.op!=='reviewRebuy')execute(table,me,me.seat,activeDeadline,cmd,botProfiles)
     }
     catch(e){
       if(!(e instanceof RuleError))throw e
       notice(e.message)
     }
+    if(wasCoachPaused&&!paused&&scheduled===table.turn)schedule()
     update()
   }
   for(let i=1;i<table.rules.limit;i++)execute(table,me,me.seat,0,{op:'addBot'},botProfiles)
   table.start()
   update()
-  document.addEventListener('visibilitychange',visibility)
-  landscape.addEventListener('change',visibility)
-  return {send,close(){
+  document.addEventListener('visibilitychange',syncPause)
+  landscape.addEventListener('change',syncPause)
+  return {send,gtoPosition,setCoachPaused,close(){
     closed=true
     clearTimeout(timer)
-    document.removeEventListener('visibilitychange',visibility)
-    landscape.removeEventListener('change',visibility)
+    document.removeEventListener('visibilitychange',syncPause)
+    landscape.removeEventListener('change',syncPause)
   }}
 }

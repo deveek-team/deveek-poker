@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronsUp, Minus, Plus, SlidersHorizontal, StepForward, Undo2, X } from 'lucide-react'
+import { ChevronsUp, Lightbulb, Minus, Plus, SlidersHorizontal, StepForward, Undo2, X } from 'lucide-react'
 import {
   DEFAULT_JOKER,
   JOKER_SKILLS,
@@ -11,14 +11,21 @@ import { fmt, Face, Modal, Timer } from './common'
 import { TurnFuse } from './TurnFuse'
 import { previewEffects } from './sound'
 import { ChooseHole } from './Jokers'
+import { GtoModal } from './GtoPanel'
 import type { Send } from './Seats'
-import type { ClientSnapshot } from './network'
+import type { ClientSnapshot, PracticeCoach } from './network'
 
-export function Actions({ v, send, leavePractice }: { v: ClientSnapshot; send: Send; leavePractice: () => void }) {
+export function Actions({ v, send, leavePractice, coach }: {
+  v: ClientSnapshot
+  send: Send
+  leavePractice: () => void
+  coach?: PracticeCoach
+}) {
   const [open, setOpen] = useState(false)
   const [amount, setAmount] = useState(v.choices?.minTo ?? 0)
   const [skillOpen, setSkillOpen] = useState(false)
   const [callOpen, setCallOpen] = useState(false)
+  const [gtoOpen, setGtoOpen] = useState(false)
   const [show, setShow] = useState<0 | 1>()
   const [betSkill, setBetSkill] = useState<'freeze' | 'dare'>()
   const me = v.players.find((p) => p.seat === v.me)!
@@ -138,6 +145,17 @@ export function Actions({ v, send, leavePractice }: { v: ClientSnapshot; send: S
           {v.skill && skill && (
             <button className="joker-activate" onClick={() => setSkillOpen(true)}>
               发动 · {skill.name}
+            </button>
+          )}
+          {!v.code && coach && (
+            <button
+              type="button"
+              className="gto-trigger"
+              aria-label="查看 GTO 标准答案"
+              onClick={() => setGtoOpen(true)}
+            >
+              <Lightbulb aria-hidden="true" />
+              GTO 答案
             </button>
           )}
         </div>
@@ -299,6 +317,25 @@ export function Actions({ v, send, leavePractice }: { v: ClientSnapshot; send: S
           <p>选择一张底牌公开。</p>
           <ChooseHole cards={me.cards} select={(i) => move({ type: 'call', show: i })} />
         </Modal>
+      )}
+      {gtoOpen && !v.code && coach && (
+        <GtoModal
+          cacheKey={`${v.hand}:${v.turn}`}
+          cards={me.cards}
+          coach={coach}
+          close={() => setGtoOpen(false)}
+          onApply={(recommended) => {
+            setGtoOpen(false)
+            if (recommended.type === 'raise') {
+              setShow(undefined)
+              setBetSkill(undefined)
+              setAmount(Math.min(regularMax, Math.max(minTo, recommended.to)))
+              setOpen(true)
+            } else {
+              move(recommended)
+            }
+          }}
+        />
       )}
     </>
   )

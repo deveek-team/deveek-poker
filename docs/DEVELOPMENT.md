@@ -34,7 +34,7 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 
 1. [客户端](../apps/client/src/network.ts)提交手数、轮次和动作。[协议](../packages/protocol/src/index.ts)定义命令、规则、技能与快照。
 2. [联机房间](../apps/server/src/room.ts)从连接识别玩家，管理计时、重连与补码审批。[命令处理](../packages/poker-engine/src/command.ts)检查权限、轮次和时限。
-3. [牌桌引擎](../packages/poker-engine/src/index.ts)推进牌局，[牌力计算](../packages/poker-engine/src/cards.ts)参与结算。[陪练](../packages/poker-engine/src/bots.ts)按自己的视角结合[求解器](../packages/poker-engine/src/bot-strategy.ts)和[风格](../packages/poker-engine/src/bot-styles.ts)决策。[本地练习](../apps/client/src/practice.ts)复用引擎和命令。
+3. [牌桌引擎](../packages/poker-engine/src/index.ts)推进牌局，[牌力计算](../packages/poker-engine/src/cards.ts)参与结算。[陪练](../packages/poker-engine/src/bots.ts)按自己的视角结合[求解器](../packages/poker-engine/src/bot-strategy.ts)和[风格](../packages/poker-engine/src/bot-styles.ts)决策。[本地练习](../apps/client/src/practice.ts)复用引擎和命令，并通过独立 Web Worker 调用[GTO 建议](../packages/poker-engine/src/gto.ts)（仅读取玩家可见状态，查看时暂停本地倒计时）。
 4. 按座位分别调用 `Table.view(seat)`。对手只看到按规则公开的牌，包含主动亮牌、技能亮牌与摊牌。牌堆、私密提示和未公开底牌不得泄露给其他座位。
 5. [下注显示](../apps/client/src/Wagers.tsx)用 `bet` 表示本轮投入，`invested` 表示整手投入，`chips` 表示余额。`last` 只显示动作。[加注](../apps/client/src/Actions.tsx)传本轮目标总额。
 6. 登录和恢复会话时可通过可选的 `joker` 字段读写 `poker_users.joker`。离线修改的头像缓存在本机，下一次登录或恢复会话时同步。普通模式入座和重返时采用玩家头像，超级模式只采用房间内的选牌结果。

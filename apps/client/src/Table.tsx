@@ -15,7 +15,7 @@ import { canGift, GiftDialog } from './GiftChips'
 import { ThrowMenu } from './ThrowItems'
 import { RoundBets, Wager } from './Wagers'
 import type { Send } from './Seats'
-import type { ClientSnapshot } from './network'
+import type { ClientSnapshot, PracticeCoach } from './network'
 import type { FeltTheme } from './Felt'
 import { play } from './sound'
 import { handEffects, madeCards, useMadeHand, type MadeHand } from './hand-effects'
@@ -301,12 +301,13 @@ function PotResults({
     </div>
   )
 }
-export function Table({ v, send, motion, openRebuy, leavePractice, onMusicChange, onRankChange }: {
+export function Table({ v, send, motion, openRebuy, leavePractice, coach, onMusicChange, onRankChange }: {
   v: ClientSnapshot
   send: Send
   motion: boolean
   openRebuy: () => void
   leavePractice: () => void
+  coach?: PracticeCoach
   onMusicChange: (music?: TableMusic) => void
   onRankChange: (rank: FeltTheme) => void
 }) {
@@ -550,7 +551,7 @@ export function Table({ v, send, motion, openRebuy, leavePractice, onMusicChange
     previous.current = { hand: v.hand, count: v.board.length, turn: v.turn }
   }, [v.hand, v.board.length, v.turn, motion, done, actionKind, actionTurn])
   const phase = v.phase === 'waiting' || v.phase === 'draft' || v.phase === 'result' ? undefined : STREETS[v.phase]
-  const actions = <Actions key={v.hand + '-' + v.turn} v={v} send={send} leavePractice={leavePractice} />
+  const actions = <Actions key={v.hand + '-' + v.turn} v={v} send={send} leavePractice={leavePractice} coach={coach} />
   return (
     <main
       className={[

@@ -122,7 +122,7 @@ function App({ session, logout, setHandMusic, setInRoom, prefs, change }: {
             <Lobby v={v} send={net.send} motion={prefs.motion} openRebuy={openRebuy} />
           ) : (
             <Table v={v} send={net.send} motion={prefs.motion} openRebuy={openRebuy}
-              leavePractice={net.leave} onMusicChange={setHandMusic} onRankChange={setFeltRank} />
+              leavePractice={net.leave} coach={net.coach} onMusicChange={setHandMusic} onRankChange={setFeltRank} />
           )}
           {v.itemThrow && v.localThrowStart !== undefined && (
             <ThrowEffect event={v.itemThrow} start={v.localThrowStart} motion={prefs.motion} />

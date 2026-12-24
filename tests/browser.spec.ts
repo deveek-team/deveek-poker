@@ -1619,3 +1619,88 @@ test('an all-in reveals the board before settling and shows each pot', async ({ 
     await Promise.all([second.close(), third.close()])
   }
 })
+
+test('practice GTO advisor shows preflop and postflop advice, pauses timer, and stays absent online', async ({ page }) => {
+  // 2-player practice: seat 0 (hero) gets BTN/SB on hand 1 -> order from dealer left is [bot, hero].
+  // Deal order: bot card 1, hero card 1, bot card 2, hero card 2, burn, flop(3), burn, turn, burn, river.
+  await setPracticeDeck(page, ['7d', 'As', '2c', 'Ah', '9h', 'Kd', '8c', '4s', '5c', '3d', '6h', 'Tc'])
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  await login(page)
+
+  // Start 2-player practice so Hero acts first preflop with AA.
+  await button(page, '单人练习').click()
+  await button(page, '减少人数').click()
+  await button(page, '减少人数').click()
+  await button(page, '开始练习').click()
+
+  const gtoBtn = page.getByRole('button', { name: '查看 GTO 标准答案' })
+  await expect(gtoBtn).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('gto-table-desktop.png') })
+
+  await gtoBtn.click()
+  const modal = dialog(page)
+  await expect(modal).toBeVisible()
+  await expect(modal).toContainText('AA')
+  await expect(modal).toContainText('翻前 GTO')
+  await expect(modal).toContainText('已暂停计时')
+  await expect(modal).toContainText('加注至 50')
+  await expect(modal).toContainText('100%')
+  // Fuse timer is paused while the GTO modal is open.
+  await expect(page.locator('.hero-cards > .turn-fuse .fuse-fill')).toBeHidden()
+  await page.screenshot({ path: test.info().outputPath('gto-modal-desktop.png') })
+
+  // Check mobile landscape viewports (844x390 and 568x320) have zero horizontal overflow.
+  for (const [width, height, shot] of [
+    [844, 390, 'gto-modal-phone.png'],
+    [568, 320, 'gto-modal-compact.png'],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    const overflow = await modal.locator('.panel').evaluate((el) => el.scrollWidth - el.clientWidth)
+    expect(overflow, `${width}x${height} modal horizontal overflow`).toBeLessThanOrEqual(1)
+    await page.screenshot({ path: test.info().outputPath(shot) })
+  }
+
+  // Apply recommended preflop raise: should close modal, open raise panel and prefill 50.
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await modal.getByRole('button', { name: /填入推荐 · 加注至 50/ }).click()
+  await expect(modal).toHaveCount(0)
+  await expect(page.getByLabel('加注金额')).toHaveValue('50')
+
+  // Cancel raise and limp to see the flop (bot checks in BB with 72o).
+  await button(page, '取消加注').click()
+  await button(page, '跟注 10').click()
+
+  // Wait for flop and Hero's turn on the flop.
+  await expect(page.locator('.board .board-card')).toHaveCount(3, { timeout: 10000 })
+  await expect(gtoBtn).toBeVisible({ timeout: 10000 })
+  await gtoBtn.click()
+  await expect(modal).toContainText('翻后近似 GTO')
+  await expect(modal).toContainText('BB')
+  await expect(modal).toContainText('估算胜率')
+  await page.screenshot({ path: test.info().outputPath('gto-postflop-desktop.png') })
+  await button(page, '关闭').click()
+  await expect(modal).toHaveCount(0)
+
+  // Verify phone landscape action bar with GTO trigger has no button clipping or overlap.
+  await page.setViewportSize({ width: 568, height: 320 })
+  await page.screenshot({ path: test.info().outputPath('gto-table-compact.png') })
+  const barIssues = await page.locator('.actions.moves button').evaluateAll((nodes) =>
+    nodes
+      .filter((node) => node.scrollWidth > node.clientWidth + 1)
+      .map((node) => node.textContent?.trim()),
+  )
+  expect(barIssues).toEqual([])
+
+  // Leave practice and verify GTO button NEVER appears in online rooms.
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await button(page, '离开房间').click()
+  await button(page, '离开').click()
+  await button(page, '创建房间').click()
+  await dialog(page).getByRole('button', { name: '创建房间' }).click()
+  await button(page, '添加陪练').click()
+  await button(page, '开始游戏').click()
+  await expect(button(page, '弃牌')).toBeVisible({ timeout: 10000 })
+  await expect(gtoBtn).toHaveCount(0)
+})

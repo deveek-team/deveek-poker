@@ -1,8 +1,14 @@
 import type { Room } from '@colyseus/sdk'
 import { Capacitor } from '@capacitor/core'
 import { HISTORY_LIMIT, THROW_MS, usernameKey, type ChipGift, type Command, type Profile, type Session, type Rules, type Snapshot, type Summary } from '@deveek/protocol'
-import { useEffect, useRef, useState } from 'react'
+import type { GtoPosition } from '@deveek/poker-engine/gto'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { openPractice } from './practice'
+
+export interface PracticeCoach {
+  gtoPosition: () => GtoPosition | undefined
+  setPaused: (paused: boolean) => void
+}
 
 export const native = Capacitor.isNativePlatform()
 export const lanDebug = Capacitor.getPlatform()==='android'&&location.protocol==='http:'
@@ -215,12 +221,19 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
       document.removeEventListener('visibilitychange', refresh)
     }
   }, [])
+  const gtoPosition = useCallback(() => local.current?.gtoPosition(), [])
+  const setPracticePaused = useCallback((paused: boolean) => local.current?.setCoachPaused(paused), [])
+  const coach = useMemo<PracticeCoach | undefined>(
+    () => (view && !view.code ? { gtoPosition, setPaused: setPracticePaused } : undefined),
+    [view?.code, Boolean(view), gtoPosition, setPracticePaused],
+  )
   return {
     logout,
     connect,
     view,
     send,
     leave,
+    coach,
     status,
     health,
     drop: () => {
