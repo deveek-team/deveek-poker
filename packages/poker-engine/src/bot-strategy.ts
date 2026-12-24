@@ -18,6 +18,9 @@ interface Round {
   raises: number
   big: number
   sizing: 'dry' | 'wet' | 'river' | 'preflop'
+  frozen?: boolean
+  forbidCall?: boolean
+  mustBetSeat?: number
 }
 
 interface Decision {
@@ -130,14 +133,24 @@ function boardTexture(board: string[]): Round['sizing'] {
 }
 
 function decision(state: Round): Decision {
-  const { players, actor, bet, lastRaise, big, sizing, raises } = state
+  const { players, actor, bet, lastRaise, big, sizing, raises, frozen, forbidCall, mustBetSeat } = state
   const preflop = sizing === 'preflop'
   const p = players[actor]
   if (p.left) return { state, moves: [{ type: 'fold' }], information: new Map(), children: [] }
   const opponents = players.filter((q) => q !== p && canAct(q))
-  const { call, minTo, maxTo, canRaise } = bettingChoices(p, bet, lastRaise, opponents.length > 0)
-  const moves: Move[] = call ? [{ type: 'fold' }, { type: 'call' }] : [{ type: 'check' }]
-  if (canRaise && raises < 2) {
+  const choices = bettingChoices(p, bet, lastRaise, opponents.length > 0)
+  const { call, minTo, maxTo } = choices
+  const canRaise = choices.canRaise && !frozen
+  const mustBet = !call && mustBetSeat === p.seat
+  const noFlatCall = Boolean(forbidCall && call > 0 && call < p.chips && canRaise)
+  const moves: Move[] = call
+    ? noFlatCall
+      ? [{ type: 'fold' }]
+      : [{ type: 'fold' }, { type: 'call' }]
+    : mustBet
+      ? [{ type: 'fold' }]
+      : [{ type: 'check' }]
+  if (canRaise && (raises < 2 || noFlatCall)) {
     const pot = players.reduce((sum, q) => sum + q.invested, 0) + call
     const effective = Math.max(...opponents.map((q) => q.bet + q.chips))
     const cap = Math.min(maxTo, Math.max(minTo, effective))
@@ -162,10 +175,12 @@ function decision(state: Round): Decision {
 }
 
 function afterMove(node: Decision, move: Move): Node {
-  const { actor, big, sizing } = node.state
+  const { actor, big, sizing, frozen, forbidCall, mustBetSeat } = node.state
   let { bet, lastRaise, raises } = node.state
   const players = node.state.players.map((p) => ({ ...p }))
   const p = players[actor]
+  const nextMustBet = mustBetSeat === p.seat ? undefined : mustBetSeat
+  const nextForbidCall = move.type === 'raise' ? false : forbidCall
   if (move.type === 'fold') p.folded = true
   if (move.type === 'call' || move.type === 'raise') {
     const amount = move.type === 'raise' ? move.to - p.bet : Math.min(p.chips, bet - p.bet)
@@ -186,7 +201,18 @@ function afterMove(node: Decision, move: Move): Node {
     for (let offset = 1; offset <= players.length; offset++) {
       const next = (actor + offset) % players.length
       if (canAct(players[next]) && owesAction(players[next], bet, ableCount))
-        return decision({ players, actor: next, bet, lastRaise, raises, big, sizing })
+        return decision({
+          players,
+          actor: next,
+          bet,
+          lastRaise,
+          raises,
+          big,
+          sizing,
+          frozen,
+          forbidCall: nextForbidCall,
+          mustBetSeat: nextMustBet,
+        })
     }
   }
   const { top, excess } = uncalled(players)
@@ -306,11 +332,12 @@ function seededRandom(seed: number) {
 // public runouts for showdown values after the modeled betting round closes.
 export function solveStrategy(position: BotPosition, seed: number) {
   const players = position.players.map((p, index) => ({ ...p, index }))
-  const { actor, bet, lastRaise, big, board } = position
+  const { actor, bet, lastRaise, big, board, frozen, forbidCall, mustBetSeat } = position
   const sizing = boardTexture(board)
-  const root = decision({ players, actor, bet, lastRaise, big, raises: 0, sizing })
+  const root = decision({ players, actor, bet, lastRaise, big, raises: 0, sizing, frozen, forbidCall, mustBetSeat })
   // Control repeated reraises without truncating the opponent's simulated reply.
   if (
+    !forbidCall &&
     (sizing === 'wet' || sizing === 'dry') &&
     position.actions.filter((a) => a.street === board.length && a.raise).length >= 2
   )

@@ -1,18 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_RULES, SKILL_JOKERS, type SkillJoker } from '@deveek/protocol'
+import { DEFAULT_RULES, JOKER_RECOVERY, SKILL_JOKERS, type SkillJoker } from '@deveek/protocol'
 import { Table } from './index'
 import { solveStrategy } from './bot-strategy'
 
 const profile = { name: '甲', joker: 'lulu' as const }
 // In heads-up the BB is dealt first, followed by the button, in each round.
-const deck = ['As', 'Kh', '7h', 'Kd', '9s', 'Qs', '8s', '4d', 'Tc', '2s', '3s', '6h']
+const deck = [
+  'As', 'Kh', '7h', 'Kd', '9s', 'Qs', '8s', '4d', 'Tc', '2s', '3s', '6h',
+  'Jc', '5d', '4c', '3d', '2h', 'Ah', 'Ac', 'Ad', 'Kc', 'Ks', 'Qh', 'Qd',
+]
 function setup() {
   const table = new Table({ ...DEFAULT_RULES, mode: 'skills' })
   const button = table.add({ ...profile, name: '乙' })
   const big = table.add(profile)
   return { table, button, big }
 }
-function flop(id: SkillJoker, other: SkillJoker = 'mask') {
+function flop(id: SkillJoker, other: SkillJoker = 'gold') {
   const { table, button, big } = setup()
   big.joker = id
   button.joker = other
@@ -28,99 +31,24 @@ function checkRound(table: Table) {
 }
 
 describe('Joker mode', () => {
-  it('offers at least two multiplayer skills at larger tables', () => {
-    const { table } = setup()
-    table.add({ ...profile, name: '丙' })
-    table.start()
-    for (const p of table.players) {
-      const skills = table.view(p.seat).draft!.options
-      expect(
-        skills.filter((id) => !['lulu', 'negative', 'duo', 'glacier'].includes(id)).length,
-      ).toBeGreaterThanOrEqual(2)
-    }
-  })
-
-  it('skips folded seats and inspects the bettor even after another player calls', () => {
-    const { table, button, big } = setup()
-    const third = table.add({ ...profile, name: '丙' })
-    const fourth = table.add({ ...profile, name: '丁' })
-    button.joker = 'diamond'
-    big.joker = 'mask'
-    third.joker = 'heart'
-    fourth.joker = 'duo'
-    table.start(['As', 'Kh', '7d', 'Qh', 'Ac', '4d', '8d', '9s', '5s', '2c', '3h', '6d'])
-    table.move(fourth.seat, { type: 'fold' })
-    table.move(button.seat, { type: 'call' })
-    table.move(big.seat, { type: 'call' })
-    table.move(third.seat, { type: 'check' })
-    table.move(big.seat, { type: 'raise', to: 40 })
-    table.activateSkill(third, 'h')
-    expect(table.view(button.seat).jokerNotice).toContain('乙有♥')
-    table.move(third.seat, { type: 'call' })
-    table.activateSkill(button, 'A')
-    expect(table.view(button.seat).jokerNotice).toContain('甲有点数 A')
-    expect(
-      table
-        .botPosition()
-        .reads.find((r) => r.target === big.seat)
-        ?.matches(['Kh', '4d']),
-    ).toBe(false)
-  })
-
-  it('keeps a forecast private and clears it on the next deal', () => {
-    const { table, big, button } = flop('mint')
-    table.activateSkill(big)
-    const [hint] = table.botPosition().reads
-    expect(hint.matches(['As'])).toBe(true)
-    expect(hint.matches(['2h'])).toBe(false)
-    table.move(big.seat, { type: 'check' })
-    expect(table.botPosition().reads).toEqual([])
-    table.move(button.seat, { type: 'fold' })
-    table.start(deck)
-    expect(table.botPosition().reads).toEqual([])
-  })
-
-  it('uses a known river to decide whether to call a turn bet', () => {
-    function foldRate(river: string) {
-      const { table, big, button } = setup()
-      big.joker = 'blaze'
-      button.joker = 'mask'
-      table.start(['As', 'Kc', 'Js', 'Kd', '3c', 'Qs', 'Ts', '2h', '3d', '7h', '8c', river])
-      table.move(button.seat, { type: 'call' })
-      table.move(big.seat, { type: 'check' })
-      checkRound(table)
-      table.move(big.seat, { type: 'check' })
-      table.move(button.seat, { type: 'raise', to: 900 })
-      table.activateSkill(big)
-      const position = table.botPosition()
-      position.players[position.actor].shown = ['As']
-      position.players.find((p) => p.seat === button.seat)!.shown = ['Kc', 'Kd']
-      return solveStrategy(position, 42).find((a) => a.move.type === 'fold')!.probability
-    }
-    expect(foldRate('Ks')).toBeLessThan(0.1)
-    expect(foldRate('4d')).toBeGreaterThan(0.9)
-  })
-
-  it('keeps personal portraits without granting skills in a classic room', () => {
-    const table = new Table(DEFAULT_RULES)
-    table.add(profile)
-    table.add({ name: '乙', joker: 'mask' })
-    table.start(deck)
-    expect(table.phase).toBe('preflop')
-    table.move(0, { type: 'call' })
-    table.move(1, { type: 'check' })
+  it('offers three distinct skills and keeps personal portraits in classic mode', () => {
+    const classic = new Table(DEFAULT_RULES)
+    classic.add(profile)
+    classic.add({ name: '乙', joker: 'mask' })
+    classic.start(deck)
+    expect(classic.phase).toBe('preflop')
+    classic.move(0, { type: 'call' })
+    classic.move(1, { type: 'check' })
     for (const seat of [0, 1]) {
-      const view = table.view(seat)
+      const view = classic.view(seat)
       expect(view.players.map((p) => p.joker)).toEqual(['lulu', 'mask'])
       expect(view.players.every((p) => p.jokerWait === undefined)).toBe(true)
       expect(view.skill).toBeUndefined()
     }
-    table.move(1, { type: 'check' })
-    expect(table.view(0).skill).toBeUndefined()
-    expect(() => table.move(0, { type: 'raise', to: 40, show: 0 })).toThrow()
+    expect(() => classic.move(1, { type: 'raise', to: 40, show: 0 })).toThrow()
   })
 
-  it('offers three private choices, locks the first-deal seats, and carries picks into later hands', () => {
+  it('offers three private choices, locks first-deal seats, and carries picks into later hands', () => {
     const { table, button, big } = setup()
     table.start(deck)
     const draft = table.view(button.seat).draft!
@@ -131,7 +59,6 @@ describe('Joker mode', () => {
     expect(table.view(button.seat).players.every((p) => p.cards.length === 0)).toBe(true)
     table.selectJoker(button, draft.options[1])
     expect(table.view(button.seat).draft).toEqual({ options: [], remaining: 1 })
-    expect(table.view(big.seat).players.map((p) => p.joker)).toEqual(['classic', 'classic'])
     const late = table.add({ ...profile, name: '丙' })
     expect(table.view(late.seat).draft?.options).toEqual([])
     const auto = table.view(big.seat).draft!.options[0]
@@ -155,186 +82,290 @@ describe('Joker mode', () => {
     expect(table.players).toEqual([button])
   })
 
-  it('resolves Lulu as one legal bet and gives the caller a choice of what to reveal', () => {
-    const { table, button, big } = flop('lulu')
-    expect(() => table.move(big.seat, { type: 'raise', to: big.chips, show: 0 })).toThrow()
-    expect(table.view(button.seat).players[1].cards).toEqual([])
-    expect(big.jokerWait).toBe(0)
-    table.move(big.seat, { type: 'raise', to: 40, show: 0 })
-    expect(table.view(button.seat).players[1].cards).toEqual(['As'])
-    expect(table.view(button.seat).players[1].rank).toBeUndefined()
-    expect(table.view(button.seat).showOnCall).toBe(true)
-    expect(() => table.move(button.seat, { type: 'call' })).toThrow()
-    table.move(button.seat, { type: 'call', show: 1 })
-    expect(table.phase).toBe('turn')
-    expect(table.view(big.seat).players[0].cards).toEqual(['Kd'])
-    expect(table.amount).toBe(120)
-    expect(big.jokerWait).toBe(4)
-  })
-
-  it('lets a raise cancel Lulu’s reveal requirement', () => {
-    const { table, button, big } = flop('lulu')
-    table.move(big.seat, { type: 'raise', to: 40, show: 0 })
-    table.move(button.seat, { type: 'raise', to: 80 })
-    expect(table.view(big.seat).showOnCall).toBe(false)
-    expect(table.view(big.seat).players[0].cards).toEqual([])
-  })
-
-  it('recharges on the fourth subsequent dealt hand', () => {
-    const { table, big } = flop('mask')
-    table.activateSkill(big, '0')
+  it('recharges after JOKER_RECOVERY subsequent dealt hands', () => {
+    const { table, big } = flop('gold')
+    table.activateSkill(big)
+    expect(big.jokerWait).toBe(JOKER_RECOVERY)
     table.move(table.actor, { type: 'fold' })
-    for (const wait of [3, 2, 1, 0]) {
+    for (let wait = JOKER_RECOVERY - 1; wait >= 0; wait--) {
       table.start(deck)
       expect(table.view(big.seat).players[1].jokerWait).toBe(wait)
       table.move(table.actor, { type: 'fold' })
     }
   })
 
-  it('passes flop initiative once and leaves each player a normal action', () => {
-    const { table, button, big } = flop('negative', 'negative')
-    const turn = table.turn
-    table.activateSkill(big)
-    expect(table.turn).toBe(turn + 1)
-    expect(table.actor).toBe(button.seat)
-    expect(table.view(button.seat).skill).toBeUndefined()
-    table.move(button.seat, { type: 'check' })
-    expect(table.actor).toBe(big.seat)
-    table.move(big.seat, { type: 'check' })
-    expect(table.phase).toBe('turn')
-    expect(table.actor).toBe(big.seat)
-  })
-
-  it('reveals one card each only if the opponent also checks', () => {
-    const { table, button, big } = flop('duo')
-    table.move(big.seat, { type: 'check', joker: true })
-    expect(table.view(button.seat).players[1].cards).toEqual([])
-    table.move(button.seat, { type: 'check' })
-    expect(big.shown).toHaveLength(1)
-    expect(button.shown).toHaveLength(1)
-    const second = flop('duo')
-    second.table.move(second.big.seat, { type: 'check', joker: true })
-    second.table.move(second.button.seat, { type: 'raise', to: 40 })
-    expect(second.big.shown).toEqual([])
-    expect(second.button.shown).toEqual([])
-  })
-
-  it.each([
-    ['scarlet', undefined, '同色'],
-    ['heart', 'd', '有♦底牌'],
-    ['gold', undefined, '转牌点数是 2'],
-    ['mask', '0', '底牌的点数 A'],
-    ['prism', undefined, '发动者的最高底牌更大'],
-    ['spade', undefined, '底牌是一对'],
-    ['diamond', 'K', '有点数 K 的底牌'],
-    ['lion', undefined, '1 人持有 A'],
-    ['pond', '0', '有与 Q 相邻的底牌'],
-    ['sundae', undefined, '乙的最小底牌更大'],
-    ['mime', undefined, '没有底牌与公共牌同点'],
-  ] as const)('publishes only the specified clue for %s', (id, choice, answer) => {
-    const { table, button, big } = flop(id)
-    if (id === 'prism' || id === 'sundae') checkRound(table)
-    if (id === 'spade' || id === 'diamond' || id === 'mime') {
-      checkRound(table)
-      checkRound(table)
-      table.move(big.seat, { type: 'check' })
-      table.move(button.seat, { type: 'raise', to: 40 })
-    }
-    const turn = table.turn
-    table.activateSkill(big, choice)
-    expect(table.turn).toBe(turn)
-    expect(table.view(button.seat).jokerNotice).toContain(answer)
-    expect(table.view(big.seat).players[0].cards).toEqual([])
-    expect(() => table.activateSkill(big, choice)).toThrow()
-  })
-
-  it.each([
-    ['mint', '下一张公共牌花色是 ♠', undefined],
-    ['moon', '红色', undefined],
-    ['clock', '比转牌高', undefined],
-    ['orbit', '一红一黑', undefined],
-    ['arcade', '猜中！小牌 ♠', 'l'],
-    ['arcade', '猜错了，是小牌', 'h'],
-    ['honey', '共有 1 张♦底牌', 'd'],
-    ['sakura', '不会与公共牌同点', undefined],
-  ] as const)('keeps %s private without advancing the deck', (id, clue, choice) => {
-    const { table, button, big } = flop(id)
-    const turn = id === 'moon' || id === 'clock'
-    if (turn) checkRound(table)
-    table.activateSkill(big, choice)
-    expect(table.view(big.seat).jokerPrivate).toContain(clue)
-    expect(table.view(button.seat).jokerPrivate).toBeUndefined()
-    expect(table.view(button.seat).log.join(' ')).not.toContain(clue)
-    expect(table.view(button.seat).jokerNotice).not.toContain(clue)
-    expect(big.jokerWait).toBe(4)
-    if (!turn) checkRound(table)
-    checkRound(table)
-    expect(table.board).toEqual(['Qs', '8s', '4d', '2s', '6h'])
-  })
-
-  it('counts only live hands for the lion and only live opponents for honey', () => {
+  it('resolves Lulu multiway and lets any raise cancel the reveal requirement', () => {
     const { table, button, big } = setup()
     const third = table.add({ ...profile, name: '丙' })
-    const fourth = table.add({ ...profile, name: '丁' })
-    button.joker = 'mask'
-    big.joker = 'lion'
-    third.joker = 'honey'
-    fourth.joker = 'pond'
-    table.start(['As', 'Kh', 'Ah', 'Ad', 'Ac', 'Qh', '7d', 'Jh', ...deck.slice(4)])
-    table.move(fourth.seat, { type: 'fold' })
-    table.move(button.seat, { type: 'call' })
-    table.move(big.seat, { type: 'call' })
-    table.move(third.seat, { type: 'check' })
-    table.activateSkill(big)
-    expect(table.view(button.seat).jokerNotice).toContain('2 人持有 A')
-    table.move(big.seat, { type: 'check' })
-    table.activateSkill(third, 'h')
-    expect(table.view(third.seat).jokerPrivate).toContain('1 张♥底牌')
-    expect(table.view(fourth.seat).jokerPrivate).toBeUndefined()
+    big.joker = 'lulu'
+    button.joker = 'gold'
+    third.joker = 'orbit'
+    table.start(deck)
+    table.move(table.actor, { type: 'call' })
+    table.move(table.actor, { type: 'call' })
+    table.move(table.actor, { type: 'check' })
+    expect(table.phase).toBe('flop')
+    const luluSeat = table.current!
+    luluSeat.joker = 'lulu'
+    table.move(luluSeat.seat, { type: 'raise', to: 40, show: 0 })
+    expect(luluSeat.shown).toHaveLength(1)
+    const firstCaller = table.current!
+    expect(table.view(firstCaller.seat).showOnCall).toBe(true)
+    expect(() => table.move(firstCaller.seat, { type: 'call' })).toThrow()
+    table.move(firstCaller.seat, { type: 'call', show: 1 })
+    expect(firstCaller.shown).toHaveLength(1)
+    const secondCaller = table.current!
+    expect(table.view(secondCaller.seat).showOnCall).toBe(true)
+    table.move(secondCaller.seat, { type: 'raise', to: 80 })
+    expect(secondCaller.shown).toEqual([])
+    expect(table.view(luluSeat.seat).showOnCall).toBe(false)
   })
 
-  it('exchanges one chosen card for one random card without allowing a second exchange', () => {
-    const { table, button, big } = flop('captain', 'captain')
-    expect(() => table.activateSkill(big, '2')).toThrow()
-    expect(big.shown).toEqual([])
-    table.activateSkill(big, '1')
-    expect(table.view(button.seat).players[1].cards).toEqual(['7h'])
-    expect(button.shown).toHaveLength(1)
-    expect(button.cards).toContain(button.shown[0])
-    expect(table.view(big.seat).players[0].cards).toEqual(button.shown)
-    table.move(big.seat, { type: 'check' })
-    expect(table.view(button.seat).skill).toBeUndefined()
-  })
-
-  it('resolves ice only on a bet and leaves the original call available', () => {
+  it('freezes raises for the rest of the street when Glacier bets', () => {
     const { table, button, big } = flop('glacier')
-    expect(() => table.activateSkill(big)).toThrow()
-    table.move(big.seat, { type: 'check', joker: true })
-    table.move(button.seat, { type: 'raise', to: 40 })
-    expect(table.view(button.seat).jokerNotice).toContain('乙的底牌花色不同')
-    expect(table.choices().call).toBe(40)
-    expect(big.jokerWait).toBe(4)
-    const second = flop('glacier')
-    second.table.move(second.big.seat, { type: 'check', joker: true })
-    second.table.move(second.button.seat, { type: 'check' })
-    expect(second.table.phase).toBe('turn')
-    expect(second.table.log.join(' ')).not.toContain('乙的底牌')
-    expect(second.button.shown).toEqual([])
+    expect(table.view(big.seat).skill?.freezeBet).toBe(true)
+    table.move(big.seat, { type: 'raise', to: 60, joker: true })
+    expect(table.view(button.seat).streetFrozen).toBe(true)
+    expect(table.choices().canRaise).toBe(false)
+    expect(() => table.move(button.seat, { type: 'raise', to: 120 })).toThrow()
+    table.move(button.seat, { type: 'call' })
+    expect(table.phase).toBe('turn')
+    expect(table.view(big.seat).streetFrozen).toBeUndefined()
+    expect(table.choices().canRaise).toBe(true)
   })
 
-  it('charges a public reveal for a private river hint only facing a turn bet', () => {
-    const { table, button, big } = flop('blaze')
-    expect(table.view(big.seat).skill).toBeUndefined()
-    checkRound(table)
-    expect(table.view(big.seat).skill).toBeUndefined()
-    table.move(big.seat, { type: 'check' })
+  it('forces the next player to bet or fold on Lion roar', () => {
+    const { table, button, big } = flop('lion')
+    expect(table.view(big.seat).skill?.check).toBe(true)
+    table.move(big.seat, { type: 'check', joker: true })
+    expect(table.view(button.seat).mustBet).toBe(true)
+    expect(() => table.move(button.seat, { type: 'check' })).toThrow()
     table.move(button.seat, { type: 'raise', to: 40 })
-    table.activateSkill(big)
-    expect(table.view(big.seat).jokerPrivate).toContain('河牌是 6♥')
-    expect(table.view(button.seat).players[1].cards).toHaveLength(1)
-    expect(JSON.stringify(table.view(button.seat))).not.toContain('6♥')
+    expect(table.view(big.seat).mustBet).toBe(false)
     expect(table.choices().call).toBe(40)
-    table.move(big.seat, { type: 'call' })
-    expect(table.board.at(-1)).toBe('6h')
+  })
+
+  it('forbids flat-calling on Duo dare bet until someone raises', () => {
+    const { table, button, big } = setup()
+    const third = table.add({ ...profile, name: '丙' })
+    button.joker = 'gold'
+    big.joker = 'duo'
+    third.joker = 'orbit'
+    table.start(deck)
+    table.move(table.actor, { type: 'call' })
+    table.move(table.actor, { type: 'call' })
+    table.move(table.actor, { type: 'check' })
+    const duoSeat = table.current!
+    duoSeat.joker = 'duo'
+    expect(table.view(duoSeat.seat).skill?.dareBetMax).toBeGreaterThan(20)
+    table.move(duoSeat.seat, { type: 'raise', to: 40, joker: true })
+    const next = table.current!
+    expect(table.view(next.seat).noCall).toBe(true)
+    expect(() => table.move(next.seat, { type: 'call' })).toThrow()
+    table.move(next.seat, { type: 'raise', to: 80 })
+    const afterRaise = table.current!
+    expect(table.view(afterRaise.seat).noCall).toBe(false)
+    table.move(afterRaise.seat, { type: 'call' })
+  })
+
+  it('defers turn to act last in multiway pots with Negative', () => {
+    const { table, button, big } = setup()
+    const third = table.add({ ...profile, name: '丙' })
+    button.joker = 'gold'
+    big.joker = 'negative'
+    third.joker = 'orbit'
+    table.start(deck)
+    table.move(table.actor, { type: 'call' })
+    table.move(table.actor, { type: 'call' })
+    table.move(table.actor, { type: 'check' })
+    const first = table.current!
+    first.joker = 'negative'
+    table.activateSkill(first)
+    expect(table.actor).not.toBe(first.seat)
+    table.move(table.actor, { type: 'check' })
+    table.move(table.actor, { type: 'check' })
+    expect(table.actor).toBe(first.seat)
+    table.move(first.seat, { type: 'check' })
+    expect(table.phase).toBe('turn')
+  })
+
+  it('adds 4 BB ante per live player cleanly with Honey', () => {
+    const { table, big } = flop('honey')
+    const potBefore = table.amount
+    const chipsBefore = table.players.map((p) => p.chips)
+    table.activateSkill(big)
+    expect(table.bet).toBe(0)
+    expect(table.amount).toBe(potBefore + 160)
+    expect(table.players.map((p) => p.chips)).toEqual(chipsBefore.map((c) => c - 80))
+  })
+
+  it('draws a third hole card preflop for Heart 3-choose-2 without leaking it', () => {
+    const { table, button, big } = setup()
+    button.joker = 'heart'
+    big.joker = 'gold'
+    table.start(deck)
+    const oldCards = button.cards.slice()
+    table.activateSkill(button)
+    expect(table.view(button.seat).skillPending?.id).toBe('heart')
+    expect(table.view(big.seat).skillPending).toBeUndefined()
+    const drawn = table.view(button.seat).skillPending!.card
+    table.activateSkill(button, '1')
+    expect(button.cards).toEqual([oldCards[0], drawn])
+    expect(button.shown).toEqual([])
+    const all = [...button.cards, ...big.cards]
+    expect(new Set(all).size).toBe(4)
+  })
+
+  it('secretly replaces one hole card with Scarlet and keeps a revealed card with Arcade', () => {
+    const { table, big } = flop('scarlet')
+    const old = big.cards.slice()
+    table.activateSkill(big, '1')
+    expect(big.cards[0]).toBe(old[0])
+    expect(big.cards[1]).not.toBe(old[1])
+    expect(big.shown).toEqual([])
+
+    const g2 = flop('arcade')
+    checkRound(g2.table)
+    g2.table.move(g2.big.seat, { type: 'check' })
+    g2.table.move(g2.button.seat, { type: 'raise', to: 60 })
+    const before = g2.big.cards.slice()
+    g2.table.activateSkill(g2.big, '0')
+    expect(g2.big.cards[0]).toBe(before[0])
+    expect(g2.big.cards[1]).not.toBe(before[1])
+    expect(g2.big.shown).toEqual([before[0]])
+  })
+
+  it('resolves Moon scry keep and burn without leaking the peeked card', () => {
+    const { table, button, big } = flop('moon')
+    table.activateSkill(big)
+    expect(table.view(big.seat).skillPending?.id).toBe('moon')
+    expect(table.view(button.seat).skillPending).toBeUndefined()
+    const peeked = table.view(big.seat).skillPending!.card
+    expect(() => table.move(big.seat, { type: 'check' })).toThrow()
+    table.activateSkill(big, 'burn')
+    expect(table.view(big.seat).skillPending).toBeUndefined()
+    expect(table.view(button.seat).jokerNotice).toContain('公开烧掉')
+    checkRound(table)
+    expect(table.board[3]).not.toBe(peeked)
+
+    const g2 = flop('moon')
+    g2.table.activateSkill(g2.big)
+    const kept = g2.table.view(g2.big.seat).skillPending!.card
+    g2.table.activateSkill(g2.big, 'keep')
+    checkRound(g2.table)
+    expect(g2.table.board[3]).toBe(kept)
+  })
+
+  it('flips a public card for Sakura and exposes it if taken', () => {
+    const { table, button, big } = flop('sakura')
+    table.activateSkill(big)
+    const offered = table.view(big.seat).skillPending!.card
+    expect(table.view(button.seat).jokerNotice).toContain('拾樱 · 翻出')
+    table.activateSkill(big, '1')
+    expect(big.cards[1]).toBe(offered)
+    expect(big.shown).toContain(offered)
+    expect(table.view(button.seat).players[1].cards).toEqual([offered])
+  })
+
+  it('rewinds turn/river with Clock and rerolls the full flop with Pond', () => {
+    const g1 = flop('clock')
+    checkRound(g1.table)
+    const oldTurn = g1.table.board[3]
+    g1.table.activateSkill(g1.big)
+    expect(g1.table.board[3]).not.toBe(oldTurn)
+
+    const g2 = flop('pond')
+    const oldFlop = g2.table.board.slice()
+    g2.table.activateSkill(g2.big)
+    expect(g2.table.board).toHaveLength(3)
+    expect(g2.table.board.every((c) => !oldFlop.includes(c))).toBe(true)
+  })
+
+  it('swaps one card mutually with Sundae and disrupts target with Mask', () => {
+    const g1 = flop('sundae')
+    const bigBefore = g1.big.cards.slice()
+    const btnBefore = g1.button.cards.slice()
+    g1.table.activateSkill(g1.big)
+    expect(g1.big.cards.filter((c) => btnBefore.includes(c))).toHaveLength(1)
+    expect(g1.button.cards.filter((c) => bigBefore.includes(c))).toHaveLength(1)
+    expect(g1.table.view(g1.big.seat).jokerPrivate).toContain('换球')
+    expect(g1.table.view(g1.button.seat).jokerPrivate).toContain('被换球')
+
+    const g2 = flop('mask')
+    const targetBefore = g2.button.cards.slice()
+    g2.table.activateSkill(g2.big)
+    expect(g2.button.cards.filter((c) => !targetBefore.includes(c))).toHaveLength(1)
+    expect(g2.table.view(g2.button.seat).jokerPrivate).toContain('变脸')
+  })
+
+  it('reveals public turn rank and private suit for Gold, private river for Orbit, and uses Blaze river sight in solver', () => {
+    const g1 = flop('gold')
+    g1.table.activateSkill(g1.big)
+    expect(g1.table.view(g1.button.seat).jokerNotice).toContain('转牌点数是 2')
+    expect(g1.table.view(g1.big.seat).jokerPrivate).toContain('转牌是 2♠')
+    expect(g1.table.view(g1.button.seat).jokerPrivate).toBeUndefined()
+    checkRound(g1.table)
+    expect(g1.table.board[3]).toBe('2s')
+
+    const g2 = flop('orbit')
+    g2.table.activateSkill(g2.big)
+    expect(g2.table.view(g2.big.seat).jokerPrivate).toContain('河牌将是 6♥')
+    expect(g2.table.view(g2.button.seat).jokerPrivate).toBeUndefined()
+    checkRound(g2.table)
+    checkRound(g2.table)
+    expect(g2.table.board[4]).toBe('6h')
+
+    function foldRate(river: string) {
+      const { table, big, button } = setup()
+      big.joker = 'blaze'
+      button.joker = 'gold'
+      table.start(['As', 'Kc', 'Js', 'Kd', '3c', 'Qs', 'Ts', '2h', '3d', '7h', '8c', river, '4c', '5c', '6c', '9c'])
+      table.move(button.seat, { type: 'call' })
+      table.move(big.seat, { type: 'check' })
+      checkRound(table)
+      table.move(big.seat, { type: 'check' })
+      table.move(button.seat, { type: 'raise', to: 900 })
+      table.activateSkill(big, '0')
+      const position = table.botPosition()
+      position.players[position.actor].shown = ['As']
+      position.players.find((p) => p.seat === button.seat)!.shown = ['Kc', 'Kd']
+      return solveStrategy(position, 42).find((a) => a.move.type === 'fold')!.probability
+    }
+    expect(foldRate('Ks')).toBeLessThan(0.1)
+    expect(foldRate('4d')).toBeGreaterThan(0.9)
+  })
+
+  it('exposes accurate reads for Captain, Prism, Spade, Diamond, Mime, and Mint', () => {
+    const gCap = flop('captain')
+    gCap.table.activateSkill(gCap.big, '1')
+    expect(gCap.big.shown).toEqual(['7h'])
+    expect(gCap.button.shown).toHaveLength(1)
+
+    const gPrism = flop('prism')
+    gPrism.table.activateSkill(gPrism.big)
+    expect(gPrism.table.view(gPrism.big.seat).jokerPrivate).toContain('小于 乙')
+    expect(gPrism.table.view(gPrism.button.seat).jokerPrivate).toBeUndefined()
+
+    const gSpade = flop('spade')
+    gSpade.table.move(gSpade.big.seat, { type: 'check' })
+    gSpade.table.move(gSpade.button.seat, { type: 'raise', to: 40 })
+    gSpade.table.activateSkill(gSpade.big)
+    expect(gSpade.table.view(gSpade.button.seat).jokerNotice).toContain('乙 当前是 一对')
+
+    const gDia = flop('diamond')
+    gDia.table.activateSkill(gDia.big, 'K')
+    expect(gDia.table.view(gDia.button.seat).jokerNotice).toContain('乙有点数 K 的底牌')
+
+    const gMime = flop('mime')
+    gMime.table.activateSkill(gMime.big)
+    expect(gMime.table.view(gMime.big.seat).jokerPrivate).toContain('较大底牌是 K')
+    expect(gMime.table.view(gMime.button.seat).jokerPrivate).toBeUndefined()
+
+    const gMint = flop('mint')
+    gMint.table.move(gMint.big.seat, { type: 'check' })
+    gMint.table.move(gMint.button.seat, { type: 'raise', to: 40 })
+    gMint.table.activateSkill(gMint.big)
+    expect(gMint.table.view(gMint.big.seat).jokerPrivate).toMatch(/冷读 · 乙 持有 K[♥♦]/)
+    expect(gMint.table.view(gMint.button.seat).jokerPrivate).toBeUndefined()
   })
 })

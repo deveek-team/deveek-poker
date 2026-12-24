@@ -1286,20 +1286,14 @@ test('skill room drafts private choices before dealing and keeps selections for 
 
     const id = hostPortrait!.split('/').at(-1)!.replace('.png', '') as SkillJoker
     await button(guest, '跟注 10').click()
-    await button(page, '过牌').click()
-    const river = ['spade', 'diamond', 'mime'].includes(id)
-    if (river || ['moon', 'prism', 'clock', 'sundae', 'blaze'].includes(id)) {
+    if (id !== 'heart') {
       await button(page, '过牌').click()
-      await button(guest, '过牌').click()
-    }
-    if (river) {
-      await button(page, '过牌').click()
-      await button(guest, '过牌').click()
-    }
-    if (river || id === 'blaze') {
-      await button(page, '过牌').click()
-      await button(guest, '下注').click()
-      await button(guest, '下注至 20').click()
+      const facingBet = ['spade', 'mint', 'blaze', 'arcade'].includes(id)
+      if (facingBet) {
+        await button(page, '过牌').click()
+        await button(guest, '下注').click()
+        await button(guest, '下注至 20').click()
+      }
     }
     await button(page, '发动 · ' + JOKER_SKILLS[id].name).click()
     if (id === 'lulu') {
@@ -1308,18 +1302,29 @@ test('skill room drafts private choices before dealing and keeps selections for 
       await button(guest, '亮牌跟注 20').click()
       await guest.locator('.joker-hole-options button').last().click()
       await expect(page.locator('.seat .reveal .card')).toHaveCount(1)
-    } else if (['heart', 'mask', 'diamond', 'captain', 'arcade', 'pond', 'honey'].includes(id)) {
+    } else if (id === 'glacier' || id === 'duo') {
+      await button(page, id === 'glacier' ? '冰封并下注' : '加戏并下注').click()
+      await button(page, '下注至 20').click()
+      if (id === 'glacier') await expect(button(guest, '加注')).toBeDisabled()
+      else await expect(button(guest, '不可平跟')).toBeDisabled()
+    } else if (['scarlet', 'arcade', 'captain', 'blaze'].includes(id)) {
+      await page.locator('.joker-hole-options button').first().click()
+    } else if (id === 'diamond') {
       await page.locator('.joker-options button').first().click()
-    } else if (id === 'duo' || id === 'glacier') {
+    } else if (id === 'lion') {
       await button(page, '发动并过牌').click()
+      await expect(button(guest, '不可过牌')).toBeDisabled()
     } else {
       await button(page, '确认发动').click()
+      if (id === 'moon' || id === 'sakura' || id === 'heart') {
+        await expect(page.locator('.joker-pending-card .card')).toBeVisible()
+        await page.locator('.joker-options button').first().click()
+      }
     }
     await expect(guest.locator('.joker-feedback')).toBeVisible()
-    if (['mint', 'moon', 'sakura', 'arcade', 'clock', 'honey', 'orbit', 'blaze'].includes(id)) {
+    if (['mint', 'moon', 'orbit', 'blaze', 'mime', 'gold', 'heart', 'prism'].includes(id)) {
       await expect(page.locator('.joker-feedback')).toContainText('仅自己可见')
       await expect(guest.locator('.joker-feedback')).not.toContainText('仅自己可见')
-      if (id !== 'blaze') await expect(guest.locator('.joker-feedback')).toHaveText(new RegExp('· ' + JOKER_SKILLS[id].name + '$'))
     }
   } finally {
     await guest.close()

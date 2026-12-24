@@ -33,32 +33,32 @@ export const DEFAULT_JOKER = 'classic' as const
 export type SkillJoker = Exclude<JokerId, typeof DEFAULT_JOKER>
 export const SKILL_JOKERS = JOKERS.map((j) => j.id).filter((id) => id !== DEFAULT_JOKER)
 export const JOKER_SKILLS: Record<SkillJoker, { name: string; text: string }> = {
-  lulu: { name: '摇尾巴', text: '单挑翻牌或转牌，亮一张下注。跟注者也要亮一张，加注可免。' },
-  scarlet: { name: '对色', text: '翻牌或转牌，公开下家底牌是同色还是一红一黑。' },
-  heart: { name: '寻色', text: '翻牌或转牌，选个花色，公开下家有没有。' },
-  spade: { name: '验对', text: '翻牌后有人下注，公开最后下注者手里是不是一对。' },
-  gold: { name: '追光', text: '翻牌时，向全桌预告转牌点数。' },
-  prism: { name: '折光', text: '转牌时，和下家各取较大的底牌，公开比大小。' },
-  duo: { name: '谢幕', text: '单挑翻牌或转牌，先过牌。对手也过牌，双方随机各亮一张。' },
-  negative: { name: '换位', text: '单挑翻牌或转牌，你先行动时可让对手先动。' },
-  mask: { name: '报幕', text: '翻牌或转牌，公开一张底牌的点数，藏住花色。' },
-  mint: { name: '冷读', text: '翻牌或转牌，偷看下一张公共牌的花色。' },
-  moon: { name: '预感', text: '转牌时，偷看河牌是红色还是黑色。' },
-  diamond: { name: '定点', text: '翻牌后有人下注，选个点数，公开最后下注者有没有。' },
-  lion: { name: '狮吼', text: '翻牌时，公开还在局中的人有几人拿着' },
-  captain: { name: '登船', text: '翻牌时，你选一张亮出，下家随机亮一张。' },
-  sakura: { name: '重瓣', text: '翻牌或转牌，偷看下一张是否与公共牌同点。' },
-  arcade: { name: '连击', text: '翻牌或转牌，猜下一张大小，猜中还能偷看花色。' },
-  glacier: { name: '冰封', text: '单挑翻牌或转牌，先过牌。对手下注就公开其底牌是否同花。' },
-  blaze: { name: '引火', text: '转牌时面对下注，随机亮一张底牌，换看河牌。' },
-  clock: { name: '报时', text: '转牌时，偷看河牌比转牌大、小还是相同。' },
-  pond: { name: '跳石', text: '翻牌或转牌，选一张公共牌，公开下家有没有相邻点数。' },
-  mime: { name: '对口型', text: '翻牌后有人下注，公开最后下注者有无底牌与公共牌同点。' },
-  honey: { name: '采蜜', text: '翻牌或转牌，选个花色，偷看对手共有几张。' },
-  orbit: { name: '双星', text: '翻牌时，偷看转牌和河牌里有几张红牌。' },
-  sundae: { name: '双球', text: '转牌时，和下家各取较小的底牌，公开比大小。' },
+  lulu: { name: '摇尾巴', text: '翻牌或转牌亮一张下注，跟注者须亮一张，加注可免。' },
+  scarlet: { name: '换牌', text: '翻牌或转牌，暗弃一张底牌并重抽一张。' },
+  heart: { name: '换心', text: '翻牌前，多摸一张底牌，三选二保留。' },
+  spade: { name: '验牌', text: '翻牌后面对下注，公开最后下注者当前的牌型名称。' },
+  gold: { name: '追光', text: '翻牌时，向全桌公开转牌点数，并独享它的花色。' },
+  prism: { name: '折光', text: '翻牌或转牌，偷看你与下家当前谁的牌力更大。' },
+  duo: { name: '加戏', text: '翻牌或转牌下注，本轮对手不能平跟，须加注或弃牌。' },
+  negative: { name: '换位', text: '翻牌后无人下注时跳过自己，改到本轮最后行动。' },
+  mask: { name: '变脸', text: '翻牌或转牌，令下注者或下家随机重抽一张底牌。' },
+  mint: { name: '冷读', text: '翻牌后面对下注，偷看最后下注者一张随机底牌。' },
+  moon: { name: '占月', text: '翻牌或转牌，偷看下张公共牌，保留或公开烧掉换牌。' },
+  diamond: { name: '定点', text: '翻牌后，选个点数，公开下注者或下家有没有。' },
+  lion: { name: '狮吼', text: '翻牌或转牌过牌并狮吼，下家本轮须下注或弃牌。' },
+  captain: { name: '登船', text: '翻牌或转牌，选一张底牌亮出，下家随机亮一张。' },
+  sakura: { name: '拾樱', text: '翻牌或转牌，亮出一张牌库牌，可选它替换一张底牌。' },
+  arcade: { name: '续命', text: '翻牌后面对下注，亮留一张底牌，重抽另一张。' },
+  glacier: { name: '冰封', text: '翻牌或转牌下注并冰封，本轮无人可再加注。' },
+  blaze: { name: '引火', text: '翻牌或转牌面对下注，选一张底牌亮出，偷看下张公共牌。' },
+  clock: { name: '回溯', text: '翻牌后无人下注时，重发刚翻出的那张公共牌。' },
+  pond: { name: '跳石', text: '翻牌无人下注时，将三张翻牌全部重发。' },
+  mime: { name: '窥点', text: '翻牌后，偷看下家点数较大的底牌点数。' },
+  honey: { name: '采蜜', text: '翻牌或转牌无人下注时，在局者各向底池加投 4 个大盲。' },
+  orbit: { name: '星轨', text: '翻牌时，偷看本手最后会翻出的河牌。' },
+  sundae: { name: '换球', text: '翻牌时，与下家随机互换一张底牌。' },
 }
-export const JOKER_RECOVERY = 4
+export const JOKER_RECOVERY = 2
 export const JOKER_DRAFT_SECONDS = 30
 const joker = z.enum(JOKERS.map(({ id }) => id))
 export const ProfileSchema = z.object({
@@ -141,6 +141,7 @@ export const MoveSchema = z.discriminatedUnion('type', [
     type: z.literal('raise'),
     to: z.number().int().positive().max(1_000_000),
     show: holeIndex.optional(),
+    joker: z.literal(true).optional(),
   }),
 ])
 export type Move = z.infer<typeof MoveSchema>
@@ -171,7 +172,7 @@ export const CommandSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('giftChips'), to: key, amount: z.number().int().positive(), turn: key }),
   z.object({ op: z.literal('showHand'), hand: key }),
   z.object({ op: z.literal('selectJoker'), turn: key, joker: z.enum(SKILL_JOKERS) }),
-  z.object({ op: z.literal('skill'), hand: key, turn: key, choice: z.string().max(1).optional() }),
+  z.object({ op: z.literal('skill'), hand: key, turn: key, choice: z.string().max(8).optional() }),
   z.object({ op: z.literal('sync') }),
 ])
 export type Command = z.infer<typeof CommandSchema>
@@ -270,10 +271,22 @@ export interface Snapshot {
   draft?: { options: SkillJoker[]; remaining: number }
   skill?: {
     options?: { value: string; label: string }[]
+    hole?: boolean
     betMax?: number
+    dareBetMax?: number
+    freezeBet?: boolean
     check?: boolean
   }
+  skillPending?: {
+    id: SkillJoker
+    card: Card
+    prompt: string
+    options: { value: string; label: string }[]
+  }
   showOnCall?: boolean
+  mustBet?: boolean
+  noCall?: boolean
+  streetFrozen?: boolean
   jokerNotice?: string
   jokerPrivate?: string
 }

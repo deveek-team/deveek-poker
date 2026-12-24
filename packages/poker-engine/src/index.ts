@@ -9,6 +9,7 @@ import {
   SKILL_JOKERS,
   STREETS,
   THROW_MS,
+  rankLabel,
   type ItemThrow,
   type ThrowItem,
   type Move,
@@ -28,7 +29,19 @@ import {
 import { distribute, label, shuffled, solve } from './cards'
 import { bettingChoices, owesAction, uncalled } from './betting'
 import type { BotPosition, RangeAction, Responses } from './bot-ranges'
-import { cardText, jokerOffer, skillFor, skillResult, skillReads, type Read } from './jokers'
+import {
+  cardKnownRead,
+  cardText,
+  forecastRankRead,
+  forecastRead,
+  handCompareReads,
+  handTierRead,
+  highRankRead,
+  jokerOffer,
+  rankPresenceRead,
+  skillFor,
+  type Read,
+} from './jokers'
 
 export class RuleError extends Error {}
 export function ensure(value: unknown, message: string): asserts value {
@@ -79,6 +92,7 @@ export class Table {
   history: Summary[] = []
   private rangeActions: RangeAction[] = []
   private reads: Read[] = []
+  private publicDead: Card[] = []
   private readonly responses = new WeakMap<Player, Responses>()
   private readonly openings = new WeakMap<Player, { chances: number; raises: number }>()
   private readonly shoves = new WeakMap<Player, number>()
@@ -93,7 +107,9 @@ export class Table {
     deck: Card[]
   }
   private swapped = false
-  private challenge?: { from: Player; to: Player; type: 'call' | 'check' | 'ice' }
+  private streetFrozen = false
+  private pendingSkill?: { seat: number; id: 'moon' | 'sakura' | 'heart'; card: Card }
+  private challenge?: { from: Player; to?: Player; type: 'call' | 'dare' | 'taunt'; bet?: number }
   private jokerNotice?: string
   private itemThrow?: ItemThrow
   constructor(public rules: Rules) {}
@@ -139,6 +155,24 @@ export class Table {
   private reveal(p: Player, card: Card) {
     if (!p.shown.includes(card)) p.shown.push(card)
     return cardText(card)
+  }
+  private randomHidden(p: Player) {
+    const hidden = p.cards.filter((c) => !p.shown.includes(c))
+    const pool = hidden.length ? hidden : p.cards
+    return pool[Math.floor(Math.random() * pool.length)]
+  }
+  private discardHole(p: Player, card: Card) {
+    const idx = p.shown.indexOf(card)
+    if (idx !== -1) {
+      p.shown.splice(idx, 1)
+      this.publicDead.push(card)
+    }
+  }
+  private clearReadsFor(seat: number) {
+    this.reads = this.reads.filter((r) => r.target !== seat && r.dependsOn !== seat)
+  }
+  private clearBoardReads(forecast?: 'turn' | 'river') {
+    this.reads = this.reads.filter((r) => !r.boardDependent && (!forecast || r.forecastTarget !== forecast))
   }
   private handPublic(p: Player) {
     return p.shown.length === 2 || (this.showdown && live(p))
@@ -199,6 +233,9 @@ export class Table {
     // Returning before the turn cannot undo a fold or affect all-in eligibility.
     if (!this.idle && able(p)) {
       p.foldOnTurn = true
+      if (this.pendingSkill?.seat === p.seat) {
+        this.resolvePending(p, this.pendingSkill.id === 'moon' ? 'keep' : 'skip')
+      }
       if (this.current === p) this.move(p.seat, { type: 'fold' })
     }
   }
@@ -244,11 +281,14 @@ export class Table {
     this.log = []
     this.rangeActions = []
     this.reads = []
+    this.publicDead = []
     this.showdown = false
     this.bet = 0
     this.small = this.big = -1
     this.jokerNotice = undefined
     this.challenge = undefined
+    this.pendingSkill = undefined
+    this.streetFrozen = false
     this.swapped = false
   }
 
@@ -334,7 +374,8 @@ export class Table {
   }
   choices(): Choices {
     const p = this.current!
-    return bettingChoices(p, this.bet, this.lastRaise, this.players.some((o) => o !== p && able(o)))
+    const base = bettingChoices(p, this.bet, this.lastRaise, this.players.some((o) => o !== p && able(o)))
+    return this.streetFrozen ? { ...base, canRaise: false } : base
   }
   private frequentOpener(p: Player) {
     const stats = this.openings.get(p)
@@ -371,6 +412,7 @@ export class Table {
       players,
       actor: players.findIndex((p) => p.seat === this.actor),
       board: this.board.slice(),
+      deadCards: this.publicDead.slice(),
       cards: this.current!.cards.slice(),
       big: this.rules.big,
       bet: this.bet,
@@ -378,77 +420,346 @@ export class Table {
       actions: this.rangeActions.slice(),
       reads: this.reads.filter((read) => read.viewer === undefined || read.viewer === this.actor),
       skillWait: this.rules.mode === 'skills' ? this.current!.jokerWait : undefined,
+      frozen: this.streetFrozen || undefined,
+      forbidCall: this.current ? this.isNoCall(this.current) || undefined : undefined,
+      mustBetSeat: this.challenge?.type === 'taunt' ? this.challenge.to?.seat : undefined,
     }
   }
   private opponent(p: Player) {
     return this.after(p.seat).find((q) => q !== p && live(q))
   }
+  private lastBettor(p: Player) {
+    const action = this.rangeActions.findLast((a) => a.raise && a.street === this.board.length)
+    if (!action) return undefined
+    return this.players.find((q) => q.seat === action.seat && q !== p && live(q))
+  }
+  private hasDeck() {
+    const reserved = this.phase === 'preflop' ? 10 : this.phase === 'flop' ? 9 : 4
+    return this.deck.length >= reserved
+  }
+  private isLuluCall(p: Player) {
+    return (
+      this.challenge?.type === 'call' &&
+      this.challenge.bet === this.bet &&
+      this.challenge.from !== p &&
+      p.shown.length < 2
+    )
+  }
+  private isNoCall(p: Player) {
+    if (this.challenge?.type !== 'dare' || this.challenge.bet !== this.bet || this.challenge.from === p)
+      return false
+    const { call, canRaise } = this.choices()
+    return call > 0 && call < p.chips && canRaise
+  }
   private availableSkill(p: Player): Snapshot['skill'] {
-    if (this.rules.mode !== 'skills' || p.joker === DEFAULT_JOKER || p.jokerWait || this.current !== p)
+    if (
+      this.rules.mode !== 'skills' ||
+      p.joker === DEFAULT_JOKER ||
+      p.jokerWait ||
+      this.current !== p ||
+      this.pendingSkill
+    )
       return
-    const { call, minTo } = this.choices()
+    const { call, minTo, canRaise } = this.choices()
+    const ablePlayers = this.players.filter(able)
+    const ableOthers = ablePlayers.filter((q) => q !== p)
     return skillFor(p.joker, {
       phase: this.phase,
       cards: p.cards,
       shown: p.shown,
       board: this.board,
       other: this.opponent(p),
-      headsUp: this.players.filter(live).length === 2,
+      bettor: this.lastBettor(p),
       chips: p.chips,
+      maxOtherChips: ableOthers.reduce((m, q) => Math.max(m, q.chips), 0),
+      minAbleChips: ablePlayers.length >= 2 ? Math.min(...ablePlayers.map((q) => q.chips)) : 0,
+      big: this.rules.big,
       bet: this.bet,
       call,
       minTo,
-      unacted: this.players.filter(able).every((q) => q.actedAt < 0),
+      canRaise,
+      unacted: ablePlayers.every((q) => q.actedAt < 0),
+      hasUnactedOpponent: ableOthers.some((q) => q.actedAt < 0),
       swapped: this.swapped,
-      canContinue: p.chips > call && this.players.some((q) => q !== p && able(q)),
+      hasDeck: this.hasDeck(),
     })
   }
+  private resolvePending(p: Player, choice?: string) {
+    const pending = this.pendingSkill!
+    ensure(pending.seat === p.seat, '当前无法发动技能')
+    if (pending.id === 'moon') {
+      ensure(choice === 'keep' || choice === 'burn', '请选择保留或烧掉')
+      this.pendingSkill = undefined
+      const targetStreet = this.phase === 'flop' ? 'turn' : 'river'
+      if (choice === 'keep') {
+        this.reads.push(forecastRead(p.seat, this.board.length, targetStreet, pending.card))
+        p.jokerPrivate = '占月 · ' + (targetStreet === 'turn' ? '转牌' : '河牌') + '是 ' + cardText(pending.card) + '（已保留）'
+        this.announce(p, '占月 · 保留了下一张公共牌')
+      } else {
+        this.reads = this.reads.filter((r) => r.forecastTarget !== targetStreet)
+        this.publicDead.push(pending.card)
+        this.deck[1] = this.deck.pop()!
+        p.jokerPrivate = '占月 · 已公开烧掉 ' + cardText(pending.card)
+        this.announce(p, '占月 · 公开烧掉 ' + cardText(pending.card) + '，换为新牌')
+      }
+      this.turn++
+      return
+    }
+    if (pending.id === 'heart') {
+      ensure(choice === '0' || choice === '1' || choice === 'skip', '请选择替换底牌或放弃')
+      this.pendingSkill = undefined
+      if (choice !== 'skip') {
+        const idx = Number(choice)
+        this.discardHole(p, p.cards[idx])
+        p.cards[idx] = pending.card
+        this.clearReadsFor(p.seat)
+      }
+      p.jokerPrivate = '换心 · 保留 ' + p.cards.map(cardText).join(' ')
+      this.announce(p, '换心 · 完成三选二')
+      this.turn++
+      return
+    }
+    ensure(choice === '0' || choice === '1' || choice === 'skip', '请选择替换底牌或放弃')
+    this.pendingSkill = undefined
+    if (choice === 'skip') {
+      this.publicDead.push(pending.card)
+      this.announce(p, '拾樱 · 放弃 ' + cardText(pending.card))
+    } else {
+      const idx = Number(choice)
+      this.discardHole(p, p.cards[idx])
+      p.cards[idx] = pending.card
+      this.reveal(p, pending.card)
+      this.clearReadsFor(p.seat)
+      this.announce(p, '拾樱 · 收入 ' + cardText(pending.card))
+    }
+    this.turn++
+  }
   activateSkill(p: Player, choice?: string) {
+    if (this.pendingSkill) {
+      this.resolvePending(p, choice)
+      return
+    }
     const skill = this.availableSkill(p)
     const id = p.joker
-    ensure(skill && id !== DEFAULT_JOKER && id !== 'lulu' && id !== 'duo' && id !== 'glacier', '现在无法发动技能')
-    ensure(skill.options ? skill.options.some((o) => o.value === choice) : choice === undefined, '请选择有效的技能选项')
-    const other = this.opponent(p)
-    if (id === 'negative') {
-      this.useSkill(p, '把首次行动交给 ' + other!.name)
-      this.swapped = true
-      this.actor = other!.seat
-      this.turn++
-      if (other!.foldOnTurn) this.move(other!.seat, { type: 'fold' })
-      return
+    ensure(
+      skill &&
+        id !== DEFAULT_JOKER &&
+        id !== 'lulu' &&
+        id !== 'glacier' &&
+        id !== 'lion' &&
+        id !== 'duo',
+      '现在无法发动技能',
+    )
+    if (skill.hole) ensure(choice === '0' || choice === '1', '请选择一张底牌')
+    else ensure(skill.options ? skill.options.some((o) => o.value === choice) : choice === undefined, '请选择有效的技能选项')
+
+    switch (id) {
+      case 'negative': {
+        const next = this.after(p.seat).find((q) => q !== p && able(q))!
+        this.useSkill(p, '跳过自己，改到本轮最后行动')
+        this.swapped = true
+        this.actor = next.seat
+        this.turn++
+        if (next.foldOnTurn) this.move(next.seat, { type: 'fold' })
+        return
+      }
+      case 'honey': {
+        const contributors = this.players.filter(able)
+        const ante = Math.min(4 * this.rules.big, Math.min(...contributors.map((q) => q.chips)) - 1)
+        for (const q of contributors) {
+          q.chips -= ante
+          q.invested += ante
+          if (!q.heat && q.invested * 4 > this.rules.stack) q.heat = 'burning'
+        }
+        this.useSkill(p, '在局者各向底池加投 ' + ante)
+        return
+      }
+      case 'heart': {
+        p.jokerWait = JOKER_RECOVERY
+        const card = this.deck.pop()!
+        this.pendingSkill = { seat: p.seat, id: 'heart', card }
+        this.announce(p, '换心 · 多摸了一张底牌')
+        this.turn++
+        return
+      }
+      case 'scarlet': {
+        const idx = Number(choice)
+        this.discardHole(p, p.cards[idx])
+        p.cards[idx] = this.deck.pop()!
+        this.clearReadsFor(p.seat)
+        this.useSkill(p, '暗换了一张底牌')
+        return
+      }
+      case 'arcade': {
+        const keep = Number(choice)
+        const drop = 1 - keep
+        const kept = this.reveal(p, p.cards[keep])
+        this.discardHole(p, p.cards[drop])
+        p.cards[drop] = this.deck.pop()!
+        this.clearReadsFor(p.seat)
+        this.useSkill(p, '亮留 ' + kept + '，重抽另一张')
+        return
+      }
+      case 'mask': {
+        const target = (this.lastBettor(p) ?? this.opponent(p))!
+        const idx = Math.floor(Math.random() * 2)
+        const lost = target.cards[idx]
+        const gained = this.deck.pop()!
+        this.discardHole(target, lost)
+        target.cards[idx] = gained
+        this.clearReadsFor(target.seat)
+        this.rangeActions = this.rangeActions.filter((a) => a.seat !== target.seat)
+        target.jokerPrivate = '变脸 · 失去 ' + cardText(lost) + '，换得 ' + cardText(gained)
+        this.useSkill(p, '令 ' + target.name + ' 随机重抽了一张底牌')
+        return
+      }
+      case 'sundae': {
+        const other = this.opponent(p)!
+        const i = Math.floor(Math.random() * 2)
+        const j = Math.floor(Math.random() * 2)
+        const give = p.cards[i]
+        const take = other.cards[j]
+        const giveShown = p.shown.includes(give)
+        const takeShown = other.shown.includes(take)
+        p.cards[i] = take
+        other.cards[j] = give
+        p.shown = p.shown.filter((c) => c !== give)
+        other.shown = other.shown.filter((c) => c !== take)
+        if (giveShown) other.shown.push(give)
+        if (takeShown) p.shown.push(take)
+        this.clearReadsFor(p.seat)
+        this.clearReadsFor(other.seat)
+        this.rangeActions = this.rangeActions.filter((a) => a.seat !== p.seat && a.seat !== other.seat)
+        this.reads.push(cardKnownRead(p.seat, other.seat, give), cardKnownRead(other.seat, p.seat, take))
+        p.jokerPrivate = '换球 · 你送出 ' + cardText(give) + '，换来 ' + cardText(take)
+        other.jokerPrivate = '被换球 · 你送出 ' + cardText(take) + '，换来 ' + cardText(give)
+        this.useSkill(p, '与 ' + other.name + ' 随机互换了一张底牌')
+        return
+      }
+      case 'moon': {
+        p.jokerWait = JOKER_RECOVERY
+        this.pendingSkill = { seat: p.seat, id: 'moon', card: this.deck[1] }
+        this.announce(p, '占月 · 正在查看下一张公共牌')
+        this.turn++
+        return
+      }
+      case 'sakura': {
+        p.jokerWait = JOKER_RECOVERY
+        const card = this.deck.pop()!
+        this.pendingSkill = { seat: p.seat, id: 'sakura', card }
+        this.announce(p, '拾樱 · 翻出 ' + cardText(card))
+        this.turn++
+        return
+      }
+      case 'clock': {
+        const prev = this.board[this.board.length - 1]
+        const fresh = this.deck.pop()!
+        this.publicDead.push(prev)
+        this.board[this.board.length - 1] = fresh
+        this.clearBoardReads(this.phase === 'turn' ? 'turn' : this.phase === 'river' ? 'river' : undefined)
+        this.useSkill(p, cardText(prev) + ' 重发为 ' + cardText(fresh))
+        return
+      }
+      case 'pond': {
+        const oldFlop = this.board.slice()
+        this.publicDead.push(...oldFlop)
+        this.board = [this.deck.pop()!, this.deck.pop()!, this.deck.pop()!]
+        this.clearBoardReads()
+        this.useSkill(p, '重发翻牌 ' + this.board.map(cardText).join(' '))
+        return
+      }
+      case 'gold': {
+        const turnCard = this.deck[1]
+        this.reads.push(
+          forecastRankRead(3, 'turn', turnCard[0]),
+          forecastRead(p.seat, 3, 'turn', turnCard),
+        )
+        p.jokerPrivate = '追光 · 转牌是 ' + cardText(turnCard)
+        this.useSkill(p, '转牌点数是 ' + rankLabel(turnCard))
+        return
+      }
+      case 'orbit': {
+        const riverCard = this.deck[3]
+        this.reads.push(forecastRead(p.seat, 3, 'river', riverCard))
+        p.jokerPrivate = '星轨 · 河牌将是 ' + cardText(riverCard)
+        this.useSkill(p)
+        return
+      }
+      case 'blaze': {
+        const picked = p.cards[Number(choice)]
+        const shownCard = this.reveal(p, !p.shown.includes(picked) ? picked : this.randomHidden(p))
+        const nextCard = this.deck[1]
+        const targetStreet = this.phase === 'flop' ? 'turn' : 'river'
+        this.reads.push(forecastRead(p.seat, this.board.length, targetStreet, nextCard))
+        p.jokerPrivate = '引火 · ' + (targetStreet === 'turn' ? '转牌' : '河牌') + '是 ' + cardText(nextCard)
+        this.useSkill(p, '亮出 ' + shownCard)
+        return
+      }
+      case 'captain': {
+        const other = this.opponent(p)!
+        const mine = this.reveal(p, p.cards[Number(choice)])
+        const theirs = this.reveal(other, this.randomHidden(other))
+        this.useSkill(p, '亮出 ' + mine + '，' + other.name + ' 亮出 ' + theirs)
+        return
+      }
+      case 'prism': {
+        const other = this.opponent(p)!
+        const { cmp, reads } = handCompareReads(p, other, this.board)
+        this.reads.push(...reads)
+        p.jokerPrivate =
+          '折光 · ' +
+          (cmp === 0
+            ? '你与 ' + other.name + ' 当前牌力相同'
+            : cmp < 0
+              ? '你的当前牌力大于 ' + other.name
+              : '你的当前牌力小于 ' + other.name)
+        this.useSkill(p, '比对了与 ' + other.name + ' 的当前牌力')
+        return
+      }
+      case 'spade': {
+        const target = this.lastBettor(p)!
+        const { tier, read } = handTierRead(target.seat, target.cards, this.board)
+        this.reads.push(read)
+        this.useSkill(p, target.name + ' 当前是 ' + tier)
+        return
+      }
+      case 'diamond': {
+        const target = (this.lastBettor(p) ?? this.opponent(p))!
+        const { has, read } = rankPresenceRead(target.seat, target.cards, choice!)
+        this.reads.push(read)
+        this.useSkill(p, target.name + (has ? '有' : '没有') + '点数 ' + rankLabel(choice!) + ' 的底牌')
+        return
+      }
+      case 'mime': {
+        const other = this.opponent(p)!
+        const { highRank, read } = highRankRead(p.seat, other.seat, other.cards)
+        this.reads.push(read)
+        p.jokerPrivate = '窥点 · ' + other.name + ' 较大底牌是 ' + highRank
+        this.useSkill(p, '窥探了 ' + other.name + ' 的较大点数')
+        return
+      }
+      case 'mint': {
+        const target = this.lastBettor(p)!
+        const seen = this.randomHidden(target)
+        this.reads.push(cardKnownRead(p.seat, target.seat, seen))
+        p.jokerPrivate = '冷读 · ' + target.name + ' 持有 ' + cardText(seen)
+        this.useSkill(p, '偷看了 ' + target.name + ' 的一张底牌')
+        return
+      }
     }
-    if (id === 'captain') {
-      const mine = this.reveal(p, p.cards[Number(choice)])
-      const theirs = this.reveal(other!, other!.cards[Math.floor(Math.random() * 2)])
-      this.useSkill(p, '亮出 ' + mine + '，' + other!.name + ' 亮出 ' + theirs)
-      return
-    }
-    if (id === 'blaze') {
-      this.reads.push(...skillReads(id, choice, p, [], this.board, this.deck))
-      p.jokerPrivate = JOKER_SKILLS[id].name + ' · 河牌是 ' + cardText(this.deck[1])
-      this.useSkill(p, '亮出 ' + this.reveal(p, p.cards[Math.floor(Math.random() * 2)]))
-      return
-    }
-    const opponents = this.after(p.seat).filter((q) => q !== p && live(q))
-    if (id === 'mime' || id === 'diamond' || id === 'spade') {
-      const bettor = this.rangeActions.findLast((a) => a.raise && a.street === this.board.length)
-      const target = opponents.find((q) => q.seat === bettor?.seat)
-      ensure(target, '没有可查验的下注者')
-      opponents.splice(0, opponents.length, target)
-    }
-    const result = skillResult(id, choice, p.cards, opponents, this.board, this.deck)
-    this.reads.push(...skillReads(id, choice, p, opponents, this.board, this.deck))
-    if (result.private) p.jokerPrivate = JOKER_SKILLS[id].name + ' · ' + result.private
-    this.useSkill(p, result.public)
   }
   move(seat: number, move: Move) {
     const p = this.current
     ensure(p && seat === p.seat && !this.idle, '尚未轮到你')
+    ensure(!this.pendingSkill, '请先完成技能选择')
     const { call, minTo, maxTo, canRaise } = this.choices()
-    const challenge = this.challenge?.to === p ? this.challenge : undefined
+    const luluCall = this.isLuluCall(p)
+    const noCall = this.isNoCall(p)
+    const taunted = this.challenge?.type === 'taunt' && this.challenge.to === p
     const opening = this.bet === 0
     const facingBet = call > 0 && (this.board.length > 0 || this.bet > this.rules.big)
     const canOpen = !this.board.length && this.bet === this.rules.big && canRaise
+    const usedSkill = this.availableSkill(p)
     switch (move.type) {
       case 'fold':
         p.folded = true
@@ -456,13 +767,15 @@ export class Table {
         break
       case 'check':
         ensure(call === 0, '请先跟注')
-        ensure(!move.joker || this.availableSkill(p)?.check, '现在无法发动过牌技能')
+        ensure(!taunted, '受狮吼震慑，本轮须下注或弃牌')
+        ensure(!move.joker || usedSkill?.check, '现在无法发动过牌技能')
         p.last = '过牌'
         break
       case 'call':
         ensure(call > 0, '当前可以过牌')
-        ensure(move.show === undefined || challenge?.type === 'call', '这次跟注无需亮牌')
-        ensure(challenge?.type !== 'call' || p.bot || move.show !== undefined, '请选一张底牌亮出并跟注')
+        ensure(!noCall, '受加戏压制，本轮不能平跟，须加注或弃牌')
+        ensure(move.show === undefined || luluCall, '这次跟注无需亮牌')
+        ensure(!luluCall || p.bot || move.show !== undefined, '请选一张底牌亮出并跟注')
         this.rangeActions.push({ seat, street: this.board.length, weight: call / (this.amount + call) })
         this.pay(p, call)
         p.last = p.chips ? '跟注 ' + call : '全下 ' + p.bet
@@ -472,8 +785,14 @@ export class Table {
           canRaise && Number.isSafeInteger(move.to) && move.to >= minTo && move.to <= maxTo,
           '加注金额无效',
         )
+        ensure(!(move.show !== undefined && move.joker), '无法同时发动两个技能')
         if (move.show !== undefined)
-          ensure(move.to <= (this.availableSkill(p)?.betMax ?? 0), '现在无法亮牌并下注')
+          ensure(move.to <= (usedSkill?.betMax ?? 0), '现在无法亮牌并下注')
+        if (move.joker) {
+          const canFreeze = Boolean(usedSkill?.freezeBet)
+          const canDare = Boolean(usedSkill?.dareBetMax && move.to <= usedSkill.dareBetMax)
+          ensure(canFreeze || canDare, '现在无法发动下注技能')
+        }
         this.rangeActions.push({
           seat,
           street: this.board.length,
@@ -502,39 +821,53 @@ export class Table {
     p.lastMove = { kind, turn: this.turn }
     p.actedAt = this.bet
     this.record(p.name + ' · ' + p.last)
-    if (challenge) {
+
+    if (taunted) this.challenge = undefined
+    if (this.challenge?.type === 'call') {
+      if (move.type === 'raise') this.challenge = undefined
+      else if (move.type === 'call' && luluCall) {
+        const picked = move.show !== undefined ? p.cards[move.show] : undefined
+        const card = picked && !p.shown.includes(picked) ? picked : this.randomHidden(p)
+        this.announce(p, '跟注亮出 ' + this.reveal(p, card))
+      }
+    } else if (this.challenge?.type === 'dare' && move.type === 'raise') {
       this.challenge = undefined
-      if (challenge.type === 'ice' && move.type === 'raise') {
-        this.reads.push(...skillReads('glacier', undefined, challenge.from, [p], this.board, this.deck))
-        const suited = p.cards[0][1] === p.cards[1][1]
-        this.announce(challenge.from, '冰封 · ' + p.name + '的底牌' + (suited ? '同花色' : '花色不同'))
-      }
-      if (challenge.type === 'call' && move.type === 'call')
-        this.announce(p, '跟注亮出 ' + this.reveal(p, p.cards[move.show ?? 0]))
-      if (challenge.type === 'check' && move.type === 'check') {
-        const a = this.reveal(challenge.from, challenge.from.cards[Math.floor(Math.random() * 2)])
-        const b = this.reveal(p, p.cards[Math.floor(Math.random() * 2)])
-        this.announce(challenge.from, '谢幕亮出 ' + a + '，' + p.name + ' 亮出 ' + b)
-      }
     }
+
     if (move.type === 'raise' && move.show !== undefined) {
-      this.challenge = { from: p, to: this.opponent(p)!, type: 'call' }
-      this.useSkill(p, '亮出 ' + this.reveal(p, p.cards[move.show]))
+      const card = !p.shown.includes(p.cards[move.show]) ? p.cards[move.show] : this.randomHidden(p)
+      this.challenge = { from: p, type: 'call', bet: p.bet }
+      this.useSkill(p, '亮出 ' + this.reveal(p, card))
+    } else if (move.type === 'raise' && move.joker) {
+      if (p.joker === 'glacier') {
+        this.streetFrozen = true
+        this.useSkill(p, '下注 ' + p.bet + '，本轮禁止加注')
+      } else {
+        this.challenge = { from: p, type: 'dare', bet: p.bet }
+        this.useSkill(p, '下注 ' + p.bet + '，对手不能平跟')
+      }
     } else if (move.type === 'check' && move.joker) {
-      const ice = p.joker === 'glacier'
-      this.challenge = { from: p, to: this.opponent(p)!, type: ice ? 'ice' : 'check' }
-      this.useSkill(p, ice ? '对手下注时，查验底牌是否同花色' : '对手也过牌时，双方各亮一张')
+      const target = this.after(p.seat).find((q) => q !== p && able(q) && q.actedAt < 0)!
+      this.challenge = { from: p, to: target, type: 'taunt' }
+      this.useSkill(p, target.name + ' 本轮须下注或弃牌')
     }
     this.boardBeforeAction = this.board.length
     this.advance(seat)
   }
   timeout() {
-    if (this.current) this.move(this.actor, { type: this.choices().call ? 'fold' : 'check' })
+    if (!this.current) return
+    if (this.pendingSkill?.seat === this.current.seat) {
+      this.resolvePending(this.current, this.pendingSkill.id === 'moon' ? 'keep' : 'skip')
+    }
+    const taunted = this.challenge?.type === 'taunt' && this.challenge.to === this.current
+    this.move(this.actor, { type: this.choices().call || taunted ? 'fold' : 'check' })
   }
   private advance(after: number) {
     this.actor = -1
     this.turn++
     if (this.players.filter(live).length === 1) {
+      this.challenge = undefined
+      this.streetFrozen = false
       this.finish()
       return
     }
@@ -551,6 +884,8 @@ export class Table {
       if (next.foldOnTurn) this.move(next.seat, { type: 'fold' })
       return
     }
+    this.challenge = undefined
+    this.streetFrozen = false
     this.refund()
     if (this.phase === 'river') {
       this.finish()
@@ -657,6 +992,40 @@ export class Table {
       }
     })
     const viewer = this.players.find((p) => p.seat === me)
+    const pending = viewer && this.pendingSkill?.seat === viewer.seat ? this.pendingSkill : undefined
+    const skillPending = pending
+      ? pending.id === 'moon'
+        ? {
+            id: pending.id,
+            card: pending.card,
+            prompt: '下一张公共牌，保留或公开烧掉？',
+            options: [
+              { value: 'keep', label: '保留这张' },
+              { value: 'burn', label: '公开烧掉' },
+            ],
+          }
+        : pending.id === 'heart'
+          ? {
+              id: pending.id,
+              card: pending.card,
+              prompt: '多摸了一张底牌，选一张替换或放弃',
+              options: [
+                { value: '0', label: '换掉 ' + cardText(viewer!.cards[0]) },
+                { value: '1', label: '换掉 ' + cardText(viewer!.cards[1]) },
+                { value: 'skip', label: '放弃新牌' },
+              ],
+            }
+          : {
+              id: pending.id,
+              card: pending.card,
+              prompt: '选一张底牌替换，或放弃不换',
+              options: [
+                { value: '0', label: '换掉 ' + cardText(viewer!.cards[0]) },
+                { value: '1', label: '换掉 ' + cardText(viewer!.cards[1]) },
+                { value: 'skip', label: '放弃不换' },
+              ],
+            }
+      : undefined
     return {
       me,
       players,
@@ -683,7 +1052,11 @@ export class Table {
         remaining: this.draft.offers.size,
       },
       skill: viewer && this.availableSkill(viewer),
-      showOnCall: viewer === this.current && this.challenge?.to === viewer && this.challenge?.type === 'call',
+      skillPending,
+      showOnCall: Boolean(viewer && viewer === this.current && this.isLuluCall(viewer)),
+      mustBet: Boolean(viewer && viewer === this.current && this.challenge?.type === 'taunt' && this.challenge.to === viewer && this.bet === 0),
+      noCall: Boolean(viewer && viewer === this.current && this.isNoCall(viewer)),
+      streetFrozen: this.streetFrozen || undefined,
       jokerNotice: this.jokerNotice,
       jokerPrivate: viewer?.jokerPrivate,
     }

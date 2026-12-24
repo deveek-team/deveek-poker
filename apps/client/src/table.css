@@ -1282,6 +1282,16 @@
 }
 
 @media (max-height: 440px) and (orientation: landscape) {
+  .joker-feedback {
+    padding: 3px 10px;
+    font-size: clamp(11px, 2.4vw, 13px);
+  }
+  .game:has(.joker-feedback) .rail:has(.north .reveal) {
+    --head: 33%;
+  }
+  .game:has(.joker-feedback) .board {
+    --community-card: min(17cqh, 11.2dvh, calc((100% - 4 * var(--card-gap)) / 5));
+  }
   .north:has(.reveal) {
     align-items: flex-start;
     padding-top: 2px;
@@ -1697,6 +1707,13 @@ dialog.joker-draft-dialog .panel {
 }
 .joker-hole-options .card {
   width: 100%;
+}
+.joker-pending-card {
+  display: flex;
+  justify-content: center;
+}
+.joker-pending-card .card {
+  width: 82px;
 }
 .my-chips {
   position: relative;

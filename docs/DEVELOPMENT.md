@@ -57,7 +57,7 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 | 陪练策略 | `STYLE=mixed SEATS=4 HANDS=200 SEED=241222 pnpm exec tsx tests/bot-simulation.ts`。每 50 手换桌，桌内保留筹码和公开行动记忆。可用 `STACK=1000` 测试联机默认筹码 |
 | 超级模式 | `SEATS=4 HANDS=480 pnpm exec tsx tests/skill-simulation.ts` 运行完整陪练对局。`FAST=1 SEATS=8 HANDS=12000 pnpm exec tsx tests/skill-simulation.ts` 用脚本检查发动条件、冷却、私密提示和筹码守恒。构建后跑 `pnpm exec playwright test -g "skill room drafts"` |
 
-[超级模式模拟](../tests/skill-simulation.ts)每 20 手换桌，轮换全部技能。用相同的 `SEED` 对比有技能发动的手数（`skillHands`）、至少两人发动的手数（`contested`）、转牌或河牌面对下注的手数（`lateBet`）和河牌仍有决策的手数（`river`）。快速脚本会在可用时立即发动，不能代替完整对局评估打法。
+[超级模式模拟](../tests/skill-simulation.ts)每 20 手换桌，轮换全部 24 张小丑技能。用相同的 `SEED` 对比有技能发动的手数（`skillHands`）、至少两人发动技能对撞的手数（`contested`）、翻牌后领先权易手/翻盘手数（`leadChange`）、非最佳牌诈唬偷池手数（`bluffSteal`）、15/30 大盲以上大底池手数（`bigPot15` / `bigPot30`）、翻后全下（`postAllIn`）、转牌或河牌面对下注（`lateBet`）和河牌仍有决策（`river`），并校验 52 张牌唯一性、私密提示隔离与筹码守恒。快速脚本会在可用时立即发动，不能代替完整对局评估打法。
 
 [陪练模拟](../tests/bot-simulation.ts)的玩家可选跟注过牌（`passive`）、随机混合（`mixed`）、持续下注（`pressure`）、翻牌前开到 13 个大盲（`steal`）、翻牌前能推就推（`shove`）或使用求解器（`solver`）。只有求解器参考自己的底牌。固定种子复测时，按手重新洗牌，行动次数不影响下一手牌序。
 

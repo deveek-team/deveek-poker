@@ -7,7 +7,7 @@ import {
   rankLabel,
   type Move,
 } from '@deveek/protocol'
-import { fmt, Modal, Timer } from './common'
+import { fmt, Face, Modal, Timer } from './common'
 import { TurnFuse } from './TurnFuse'
 import { previewEffects } from './sound'
 import { ChooseHole } from './Jokers'
@@ -20,6 +20,7 @@ export function Actions({ v, send, leavePractice }: { v: ClientSnapshot; send: S
   const [skillOpen, setSkillOpen] = useState(false)
   const [callOpen, setCallOpen] = useState(false)
   const [show, setShow] = useState<0 | 1>()
+  const [betSkill, setBetSkill] = useState<'freeze' | 'dare'>()
   const me = v.players.find((p) => p.seat === v.me)!
   const skill = v.rules.mode === 'skills' && me.joker !== DEFAULT_JOKER ? JOKER_SKILLS[me.joker] : undefined
   const move = (move: Move) => send({
@@ -87,7 +88,11 @@ export function Actions({ v, send, leavePractice }: { v: ClientSnapshot; send: S
     return <div className="actions waiting">{msg}</div>
   }
   const { call, minTo, maxTo: regularMax, canRaise } = v.choices
-  const maxTo = show === undefined ? regularMax : (v.skill?.betMax ?? 0)
+  const maxTo = show !== undefined
+    ? (v.skill?.betMax ?? 0)
+    : betSkill === 'dare'
+      ? (v.skill?.dareBetMax ?? 0)
+      : regularMax
   const raise = v.bet ? '加注' : '下注'
   const adjust = (n: number) => setAmount(Math.min(maxTo, Math.max(minTo, n)))
   const invalid = !canRaise || amount < minTo || amount > maxTo || !Number.isSafeInteger(amount)
@@ -97,6 +102,8 @@ export function Actions({ v, send, leavePractice }: { v: ClientSnapshot; send: S
     else send({ op: 'skill', hand: v.hand, turn: v.turn, choice })
     setSkillOpen(false)
   }
+  const mustBet = Boolean(v.mustBet && !call)
+  const noCall = Boolean(v.noCall && call > 0)
   return (
     <>
       <div className="action-switch">
@@ -106,13 +113,20 @@ export function Actions({ v, send, leavePractice }: { v: ClientSnapshot; send: S
           </button>
           <button
             className="block blue"
+            disabled={mustBet || noCall}
             data-poker-move={v.showOnCall ? undefined : true}
             onClick={() => {
               if (v.showOnCall) setCallOpen(true)
               else move({ type: call ? 'call' : 'check' })
             }}
           >
-            {call ? (v.showOnCall ? '亮牌跟注 ' : call === me.chips ? '全下 ' : '跟注 ') + fmt(call) : '过牌'}
+            {call
+              ? noCall
+                ? '不可平跟'
+                : (v.showOnCall ? '亮牌跟注 ' : call === me.chips ? '全下 ' : '跟注 ') + fmt(call)
+              : mustBet
+                ? '不可过牌'
+                : '过牌'}
           </button>
           <button className="block red" disabled={!canRaise} onClick={() => {
             if (amount < minTo || amount > regularMax) setAmount(minTo)
@@ -135,6 +149,16 @@ export function Actions({ v, send, leavePractice }: { v: ClientSnapshot; send: S
                 {SUIT_GLYPH[me.cards[show][1]]}
               </strong>
             )}
+            {betSkill === 'freeze' && (
+              <strong className="joker-action-hint">
+                冰封 · 下注后本轮禁止加注
+              </strong>
+            )}
+            {betSkill === 'dare' && (
+              <strong className="joker-action-hint">
+                加戏 · 对手须加注或弃牌
+              </strong>
+            )}
             <span id="raise-amount-help" className={invalid ? 'invalid-amount' : undefined} aria-live="polite">
               {invalid
                 ? minTo === maxTo ? `金额须为 ${range}` : `请输入 ${range} 范围内的整数`
@@ -146,8 +170,9 @@ export function Actions({ v, send, leavePractice }: { v: ClientSnapshot; send: S
               aria-label={`取消${raise}`}
               onClick={() => {
                 setOpen(false)
-                if (show !== undefined) {
+                if (show !== undefined || betSkill) {
                   setShow(undefined)
+                  setBetSkill(undefined)
                   setAmount(minTo)
                 }
               }}
@@ -156,7 +181,7 @@ export function Actions({ v, send, leavePractice }: { v: ClientSnapshot; send: S
             </button>
             <button onClick={() => adjust(v.bet + Math.round((v.amount + call) / 2))}>半池</button>
             <button onClick={() => adjust(v.bet + v.amount + call)}>满池</button>
-            {show === undefined && <button onClick={() => adjust(maxTo)}>全下</button>}
+            {show === undefined && betSkill !== 'dare' && <button onClick={() => adjust(maxTo)}>全下</button>}
           </div>
           <div className="slider">
             <button aria-label="减少筹码" onClick={() => adjust(amount - v.rules.big)}>
@@ -192,7 +217,7 @@ export function Actions({ v, send, leavePractice }: { v: ClientSnapshot; send: S
               className="block red"
               data-poker-move
               disabled={invalid}
-              onClick={() => move({ type: 'raise', to: amount, show })}
+              onClick={() => move({ type: 'raise', to: amount, show, ...(betSkill ? { joker: true as const } : {}) })}
             >
               {amount === regularMax ? '全下' : raise + '至'} {fmt(amount)}
             </button>
@@ -208,11 +233,27 @@ export function Actions({ v, send, leavePractice }: { v: ClientSnapshot; send: S
               cards={me.cards}
               select={(i) => {
                 setShow(i)
+                setBetSkill(undefined)
                 setSkillOpen(false)
                 setAmount(minTo)
                 setOpen(true)
               }}
             />
+          ) : v.skill.freezeBet || v.skill.dareBetMax ? (
+            <button
+              className="block red"
+              onClick={() => {
+                setBetSkill(v.skill!.freezeBet ? 'freeze' : 'dare')
+                setShow(undefined)
+                setSkillOpen(false)
+                setAmount(minTo)
+                setOpen(true)
+              }}
+            >
+              {v.skill.freezeBet ? '冰封并下注' : '加戏并下注'}
+            </button>
+          ) : v.skill.hole ? (
+            <ChooseHole cards={me.cards} select={(i) => activate(String(i))} />
           ) : v.skill.options ? (
             <div className="joker-options">
               {v.skill.options.map(({ value, label }) => (
@@ -230,6 +271,26 @@ export function Actions({ v, send, leavePractice }: { v: ClientSnapshot; send: S
               {v.skill.check ? '发动并过牌' : '确认发动'}
             </button>
           )}
+        </Modal>
+      )}
+      {v.skillPending && (
+        <Modal title={JOKER_SKILLS[v.skillPending.id].name} small>
+          <TurnFuse deadline={v.localDeadline} duration={v.rules.seconds * 1000} />
+          <p>{v.skillPending.prompt}</p>
+          <div className="joker-pending-card">
+            <Face card={v.skillPending.card} />
+          </div>
+          <div className="joker-options">
+            {v.skillPending.options.map(({ value, label }) => (
+              <button
+                className="block"
+                key={value}
+                onClick={() => send({ op: 'skill', hand: v.hand, turn: v.turn, choice: value })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </Modal>
       )}
       {callOpen && v.showOnCall && (

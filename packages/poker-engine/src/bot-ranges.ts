@@ -21,12 +21,16 @@ export interface BotPosition {
   actor: number
   cards: Card[]
   board: Card[]
+  deadCards?: Card[]
   big: number
   bet: number
   lastRaise: number
   actions: RangeAction[]
   reads: Read[]
   skillWait?: number
+  frozen?: boolean
+  forbidCall?: boolean
+  mustBetSeat?: number
 }
 
 const deck = [...SUITS].flatMap((suit) => [...RANKS].map((rank) => rank + suit))
@@ -144,6 +148,7 @@ export function dealSampler(position: BotPosition, random: () => number) {
   const shown = players.map((p) => p.shown.map((card) => cardIndex.get(card)!))
   const known = new Uint8Array(deck.length)
   for (const card of board) known[cardIndex.get(card)!] = 1
+  for (const card of position.deadCards ?? []) known[cardIndex.get(card)!] = 1
   for (const cards of shown) for (const card of cards) known[card] = 1
   const strengths = strengthOn(board)
   const buckets = Uint8Array.from(combinations, ({ a, b }, index) => {
@@ -168,6 +173,7 @@ export function dealSampler(position: BotPosition, random: () => number) {
       }
     }
   }
+  const hasPublicForecast = forecasts.some((read) => read.viewer === undefined)
   // Reserve a separate information set for the actual holding. Opponents
   // train against the full range and never observe this distinction.
   const exact = { a: hero[0], b: hero[1], bucket: 20 }
@@ -206,7 +212,9 @@ export function dealSampler(position: BotPosition, random: () => number) {
     bucket: exact.bucket,
     next(focused: boolean): DealSample {
       const reserved = known.slice()
-      const future = focused && runouts.length ? runouts[Math.floor(random() * runouts.length)] : []
+      const future = (focused || hasPublicForecast) && runouts.length
+        ? runouts[Math.floor(random() * runouts.length)]
+        : []
       for (const i of future) reserved[i] = 1
       const buckets = new Uint8Array(players.length)
       const hands: Pick<Holding, 'a' | 'b'>[] = []
