@@ -1,0 +1,8 @@
+{
+  "appId": "com.deveek.poker",
+  "appName": "Lulu Poker",
+  "webDir": "dist",
+  "server": { "androidScheme": "http" },
+  "plugins": {"SystemBars":{"style":"DARK","insetsHandling":"native"}},
+  "backgroundColor": "#09262f"
+}

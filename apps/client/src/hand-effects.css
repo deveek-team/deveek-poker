@@ -1,0 +1,41 @@
+.game .face[data-stage='plain'] .hand-hit {
+  visibility: hidden;
+}
+.game .face[data-hit-rank='5'][data-stage='loop'] .card-top {
+  stroke: #181831;
+  stroke-width: 2px;
+  paint-order: stroke fill;
+}
+.game .card.face[data-hit-rank='5'][data-stage='loop'] {
+  color: #fff3ff;
+}
+.game .face[data-hit-rank='5']:is(.h, .d)[data-stage='loop'] {
+  color: #ff889d;
+}
+
+/* Each 96px tile surrounds a 50px wide card. Keep the real indices above it. */
+.hand-hit {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+}
+.hand-hit::before {
+  content: '';
+  position: absolute;
+  width: 192%;
+  aspect-ratio: 1;
+  top: 47.06%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background-image: var(--sheet);
+  background-size: 2400% 200%;
+  background-repeat: no-repeat;
+  background-position: 0 100%;
+  image-rendering: pixelated;
+  animation: hand-loop 1.2s steps(24) var(--offset) infinite;
+}
+@keyframes hand-loop {
+  from { background-position: 0 100%; }
+  to { background-position: 104.34783% 100%; }
+}

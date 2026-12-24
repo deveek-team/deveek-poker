@@ -1,0 +1,93 @@
+.login {
+  --login-height: 380px;
+  height: 100vh;
+  height: 100dvh;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: safe center;
+  gap: clamp(20px, 7vw, 108px);
+  padding: var(--top) var(--right) var(--bottom) var(--left);
+  background: #0a434c url(/art/felt.png) center/cover;
+  box-shadow: inset 0 0 120px #041526ba;
+  text-shadow: 0 3px var(--ink);
+}
+.login-joker {
+  flex-shrink: 0;
+  height: var(--login-height);
+  aspect-ratio: 71/95;
+}
+.login-joker .avatar {
+  width: 100%;
+  border-radius: 6%;
+  box-shadow: 0 0 0 4px var(--ink), 0 9px var(--ink), 0 14px 20px #03132188;
+}
+.login > form {
+  width: min(100%, 420px);
+  min-width: 0;
+  min-height: var(--login-height);
+  justify-content: space-between;
+  gap: 10px;
+}
+.login h1 {
+  margin: 0 auto 16px;
+  width: min(100%, 65dvh);
+  /* Skip the four transparent rows at the top of the 55-pixel wordmark. */
+  translate: 0 -7.27%;
+}
+.login .field-row {
+  position: relative;
+}
+.login .field-row > :first-child {
+  min-width: 3.2em;
+}
+.login input#password {
+  padding-right: 50px;
+}
+.login .field-row button {
+  position: absolute;
+  right: 0;
+  width: 48px;
+  height: 100%;
+  color: #a9bfc9;
+}
+.login p {
+  text-align: center;
+  font-size: 17px;
+}
+.sign-out,
+.login p:not(.warning) {
+  color: var(--gold);
+}
+@media (max-height: 600px), (max-width: 760px) {
+  .login {
+    --login-height: clamp(270px, 78dvh, 306px);
+    gap: 6%;
+  }
+  .login h1 {
+    width: min(74%, 60dvh);
+    margin-bottom: 8px;
+  }
+  .login > form {
+    gap: 6px;
+    font-size: 18px;
+    max-width: 340px;
+  }
+  .login .block.primary {
+    min-height: 48px;
+  }
+}
+@media (max-width: 840px) and (max-height: 440px) {
+  .login h1 {
+    width: min(60dvh, 100% - 154px);
+    margin-left: 0;
+  }
+}
+@media (max-height: 290px) {
+  .login {
+    --login-height: 212px;
+  }
+  .login h1 {
+    display: none;
+  }
+}

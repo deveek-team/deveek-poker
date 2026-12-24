@@ -1,0 +1,15 @@
+{
+  "name": "@deveek/poker-engine",
+  "version": "1.0.2",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@deveek/protocol": "workspace:*",
+    "pokersolver": "2.1.4"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./command": "./src/command.ts",
+    "./bots": "./src/bots.ts"
+  }
+}

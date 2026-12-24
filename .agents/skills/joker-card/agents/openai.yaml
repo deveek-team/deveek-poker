@@ -1,0 +1,4 @@
+interface:
+  display_name: "静态 Joker 像素卡牌"
+  short_description: "制作 Lulu Poker 像素 Joker 卡，仅输出静态 PNG"
+  default_prompt: "使用 $joker-card 保留角色原貌和姿势，将图片做成静态像素 Joker 卡，给我看 PNG 预览。多帧素材只选一帧。"

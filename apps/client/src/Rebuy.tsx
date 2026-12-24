@@ -1,0 +1,149 @@
+import { useEffect, useRef } from 'react'
+import { Hourglass } from 'lucide-react'
+import { betweenHands, type Snapshot } from '@deveek/protocol'
+import { fmt, Modal } from './common'
+import { ChipStack } from './ChipStack'
+import { chipIcons } from './chips'
+import type { Send } from './Seats'
+
+type Props = { v: Snapshot; send: Send }
+
+export function MyChips({ v, chips, send, open }: Props & { chips: number; open: () => void }) {
+  const balance = (
+    <>
+      {v.phase === 'waiting' || v.phase === 'draft'
+        ? <img alt="" src={chipIcons.gold} />
+        : <ChipStack amount={chips} />}
+      {fmt(chips)}
+    </>
+  )
+  if (!v.code && (chips || !betweenHands(v.phase))) {
+    return <span className="balance chip-balance">{balance}</span>
+  }
+  const count = v.pendingRebuys?.length ?? 0
+  const status = v.rebuy?.status
+  const hint = count
+    ? count + ' 条申请待审批'
+    : status === 'pending'
+      ? '待审批'
+      : status === 'approved'
+        ? '待到账'
+        : ''
+  return (
+    <button
+      type="button"
+      className="balance chip-balance my-chips"
+      aria-label="补充筹码"
+      aria-description={['剩余筹码 ' + fmt(chips), hint].filter(Boolean).join('，')}
+      aria-haspopup={v.code ? 'dialog' : undefined}
+      title={hint || '补充筹码'}
+      onClick={v.code ? open : () => send({ op: 'rebuy' })}
+    >
+      {balance}
+      {hint && (
+        <b className="rebuy-badge" aria-hidden="true">
+          {count || <Hourglass size={12} />}
+        </b>
+      )}
+    </button>
+  )
+}
+
+function RebuyButton({ v, send, close }: Props & { close: () => void }) {
+  const status = v.rebuy?.status
+  const waiting = status === 'pending' || status === 'approved'
+  return (
+    <button
+      className="block green"
+      disabled={waiting}
+      onClick={() => {
+        send({ op: 'rebuy' })
+        if (v.me !== v.host) close()
+      }}
+    >
+      {status === 'pending' ? '待审批' : status === 'approved' ? '待到账' : '申请补码'}
+    </button>
+  )
+}
+
+export function RebuyDialog({
+  v,
+  send,
+  notify,
+  visible,
+  close,
+}: Props & {
+  notify: (text: string) => void
+  visible: boolean
+  close: () => void
+}) {
+  const pending = v.pendingRebuys ?? []
+  const latest = pending.at(-1)
+  const seen = useRef(0)
+  const status = v.rebuy?.status
+  const amount = fmt(v.rules.stack)
+  const deferred = !betweenHands(v.phase) && v.phase !== 'draft'
+  const message =
+    status &&
+    {
+      pending: v.me === v.host ? '你的申请待审批' : '已申请补码，等待房主审批',
+      approved: '补码已通过，本手结束后到账',
+      credited: '补码已到账 +' + amount,
+      rejected: '房主已拒绝补码申请',
+    }[status]
+  useEffect(() => {
+    if (message) notify(message)
+  }, [message, v.rebuy?.id, notify])
+  useEffect(() => {
+    if (!latest || latest.id <= seen.current) return
+    seen.current = latest.id
+    const player = v.players.find((p) => p.id === latest.playerId)
+    if (player && player.seat !== v.me) notify(player.name + ' 申请补码 +' + amount)
+  }, [latest, v.players, v.me, amount, notify])
+
+  if (!visible) return null
+  return (
+    <Modal title="补充筹码" close={close} className="rebuy-dialog" small>
+      {pending.length > 0 && (
+        <div className="rebuy-queue">
+          <strong>待审批 · {pending.length}</strong>
+          {pending.map(({ id, playerId }) => {
+            const player = v.players.find((p) => p.id === playerId)!
+            return (
+              <div className="rebuy-row" key={id}>
+                <div>
+                  <strong>
+                    {player.name}
+                    {!player.online && '（离线）'}
+                  </strong>
+                  <b>+{amount}</b>
+                </div>
+                <button
+                  className="block"
+                  aria-label={'拒绝 ' + player.name}
+                  onClick={() => send({ op: 'reviewRebuy', id, approve: false })}
+                >
+                  拒绝
+                </button>
+                <button
+                  className="block green"
+                  aria-label={'通过 ' + player.name}
+                  onClick={() => send({ op: 'reviewRebuy', id, approve: true })}
+                >
+                  通过
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      )}
+      <div className="rebuy-self">
+        <div>
+          我的补码 <b>+{amount}</b>
+          <p role="status">{message ?? (deferred ? '通过后，本手结束时到账' : '通过后立即到账')}</p>
+        </div>
+        <RebuyButton v={v} send={send} close={close} />
+      </div>
+    </Modal>
+  )
+}

@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.cache/
+.pnpm-store/
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log
+data/
+test-results/
+playwright-report/
+*.tsbuildinfo
+.impeccable/
+.local/
+release/

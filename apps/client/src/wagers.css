@@ -1,0 +1,267 @@
+/* White type and red chips belong to the felt. The stack remaining at a seat stays gold. */
+.wager,
+.bets-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3em;
+  white-space: nowrap;
+  text-shadow: none;
+  line-height: 1;
+  color: #fffdf2;
+}
+.wager {
+  justify-self: center;
+  position: relative;
+  padding: 0.19em 0.4em;
+  background: #09242b;
+  border: 1px solid #69cbaa;
+  border-radius: 5px;
+  box-shadow: 0 2px #031a20;
+  font-variant-numeric: tabular-nums;
+  font-size: 20px;
+  min-width: 3.3em;
+}
+.wager b {
+  line-height: 1;
+  text-shadow: 0 1px #081621;
+}
+.wager.posted b {
+  animation: wager-tick 0.65s;
+}
+@keyframes wager-tick {
+  40% {
+    scale: 1.2;
+  }
+}
+.wager.checked {
+  color: #d7fff6;
+  background: #16343b;
+  border-color: #436a70;
+}
+.seat.folded .wager.empty,
+.hero-seat.folded .my-state .wager.empty {
+  visibility: hidden;
+}
+.wager.empty {
+  background: transparent;
+  color: #b7d6cf;
+  border-color: transparent;
+  box-shadow: none;
+}
+.bet-chips {
+  width: 1em;
+  flex: none;
+  filter: drop-shadow(0 1px #190e1b);
+}
+.posted .bet-chips,
+.bets-open .bet-chips {
+  translate: 0 -0.09em;
+  filter: drop-shadow(0 0.12em #982239) drop-shadow(0 0.1em #151320);
+}
+.empty .bet-chips {
+  filter: grayscale(1);
+  opacity: 0.56;
+}
+.player-data .balance {
+  font-size: 0.98em;
+}
+.my-state .wager {
+  font-size: 1.1em;
+}
+.my-state:has(.wager) {
+  min-width: 82px;
+}
+.information {
+  gap: 14px;
+}
+.bets-open {
+  border-radius: 5px;
+  padding: 5px 7px;
+  background: #0b3435;
+  border: 1px solid #47857c;
+  font-size: 17px;
+  box-shadow: 0 2px #0a232c;
+}
+.bets-open svg {
+  width: 0.88em;
+  height: 0.88em;
+  color: #89e9cb;
+}
+.bets-open .bet-chips {
+  width: 1.1em;
+}
+@media (min-width: 940px) and (min-height: 600px) {
+  .game .north {
+    padding-inline: min(14.5cqw, var(--side));
+    gap: clamp(10px, calc(14cqw - 130px), 76px);
+  }
+  .game .seat .wager {
+    position: absolute;
+  }
+  .game .north .wager {
+    top: calc(100% + 11px);
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .game :is(.west, .east) .wager {
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .game .west .wager {
+    left: calc(50% + var(--size) * 0.5 + 15px);
+  }
+  .game .east .wager {
+    right: calc(50% + var(--size) * 0.5 + 15px);
+  }
+  .game .west .seat:has(.reveal) .wager {
+    left: calc(100% + 8px);
+  }
+  .game .east .seat:has(.reveal) .wager {
+    right: calc(100% + 8px);
+  }
+  .game .community:has(.bets-open) {
+    padding-top: 16px;
+  }
+  .game:not(.few) .board {
+    max-width: min(85cqw - 355px, var(--board-width, calc(60dvh + clamp(0px, 100dvh - 780px, 70px))));
+  }
+}
+@media (max-width: 1100px), (max-height: 760px) {
+  .wager {
+    font-size: 17px;
+  }
+  .bets-open {
+    font-size: 15px;
+  }
+}
+/* Compact seats keep the chip row under the balance to protect the board. */
+@media (min-height: 561px) and (max-width: 939px), (min-height: 561px) and (max-height: 599px) {
+  .game .seat:has(.wager) {
+    --size: min(10cqw, max(22px, calc(17cqh - 46px)), 80px);
+    gap: 4px;
+  }
+  .seat .wager {
+    font-size: 15px;
+    margin-top: 6px;
+  }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  .wager,
+  .my-state .wager {
+    font-size: 13px;
+    padding: 1px 3px;
+    gap: 2px;
+    min-width: 3.1em;
+    min-height: 17px;
+  }
+  .wager.long {
+    font-size: 12px;
+  }
+  .seat .wager {
+    margin-top: 3px;
+  }
+  .bets-open {
+    padding: 3px 5px;
+    font-size: 13px;
+  }
+  .seat:has(.wager) .player-data {
+    font-size: 12px;
+    gap: 1px;
+  }
+  .my-state:has(.wager) {
+    min-width: 62px;
+  }
+}
+.bets-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #daeee4;
+}
+.bets-summary b {
+  color: #92ffde;
+}
+dialog:has(.bets-list) {
+  width: min(550px, 96%);
+  text-shadow: none;
+  text-align: left;
+  font-size: 18px;
+}
+.bets-scroll {
+  max-height: 56dvh;
+  overflow-y: auto;
+}
+.bets-list {
+  border-spacing: 0;
+  table-layout: fixed;
+  text-align: right;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  font-size: 17px;
+}
+.bets-list th {
+  font-weight: 400;
+}
+.bets-list :is(th, td) {
+  padding: 6px 4px;
+  border-bottom: 1px solid #476270;
+}
+.bets-list thead th {
+  font-size: 0.89em;
+  color: #c0dcda;
+  position: sticky;
+  top: 0;
+  background: #192c35;
+  z-index: 1;
+}
+.bets-list tr > th:first-child {
+  width: 36%;
+  text-align: left;
+}
+.bets-list tr > :nth-child(2) {
+  color: #98ffdd;
+  background: #133e3a;
+}
+.bets-list tr.is-me {
+  background: #304850;
+}
+.bets-list tr.is-me th {
+  color: var(--gold);
+}
+.bet-identity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.bet-identity img {
+  width: 21px;
+  flex-shrink: 0;
+}
+@media (max-height: 500px) {
+  dialog:has(.bets-list) .panel {
+    gap: 8px;
+    padding: 8px 12px;
+  }
+  dialog:has(.bets-list) .modal-title {
+    padding-bottom: 6px;
+  }
+  .bets-scroll {
+    max-height: calc(100dvh - 162px);
+  }
+}
+@media (min-height: 501px) and (max-height: 725px) {
+  .bets-scroll {
+    max-height: calc(100dvh - 198px);
+  }
+  .bets-list :is(th, td) {
+    padding-block: 3px;
+  }
+  .bet-identity {
+    gap: 3px;
+  }
+  .bet-identity img {
+    width: 14px;
+  }
+}

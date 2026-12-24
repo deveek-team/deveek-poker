@@ -1,0 +1,53 @@
+{
+  "name": "deveek-poker",
+  "version": "1.0.2",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.8.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n poker,web \"pnpm server\" \"pnpm web\"",
+    "server": "tsx watch apps/server/src/main.ts",
+    "local": "node scripts/local.mjs",
+    "local:start": "node scripts/local.mjs start",
+    "local:stop": "node scripts/local.mjs stop",
+    "local:restart": "node scripts/local.mjs restart",
+    "web": "pnpm --filter @deveek/client dev",
+    "build": "pnpm typecheck && pnpm --filter @deveek/client build && pnpm --filter @deveek/server build",
+    "start": "node apps/server/dist/main.mjs",
+    "lan": "node scripts/lan.mjs",
+    "release": "pnpm build && node scripts/release.mjs && node scripts/test-portable.mjs",
+    "source": "node scripts/source.mjs",
+    "assets": "node scripts/sprites.mjs && node scripts/sounds.mjs && node scripts/music.mjs && node scripts/native-art.mjs",
+    "verify": "pnpm build && pnpm test && pnpm test:e2e",
+    "android": "pnpm native && node scripts/android.mjs",
+    "test:android": "node scripts/emulator.mjs",
+    "check:ios": "node scripts/check-ios.mjs",
+    "test:census": "tsx tests/hand-census.ts",
+    "test:simulation": "tsx tests/simulation.ts",
+    "test:rooms": "tsx tests/rooms-load.ts",
+    "test:scale": "pnpm build && pnpm test:census && pnpm test:simulation && pnpm test:rooms",
+    "ios": "pnpm native && node scripts/ios.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "test:e2e": "playwright test",
+    "test:webkit": "PW_WEBKIT=1 playwright test",
+    "native": "pnpm --filter @deveek/client native",
+    "fmt": "prettier --write \"{apps/*/src,packages,tests,scripts,design}/**/*.{ts,tsx,css,mjs}\""
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.55.0",
+    "@types/node": "^24.0.0",
+    "concurrently": "^9.2.1",
+    "typescript": "^5.9.3",
+    "tsx": "^4.20.6",
+    "prettier": "^3.6.2",
+    "vitest": "^5.1.2",
+    "sharp": "^0.34.5",
+    "@colyseus/sdk": "0.18.10",
+    "@deveek/protocol": "workspace:*",
+    "@deveek/poker-engine": "workspace:*"
+  }
+}

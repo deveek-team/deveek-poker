@@ -1,0 +1,244 @@
+import { useState } from 'react'
+import { ChevronsUp, Minus, Plus, SlidersHorizontal, StepForward, Undo2, X } from 'lucide-react'
+import {
+  DEFAULT_JOKER,
+  JOKER_SKILLS,
+  SUIT_GLYPH,
+  rankLabel,
+  type Move,
+} from '@deveek/protocol'
+import { fmt, Modal, Timer } from './common'
+import { TurnFuse } from './TurnFuse'
+import { previewEffects } from './sound'
+import { ChooseHole } from './Jokers'
+import type { Send } from './Seats'
+import type { ClientSnapshot } from './network'
+
+export function Actions({ v, send, leavePractice }: { v: ClientSnapshot; send: Send; leavePractice: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [amount, setAmount] = useState(v.choices?.minTo ?? 0)
+  const [skillOpen, setSkillOpen] = useState(false)
+  const [callOpen, setCallOpen] = useState(false)
+  const [show, setShow] = useState<0 | 1>()
+  const me = v.players.find((p) => p.seat === v.me)!
+  const skill = v.rules.mode === 'skills' && me.joker !== DEFAULT_JOKER ? JOKER_SKILLS[me.joker] : undefined
+  const move = (move: Move) => send({
+    op: 'move',
+    hand: v.hand,
+    turn: v.turn,
+    maxTo: move.type === 'call' || move.type === 'raise' ? v.choices?.maxTo : undefined,
+    move,
+  })
+  if (me.away) return (
+    <div className="actions after">
+      <span>已暂离</span>
+      <button className="block green" onClick={() => send({ op: 'sitOut', away: false })}>回到座位</button>
+    </div>
+  )
+  if (v.phase === 'result')
+    return (
+      <div className="actions after">
+        {!v.code ? (
+          <>
+            <button className="block" onClick={leavePractice}>
+              <Undo2 />
+              返回大厅
+            </button>
+            <button className="block" onClick={() => send({ op: 'lobby' })}>
+              <SlidersHorizontal />
+              练习设置
+            </button>
+          </>
+        ) : v.host === v.me && (
+          <button className="block" onClick={() => send({ op: 'lobby' })}>
+            <Undo2 />
+            返回房间
+          </button>
+        )}
+        {!v.code && !me.chips ? (
+          <button className="block green" onClick={() => send({ op: 'rebuy' })}>
+            <Plus />
+            补码
+          </button>
+        ) : v.rules.nextHandSeconds ? (
+          <span className="next-hand">
+            {v.deadline > 0 ? (
+              <><Timer deadline={v.localDeadline} />后开始下一手</>
+            ) : '等待玩家加入或补码'}
+          </span>
+        ) : v.host === v.me ? (
+          <button
+            className="block red"
+            disabled={!me.chips || v.players.filter((p) => p.online && !p.away && (p.chips || p.bot)).length < 2}
+            onClick={() => send({ op: 'start' })}
+          >
+            <StepForward />
+            下一手
+          </button>
+        ) : (
+          <span>等待房主继续</span>
+        )}
+      </div>
+    )
+  if (!v.choices) {
+    const msg = { playing: '', folded: '本手已弃牌', allin: '已全下', waiting: '下一手入座' }[
+      me.status
+    ]
+    return <div className="actions waiting">{msg}</div>
+  }
+  const { call, minTo, maxTo: regularMax, canRaise } = v.choices
+  const maxTo = show === undefined ? regularMax : (v.skill?.betMax ?? 0)
+  const raise = v.bet ? '加注' : '下注'
+  const adjust = (n: number) => setAmount(Math.min(maxTo, Math.max(minTo, n)))
+  const invalid = !canRaise || amount < minTo || amount > maxTo || !Number.isSafeInteger(amount)
+  const range = minTo === maxTo ? fmt(minTo) : `${fmt(minTo)}–${fmt(maxTo)}`
+  const activate = (choice?: string) => {
+    if (v.skill?.check) move({ type: 'check', joker: true })
+    else send({ op: 'skill', hand: v.hand, turn: v.turn, choice })
+    setSkillOpen(false)
+  }
+  return (
+    <>
+      <div className="action-switch">
+        <div className="actions moves" inert={open}>
+          <button className="block fold" data-poker-move onClick={() => move({ type: 'fold' })}>
+            弃牌
+          </button>
+          <button
+            className="block blue"
+            data-poker-move={v.showOnCall ? undefined : true}
+            onClick={() => {
+              if (v.showOnCall) setCallOpen(true)
+              else move({ type: call ? 'call' : 'check' })
+            }}
+          >
+            {call ? (v.showOnCall ? '亮牌跟注 ' : call === me.chips ? '全下 ' : '跟注 ') + fmt(call) : '过牌'}
+          </button>
+          <button className="block red" disabled={!canRaise} onClick={() => {
+            if (amount < minTo || amount > regularMax) setAmount(minTo)
+            setOpen(true)
+          }}>
+            <ChevronsUp />
+            {raise}
+          </button>
+          {v.skill && skill && (
+            <button className="joker-activate" onClick={() => setSkillOpen(true)}>
+              发动 · {skill.name}
+            </button>
+          )}
+        </div>
+        <div className="actions raising" inert={!open}>
+          <div className="action-status">
+            {show !== undefined && (
+              <strong className="joker-action-hint">
+                摇尾巴 · 亮出 {rankLabel(me.cards[show])}
+                {SUIT_GLYPH[me.cards[show][1]]}
+              </strong>
+            )}
+            <span id="raise-amount-help" className={invalid ? 'invalid-amount' : undefined} aria-live="polite">
+              {invalid
+                ? minTo === maxTo ? `金额须为 ${range}` : `请输入 ${range} 范围内的整数`
+                : <><span>可{raise}至 </span>{range} <strong>本次投入 {fmt(amount - me.bet)}</strong></>}
+            </span>
+          </div>
+          <div className="adjust">
+            <button
+              aria-label={`取消${raise}`}
+              onClick={() => {
+                setOpen(false)
+                if (show !== undefined) {
+                  setShow(undefined)
+                  setAmount(minTo)
+                }
+              }}
+            >
+              <X />
+            </button>
+            <button onClick={() => adjust(v.bet + Math.round((v.amount + call) / 2))}>半池</button>
+            <button onClick={() => adjust(v.bet + v.amount + call)}>满池</button>
+            {show === undefined && <button onClick={() => adjust(maxTo)}>全下</button>}
+          </div>
+          <div className="slider">
+            <button aria-label="减少筹码" onClick={() => adjust(amount - v.rules.big)}>
+              <Minus />
+            </button>
+            <input
+              type="range"
+              aria-label={`${raise}滑杆`}
+              min={minTo}
+              max={maxTo}
+              value={amount}
+              onChange={(e) => {
+                const value = e.currentTarget.valueAsNumber
+                adjust(value)
+                previewEffects((value - minTo) / Math.max(1, maxTo - minTo))
+              }}
+            />
+            <button aria-label="增加筹码" onClick={() => adjust(amount + v.rules.big)}>
+              <Plus />
+            </button>
+            <input
+              type="number"
+              aria-label={`${raise}金额`}
+              aria-describedby="raise-amount-help"
+              aria-invalid={invalid}
+              inputMode="numeric"
+              min={minTo}
+              max={maxTo}
+              value={amount || ''}
+              onChange={(e) => setAmount(+e.target.value)}
+            />
+            <button
+              className="block red"
+              data-poker-move
+              disabled={invalid}
+              onClick={() => move({ type: 'raise', to: amount, show })}
+            >
+              {amount === regularMax ? '全下' : raise + '至'} {fmt(amount)}
+            </button>
+          </div>
+        </div>
+      </div>
+      {skillOpen && v.skill && skill && (
+        <Modal title={skill.name} close={() => setSkillOpen(false)} small>
+          <TurnFuse deadline={v.localDeadline} duration={v.rules.seconds * 1000} />
+          <p>{skill.text}</p>
+          {v.skill.betMax ? (
+            <ChooseHole
+              cards={me.cards}
+              select={(i) => {
+                setShow(i)
+                setSkillOpen(false)
+                setAmount(minTo)
+                setOpen(true)
+              }}
+            />
+          ) : v.skill.options ? (
+            <div className="joker-options">
+              {v.skill.options.map(({ value, label }) => (
+                <button className="block" key={value} onClick={() => activate(value)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <button
+              className="block red"
+              data-poker-move={v.skill.check || undefined}
+              onClick={() => activate()}
+            >
+              {v.skill.check ? '发动并过牌' : '确认发动'}
+            </button>
+          )}
+        </Modal>
+      )}
+      {callOpen && v.showOnCall && (
+        <Modal title={'亮牌并跟注 ' + fmt(call)} close={() => setCallOpen(false)} small>
+          <TurnFuse deadline={v.localDeadline} duration={v.rules.seconds * 1000} />
+          <p>选择一张底牌公开。</p>
+          <ChooseHole cards={me.cards} select={(i) => move({ type: 'call', show: i })} />
+        </Modal>
+      )}
+    </>
+  )
+}

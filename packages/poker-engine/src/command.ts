@@ -1,0 +1,79 @@
+import { DEFAULT_JOKER, type Command } from '@deveek/protocol'
+import { practiceBotOrder, type BotProfile } from './bot-styles'
+import { ensure, type Player, type Table } from './index'
+
+export { BOT_PROFILES, practiceBotOrder } from './bot-styles'
+
+export function execute(
+  t: Table,
+  p: Player,
+  owner: number,
+  deadline: number,
+  cmd: Command,
+  botProfiles?: readonly BotProfile[],
+) {
+  if (cmd.op === 'sync') return
+  if (cmd.op === 'throwItem') {
+    t.throwItem(p, cmd.to, cmd.item)
+    return
+  }
+  if (cmd.op === 'sitOut') {
+    t.sitOut(p, cmd.away)
+    return
+  }
+  if (cmd.op === 'showHand') {
+    ensure(cmd.hand === t.hand, '牌局已更新')
+    t.showHand(p)
+    return
+  }
+  if (cmd.op === 'move' || cmd.op === 'skill' || cmd.op === 'selectJoker') {
+    ensure(cmd.turn === t.turn && (cmd.op === 'selectJoker' || cmd.hand === t.hand), '牌局已更新')
+    ensure(Date.now() <= deadline, '行动已超时')
+    if (cmd.op === 'move') {
+      if (cmd.maxTo !== undefined) {
+        ensure(t.current === p && t.choices().maxTo === cmd.maxTo, '筹码已变动，请重新确认')
+      }
+      t.move(p.seat, cmd.move)
+    }
+    else if (cmd.op === 'skill') t.activateSkill(p, cmd.choice)
+    else t.selectJoker(p, cmd.joker)
+    return
+  }
+  if (cmd.op === 'giftChips') {
+    ensure(cmd.turn === t.turn, '牌局已更新')
+    return { recipient: t.giftChips(p, cmd.to, cmd.amount), amount: cmd.amount }
+  }
+  ensure(t.idle, '请等到本手结束')
+  if (cmd.op === 'rebuy') {
+    t.rebuy(p)
+    return
+  }
+  ensure(owner === p.seat, '仅房主可以操作')
+  switch (cmd.op) {
+    case 'start':
+      ensure(!p.away, '请先回到座位')
+      ensure(t.phase === 'waiting' || !t.rules.nextHandSeconds, '下一手将自动开始')
+      t.start()
+      break
+    case 'setNextHandSeconds':
+      ensure(t.phase === 'waiting', '请返回房间设置')
+      t.rules = { ...t.rules, nextHandSeconds: cmd.seconds }
+      break
+    case 'lobby':
+      t.lobby()
+      break
+    case 'addBot': {
+      ensure(t.phase === 'waiting', '请返回房间准备')
+      const order = botProfiles ?? practiceBotOrder()
+      const profile = order.find(({ name }) => !t.players.some((q) => q.name === name))
+      ensure(profile, '房间已满')
+      t.add({ name: profile.name, joker: DEFAULT_JOKER }, true)
+      break
+    }
+    case 'removeBot': {
+      const bot = t.players.find((q) => q.seat === cmd.seat)
+      ensure(t.phase === 'waiting' && bot?.bot, '无效座位')
+      t.leave(bot)
+    }
+  }
+}

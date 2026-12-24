@@ -1,0 +1,24 @@
+{
+  "name": "@deveek/server",
+  "version": "1.0.2",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@colyseus/core": "0.18.30",
+    "@colyseus/schema": "5.0.53",
+    "@colyseus/ws-transport": "0.18.5",
+    "express": "^5.1.0",
+    "zod": "^4.1.12",
+    "@deveek/protocol": "workspace:*",
+    "@deveek/poker-engine": "workspace:*",
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.3",
+    "@types/pg": "^8.15.5",
+    "esbuild": "^0.27.0"
+  },
+  "scripts": {
+    "build": "esbuild src/main.ts --bundle --platform=node --target=node24 --format=esm --external:@colyseus/* --external:express --external:pg --external:zod --outfile=dist/main.mjs"
+  }
+}

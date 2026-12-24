@@ -1,0 +1,14 @@
+node_modules
+**/node_modules
+**/dist
+**/.gradle
+.local
+.git
+.env*
+data
+release
+.impeccable
+playwright-report
+test-results
+apps/client/android
+apps/client/ios

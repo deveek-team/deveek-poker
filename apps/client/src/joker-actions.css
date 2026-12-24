@@ -1,0 +1,142 @@
+.joker-art {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-origin: center 72%;
+}
+.joker-action-effect,
+.joker-heat,
+.joker-flames,
+.joker-embers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.joker-action-effect i,
+.joker-heat i {
+  position: absolute;
+  display: block;
+}
+.joker-action-effect i {
+  opacity: 0;
+}
+.joker-action-effect i:nth-child(1) { --piece: 0; }
+.joker-action-effect i:nth-child(2) { --piece: 1; }
+.joker-action-effect i:nth-child(3) { --piece: 2; }
+
+.joker-art[data-action='check'] {
+  animation: joker-nod 950ms ease-in-out;
+}
+.joker-art[data-action='check'] i {
+  top: 22%;
+  left: calc(32% + 15% * var(--piece));
+  width: 7%;
+  aspect-ratio: 1;
+  background: #e7fff5;
+  animation: joker-tick 725ms steps(5) calc(125ms + var(--piece) * 94ms);
+}
+@keyframes joker-nod {
+  22% { transform: translateY(6%) scaleY(0.88); }
+  44% { transform: translateY(-2%) scaleY(1.03); }
+  65% { transform: translateY(4%) scaleY(0.92); }
+}
+@keyframes joker-tick {
+  12%, 62% { opacity: 1; }
+  100% { transform: translateY(-260%); }
+}
+
+/* Centre the 71 × 95 painted card on the avatar, leaving room for particles. */
+.joker-paint {
+  position: absolute;
+  width: calc(100% * 161 / 71);
+  height: calc(100% * 157 / 95);
+  left: calc(-100% * 45 / 71);
+  top: calc(-100% * 33 / 95);
+  pointer-events: none;
+  image-rendering: pixelated;
+}
+.portrait .joker-art:has(.joker-paint:not([hidden])) .avatar,
+.portrait:has(.joker-paint:not([hidden])) .joker-heat {
+  opacity: 0;
+}
+
+.joker-art[data-action='bet'] {
+  animation: joker-stamp 1025ms ease-in-out;
+}
+.joker-art[data-action='bet'] i:first-child {
+  bottom: 5%;
+  left: 14%;
+  width: 72%;
+  height: 35%;
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%, 50% 0, 50% 20%, 20% 50%, 50% 80%, 80% 50%, 50% 20%);
+  background: #ffe49c;
+  animation: joker-gold-stamp 713ms ease-out 375ms;
+}
+@keyframes joker-stamp {
+  25%, 32% { transform: translateY(-10%) scale(1.08); }
+  50% { transform: translateY(5%) scaleY(0.92); }
+  73% { transform: translateY(-2%) scaleY(1.03); }
+}
+@keyframes joker-gold-stamp {
+  0% { transform: scale(0.45); }
+  18%, 48% { opacity: 1; }
+  100% { transform: scale(1.65); }
+}
+
+.joker-heat {
+  z-index: 2;
+  --flame-height: 33%;
+  --glow: #ff72249e;
+  --flame: linear-gradient(0deg, #fff8ad 0 27%, #ffb537 27% 51%, #ff6a2e 51% 77%, #f6422d 77%);
+}
+.joker-heat[data-heat='allin'] {
+  --flame-height: 74%;
+  --glow: #ff4b51d9;
+  --flame: linear-gradient(0deg, #fff7b8 0 22%, #ffc13c 22% 47%, #ff6a26 47% 72%, #ff3f55 72% 88%, #d94d9e 88%);
+}
+.joker-flames::before {
+  content: '';
+  position: absolute;
+  inset: 58% 2% -3%;
+  background: radial-gradient(ellipse at bottom, var(--glow), transparent 72%);
+  filter: drop-shadow(0 2px 5px var(--glow));
+}
+.joker-flames i {
+  bottom: -2%;
+  left: var(--x);
+  width: var(--w);
+  height: calc(var(--flame-height) * var(--scale));
+  background: var(--flame);
+  clip-path: polygon(0 72%, 13% 72%, 13% 42%, 27% 42%, 27% 57%, 41% 57%, 41% 22%, 54% 22%, 54% 0, 68% 0, 68% 37%, 82% 37%, 82% 60%, 93% 60%, 93% 73%, 100% 73%, 100% 100%, 0 100%);
+  transform-origin: center bottom;
+  animation: joker-flicker var(--speed) steps(2, jump-none) var(--offset) infinite alternate;
+}
+.joker-flames i:nth-child(1) { --x: -12%; --w: 39%; --scale: .95; --speed: 570ms; --offset: -150ms; }
+.joker-flames i:nth-child(2) { --x: 9%; --w: 32%; --scale: .64; --speed: 430ms; --offset: -210ms; }
+.joker-flames i:nth-child(3) { --x: 31%; --w: 35%; --scale: .47; --speed: 510ms; --offset: -70ms; }
+.joker-flames i:nth-child(4) { --x: 54%; --w: 34%; --scale: .67; --speed: 420ms; --offset: -350ms; }
+.joker-flames i:nth-child(5) { --x: 74%; --w: 37%; --scale: .99; --speed: 540ms; --offset: -270ms; }
+@keyframes joker-flicker {
+  0% { transform: scale(.92, .68) skewX(-4deg); opacity: 0.84; }
+  50% { transform: scale(1.03, .88) skewX(4deg); }
+  100% { transform: scale(.95, 1.05); }
+}
+.joker-embers i {
+  bottom: 17%;
+  left: var(--x);
+  width: clamp(2px, 7%, 5px);
+  aspect-ratio: 1;
+  background: #ffe18d;
+  box-shadow: 0 0 5px #ff7154;
+  opacity: 0;
+  animation: joker-ember 960ms steps(7) var(--offset) infinite;
+}
+.joker-embers i:nth-child(1) { --x: 0%; --drift: -10px; --offset: -340ms; }
+.joker-embers i:nth-child(2) { --x: 18%; --drift: -6px; --offset: -790ms; }
+.joker-embers i:nth-child(3) { --x: 49%; --drift: 5px; --offset: -580ms; }
+.joker-embers i:nth-child(4) { --x: 78%; --drift: 9px; --offset: -190ms; }
+.joker-embers i:nth-child(5) { --x: 93%; --drift: 14px; --offset: -670ms; }
+@keyframes joker-ember {
+  16% { opacity: 1; }
+  100% { transform: translate(var(--drift), -44px) scale(.4); opacity: 0; }
+}

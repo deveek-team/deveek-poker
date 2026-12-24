@@ -1,0 +1,121 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { expect, it } from 'vitest'
+import { DEFAULT_RULES, HISTORY_LIMIT } from '@deveek/protocol'
+import { Table } from '@deveek/poker-engine'
+import { archive } from '../apps/server/src/archive'
+
+function pair(first: string, second: string, bot = false) {
+  const table = new Table({ ...DEFAULT_RULES, stack: 1000 })
+  table.add({ name: first, joker: 'classic' })
+  table.add({ name: second, joker: 'classic' }, bot)
+  return table
+}
+
+it('keeps settled net across log expiry, lobby, gifts and seat changes', () => {
+  const t = pair('甲', '乙')
+  const [a, b] = t.players
+  for (let i = 0; i < 21; i++) {
+    t.start()
+    t.move(t.actor, { type: 'fold' })
+  }
+  expect(t.history).toHaveLength(HISTORY_LIMIT)
+  t.giftChips(b, a.id, 100)
+  t.lobby()
+  t.leave(a)
+  const replacement = t.add({ name: '丙', joker: 'classic' })
+  t.restore(a)
+  t.start()
+  expect(t.view(a.seat).players).toMatchObject([
+    { id: replacement.id, handsPlayed: 0, sessionNet: 0 },
+    { id: b.id, handsPlayed: 21, sessionNet: 10 },
+    { id: a.id, handsPlayed: 21, sessionNet: -10 },
+  ])
+  expect(t.history[0].log.join(' ')).toContain('第 21 手')
+})
+
+it('ranks humans across rooms and restarts, with shared ranks and legacy results', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'poker-history-'))
+  const file = join(dir, 'history.sqlite')
+  let db = await archive('', file)
+  try {
+    for (const [id, table] of [pair('Alice', '乙'), pair('Ａlice', '丙'), pair('丁', '乙', true)].entries()) {
+      table.start()
+      table.move(table.actor, { type: 'fold' })
+      await db.write(String(id), table.history[0])
+      await expect(db.write(String(id), table.history[0])).rejects.toThrow()
+    }
+    const rows = await db.rankings()
+    expect(rows.map(({ rank, hands, net }) => [rank, hands, net])).toEqual([
+      [1, 1, 10], [1, 1, 10], [3, 2, -20],
+    ])
+    await db.close()
+    const legacy = new DatabaseSync(file)
+    legacy.prepare('INSERT INTO hands VALUES (?,?,?,?)').run('old', 1, '2026-01-01', JSON.stringify({
+      players: [{ name: '黑桃七', net: -10 }, { name: '乙', net: 10 }],
+    }))
+    legacy.close()
+    db = await archive('', file)
+    expect(await db.rankings()).toEqual(rows)
+  } finally {
+    await db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it('counts only all-human hands when a bot joins the same room', async () => {
+  const db = await archive('', ':memory:')
+  try {
+    const table = pair('甲', '黑桃七')
+    table.start()
+    table.move(table.actor, { type: 'fold' })
+    await db.write('room', table.history[0])
+    const rows = await db.rankings()
+    expect(rows).toEqual([
+      { name: '黑桃七', net: 10, hands: 1, rank: 1 },
+      { name: '甲', net: -10, hands: 1, rank: 2 },
+    ])
+    table.lobby()
+    table.add({ name: '机器人', joker: 'classic' }, true)
+    table.start()
+    table.move(table.actor, { type: 'fold' })
+    table.move(table.actor, { type: 'fold' })
+    await db.write('room', table.history[0])
+    expect(await db.rankings()).toEqual(rows)
+  } finally {
+    await db.close()
+  }
+})
+
+it('removes test users before ranking, including legacy results after a restart', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'poker-rank-'))
+  const file = join(dir, 'db.sqlite')
+  let db = await archive('', file)
+  try {
+    for (const name of ['test_0001', 'test_42', '普通玩家'])
+      await db.login({ name, password: 'test-password' })
+    const game = pair('普通玩家', 'ＴＥＳＴ_0001')
+    game.start()
+    game.move(game.actor, { type: 'fold' })
+    await db.write('one', game.history[0])
+    const expected = [{ name: '普通玩家', net: -10, rank: 1, hands: 1 }]
+    expect(await db.rankings()).toEqual(expected)
+    await db.close()
+    const raw = new DatabaseSync(file)
+    expect(raw.prepare('SELECT username FROM poker_users WHERE is_test').all()).toEqual([{ username: 'test_0001' }])
+    raw.exec('ALTER TABLE poker_users DROP COLUMN is_test')
+    raw.close()
+    db = await archive('', file)
+    expect(await db.rankings()).toEqual(expected)
+    const migrated = new DatabaseSync(file)
+    expect(migrated.prepare('SELECT username FROM poker_users WHERE is_test').all()).toEqual([{ username: 'test_0001' }])
+    migrated.exec("UPDATE poker_users SET is_test=TRUE WHERE username='普通玩家'")
+    migrated.close()
+    expect(await db.rankings()).toEqual([])
+  } finally {
+    await db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

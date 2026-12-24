@@ -1,0 +1,1566 @@
+import type { Page } from '@playwright/test'
+import { test, expect, login } from './fixtures'
+import {createServer} from 'node:http'
+import {once} from 'node:events'
+import type {AddressInfo} from 'node:net'
+import { HAND_NAMES, JOKER_SKILLS, MAX_SEATS, type SkillJoker } from '@deveek/protocol'
+import { setPracticeDeck } from './practice-deck'
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const dialog = (page: Page) => page.getByRole('dialog')
+async function startPractice(page: Page) {
+  await button(page, '单人练习').click()
+  await button(page, '开始练习').click()
+}
+async function create(page: Page, stack?: string) {
+  await page.goto('/')
+  await login(page)
+  await button(page, '创建房间').click()
+  if (stack) await button(page, stack).click()
+  await dialog(page).getByRole('button', { name: '创建房间' }).click()
+  await expect(button(page, '添加陪练')).toBeVisible()
+  return await page.locator('.room-heading b').innerText()
+}
+async function join(page: Page, code: string, name = '青柠') {
+  await page.goto('/')
+  await login(page, name)
+  await button(page, '加入房间').click()
+  await page.getByLabel('房间号', { exact: true }).fill(code)
+  await dialog(page).getByRole('button', { name: '加入房间' }).click()
+}
+test('live standings, hand review and home leaderboard agree', async ({ browser, page }) => {
+  const guest = await browser.newPage({ viewport: { width: 812, height: 375 } })
+  try {
+    const code = await create(page)
+    await page.getByLabel('下一手间隔').selectOption('0')
+    await join(guest, code, '回看玩家')
+    await expect(page.locator('.room-settings')).toContainText('手动')
+    await button(page, '开始游戏').click()
+    await button(guest, '牌局记录').click()
+    const own = dialog(guest).locator('tr.is-me')
+    await expect(own.locator('td')).toHaveText(['0', '980', '20', '0'])
+    await button(page, '弃牌').click()
+    await expect(own.locator('td')).toHaveText(['1', '1,010', '+10', '+10'])
+    await guest.screenshot({ path: test.info().outputPath('live.png') })
+    await button(guest, '关闭').click()
+    await button(page, '下一手').click()
+    await button(guest, '跟注 10').click()
+    await button(page, '过牌').click()
+    await button(page, '弃牌').click()
+    await button(guest, '牌局记录').click()
+    await expect(dialog(guest)).toContainText('主池 40')
+    await guest.screenshot({ path: test.info().outputPath('hands.png') })
+    await dialog(guest).getByRole('button', { name: /第 1 手/ }).click()
+    await expect(dialog(guest)).toContainText('主池 20')
+    await guest.getByText('行动回顾').click()
+    await expect(dialog(guest)).toContainText('回看玩家 · 大盲 20')
+    await button(guest, '关闭').click()
+    await button(guest, '离开房间').click()
+    await button(guest, '离开').click()
+    await expect(button(guest, '历史盈亏榜')).toBeInViewport()
+    await guest.screenshot({ path: test.info().outputPath('home.png') })
+    await button(guest, '历史盈亏榜').click()
+    await expect(dialog(guest)).not.toContainText('test_')
+    await expect(own).toContainText('回看玩家')
+    await expect(own.locator('td').last()).toHaveText('+30')
+    await guest.screenshot({ path: test.info().outputPath('rank.png') })
+  } finally {
+    await guest.close()
+  }
+})
+test('avatar throws reach both screens and block only further throws until recovery', async ({ browser, page }) => {
+  const guest = await browser.newPage({ viewport: { width: 812, height: 375 } })
+  try {
+    const code = await create(page)
+    await join(guest, code, '飞花')
+    for (const player of [page, guest]) await expect(player.locator('.entry.own')).toContainText('1,000')
+    await button(page, '开始游戏').click()
+    await page.locator('.seat .avatar').click()
+    await expect(page.locator('.throw-strip button')).toHaveText(['筹码', '炸弹', '狗屎', '鲜花', '雪球', '鸡蛋', '番茄', '爱心'])
+    await expect.poll(() => page.locator('.throw-strip img').evaluateAll(
+      els => els.every(el => (el as HTMLImageElement).naturalWidth > 0),
+    )).toBe(true)
+    await button(page, '炸弹').click()
+    await expect(page.locator('.seat[data-charred]')).toBeVisible()
+    await expect(guest.locator('.my-profile[data-charred]')).toBeVisible()
+    await button(page, '跟注 10').click()
+    await expect(button(guest, '过牌')).toBeVisible()
+    await guest.locator('.seat .avatar').click()
+    await expect(guest.locator('.throw-strip button:disabled')).toHaveCount(8)
+    await button(guest, '下一组道具').click()
+    await expect(button(guest, '爱心')).toBeInViewport()
+    await expect(guest.locator('.throw-strip button:enabled')).toHaveCount(8)
+    await expect(guest.locator('.my-profile .avatar')).toBeVisible()
+    await button(guest, '雪球').click()
+    await expect(page.locator('.throw-effect[data-item="snow"]')).toBeVisible()
+    await expect(page.locator('.my-profile .chip-stack')).toHaveAttribute('data-amount', '980')
+  } finally {
+    await guest.close()
+  }
+})
+test('landscape only, including login, invitation dialogs and practice', async ({ page }) => {
+  const portrait = { width: 375, height: 812 }
+  const landscape = { width: 812, height: 375 }
+  await page.setViewportSize(portrait)
+  await page.goto('/?room=123456')
+  const prompt = page.getByText('请横屏使用')
+  await expect(prompt).toBeVisible()
+  await expect(page.getByLabel('用户名')).toBeHidden()
+  await expect(page.getByRole('button')).toHaveCount(0)
+  await expect(dialog(page)).toHaveCount(0)
+  await page.setViewportSize(landscape)
+  await button(page, '服务器设置').click()
+  await expect(dialog(page)).toBeVisible()
+  await page.setViewportSize(portrait)
+  await expect(prompt).toBeVisible()
+  await expect(page.locator('dialog[open]')).toHaveCount(0)
+  await page.setViewportSize(landscape)
+  await button(page, '关闭').click()
+  await login(page, '横屏测试')
+  await expect(page.getByLabel('房间号')).toHaveValue('123456')
+  await page.setViewportSize({ width: 768, height: 768 })
+  await expect(prompt).toBeVisible()
+  await expect(page.locator('dialog[open]')).toHaveCount(0)
+  await page.setViewportSize(landscape)
+  await expect(dialog(page)).toContainText('横屏测试')
+  await button(page, '关闭').click()
+  await startPractice(page)
+  await expect(page.locator('.game')).toBeVisible()
+  await page.setViewportSize(portrait)
+  await expect(prompt).toBeVisible()
+  await expect(page.locator('.game')).toBeHidden()
+  await expect(page.getByRole('button')).toHaveCount(0)
+  await page.setViewportSize(landscape)
+  await expect(page.locator('.game')).toBeVisible()
+  await expect(prompt).toHaveCount(0)
+})
+test('landscape only on mobile web rotates login and keeps the same table', async ({ browser }) => {
+  const portrait = { width: 390, height: 844 }
+  const page = await browser.newPage({ viewport: portrait, isMobile: true, hasTouch: true })
+  try {
+    await page.goto('/?room=123456')
+    const game = page.frameLocator('iframe')
+    const tap = async (name: string) => {
+      const target = game.getByRole('button', { name, exact: true })
+      await expect(target).toBeVisible()
+      const { x, y } = await target.evaluate(el => {
+        const box = el.getBoundingClientRect()
+        return { x: innerHeight - box.top - box.height / 2, y: box.left + box.width / 2 }
+      })
+      await page.touchscreen.tap(x, y)
+    }
+    await expect(game.locator('.login')).toHaveCSS('width', '844px')
+    await game.getByLabel('用户名').fill('test_0891')
+    await game.getByLabel('密码', { exact: true }).fill('PokerTest2026!')
+    await tap('登录')
+    await expect(game.getByLabel('房间号')).toHaveValue('123456')
+    await tap('关闭')
+    await tap('单人练习')
+    await tap('开始练习')
+    await expect(game.locator('.game')).toBeVisible()
+    await page.setViewportSize({ width: 844, height: 390 })
+    await expect(page.locator('iframe')).toHaveCSS('transform', 'none')
+    await expect(game.locator('.game')).toBeVisible()
+    await page.setViewportSize(portrait)
+    await expect(game.locator('.app')).toHaveCSS('width', '844px')
+    await expect(game.locator('.game')).toBeVisible()
+  } finally {
+    await page.close()
+  }
+})
+test('username ownership, sitting out and returning from home survive reload', async ({ browser, page }) => {
+  const guest = await browser.newPage({ viewport: { width: 812, height: 375 } })
+  try {
+    const code = await create(page)
+    const name = await page.locator('.entry.own .identity strong').innerText()
+    await guest.goto('/')
+    await login(guest, name, '错误密码')
+    await expect(guest.getByRole('alert')).toContainText('密码错误')
+    await join(guest, code, '新朋友')
+    await button(guest, '暂时离开座位').click()
+    await expect(page.locator('.roster')).toContainText('暂离')
+    await expect(button(page, '开始游戏')).toBeDisabled()
+    await guest.locator('.room-tools').getByRole('button', { name: '回到座位' }).click()
+    await button(page, '开始游戏').click()
+    await expect(guest.locator('.game')).toBeVisible()
+    for (const [width, height] of [[568, 320], [812, 375], [932, 430]]) {
+      await guest.setViewportSize({ width, height })
+      expect(await guest.evaluate(() =>
+        document.querySelector('.tools')!.getBoundingClientRect().left -
+        document.querySelector('.room-tools')!.getBoundingClientRect().right,
+      )).toBeGreaterThan(0)
+    }
+    await guest.setViewportSize({ width: 375, height: 812 })
+    await expect(guest.getByText('联机牌局仍在继续')).toBeVisible()
+    await expect(guest.locator('.game')).toBeHidden()
+    await button(page, '暂时离开座位').click()
+    await button(page, '确认暂离').click()
+    await expect(page.locator('.actions').getByText('已暂离', { exact: true })).toBeVisible()
+    await guest.setViewportSize({ width: 812, height: 375 })
+    await expect(guest.locator('.hero-seat .balance')).toContainText('1,010')
+    await button(guest, '离开房间').click()
+    await button(guest, '离开').click()
+    await expect(button(guest, '重返房间 ' + code)).toBeVisible()
+    await guest.reload()
+    await button(guest, '重返房间 ' + code).click()
+    await expect(guest.locator('.hero-seat .balance')).toContainText('1,010')
+    await page.locator('.actions').getByRole('button', { name: '回到座位' }).click()
+    await expect(page.locator('.next-hand')).toContainText('后开始下一手')
+  } finally {
+    await guest.close()
+  }
+})
+test('online players request chips and the host reviews them without interrupting play', async ({ browser, page }) => {
+  await page.setViewportSize({ width: 568, height: 320 })
+  const guest = await browser.newPage({ viewport: { width: 812, height: 375 } })
+  try {
+    const code = await create(page, '2,000')
+    await join(guest, code, '小满')
+    await expect(guest.locator('.my-chips img')).toBeVisible()
+    const request = async () => {
+      await button(guest, '补充筹码').click()
+      await button(guest, '申请补码').click()
+      await expect(page.locator('.my-chips .rebuy-badge')).toHaveText('1')
+      await expect(page.getByRole('alert')).toContainText('小满 申请补码 +2,000')
+      await button(page, '补充筹码').click()
+    }
+    await request()
+    await expect(dialog(page)).toContainText('小满')
+    await expect(guest.locator('.entry.own')).toContainText('2,000')
+    await button(page, '拒绝 小满').click()
+    await expect(guest.getByRole('alert')).toContainText('拒绝')
+    await button(page, '关闭').click()
+    await request()
+    await button(page, '通过 小满').click()
+    await expect(guest.locator('.entry.own')).toContainText('4,000')
+    await expect(page.locator('.rebuy-badge')).toHaveCount(0)
+    await button(page, '关闭').click()
+    await page.getByLabel('下一手间隔').selectOption({ label: '手动' })
+    await button(page, '开始游戏').click()
+    await expect(button(page, '跟注 10')).toBeVisible()
+    await guest.locator('.my-profile .avatar').click()
+    await expect(dialog(guest).locator('.seat-detail')).toBeVisible()
+    await button(guest, '关闭').click()
+    await expect(button(guest, '补充筹码')).toHaveCount(1)
+    await expect(guest.locator('.my-profile .my-chips .chip-stack image').first()).toBeVisible()
+    await request()
+    await button(page, '通过 小满').click()
+    await expect(guest.getByRole('alert')).toContainText('本手结束后到账')
+    await expect(guest.locator('.my-profile .balance')).toHaveText('3,980')
+    await button(page, '关闭').click()
+    await button(page, '弃牌').click()
+    await expect(guest.getByRole('alert')).toContainText('已到账')
+    await expect(guest.locator('.my-profile .balance')).toHaveText('6,010')
+  } finally {
+    await guest.close()
+  }
+})
+test('a busted player can request a refill from the zero balance', async ({ browser, page }) => {
+  const guest = await browser.newPage({ viewport: { width: 568, height: 320 } })
+  try {
+    const code = await create(page, '2,000')
+    const hostName = await page.locator('.entry.own .identity strong').innerText()
+    await page.getByLabel('下一手间隔').selectOption({ label: '手动' })
+    await join(guest, code, '补码玩家')
+    await button(page, '开始游戏').click()
+    let first = page, second = guest
+    for (;;) {
+      await button(first, '加注').click()
+      await button(first, '全下').click()
+      await button(first, '全下 2,000').click()
+      await button(second, '全下 1,980').click()
+      await expect(page.locator('.actions.after')).toBeVisible()
+      if (await page.locator('.my-profile .balance').innerText() !== '2,000') break
+      // A split pot leaves both players funded. The button rotates on the next deal.
+      await button(page, '下一手').click()
+      ;[first, second] = [second, first]
+    }
+    const loser = await page.locator('.my-profile .balance').innerText() === '0' ? page : guest
+    await expect(loser.locator('.my-profile .balance')).toHaveText('0')
+    await expect(loser.locator('.actions')).not.toContainText('申请补码')
+    await expect(loser.locator('.my-profile .chip-stack image')).toHaveCount(0)
+    await loser.locator('.my-profile .balance').click()
+    await button(loser, '申请补码').click()
+    if (loser !== page) await button(page, '补充筹码').click()
+    await button(page, '通过 ' + (loser === page ? hostName : '补码玩家')).click()
+    await button(page, '关闭').click()
+    await expect(loser.locator('.my-profile .balance')).toHaveText('2,000')
+    await expect(button(page, '下一手')).toBeEnabled()
+  } finally {
+    await guest.close()
+  }
+})
+test('seat stacks and chip flights match blinds, calls, refunds and awards', async ({ browser, page }) => {
+  const guest = await browser.newPage()
+  try {
+    const payouts: string[] = []
+    for (const player of [page, guest]) {
+      player.on('request', request => {
+        const cue = new URL(request.url()).pathname.match(/^\/sounds\/(win|chip)\.wav$/)
+        if (cue && request.resourceType() !== 'fetch') payouts.push((player === guest ? 'guest-' : 'host-') + cue[1])
+      })
+    }
+    const code = await create(page, '2,000')
+    await join(guest, code, '筹码测试')
+    const flights = await page.evaluateHandle(() => {
+      const transfers: Record<string, number[]> = {}
+      new MutationObserver(records => {
+        for (const record of records) for (const el of record.addedNodes) {
+          if (!(el instanceof HTMLElement) || !el.dataset.transfer) continue
+          const values = transfers[el.dataset.transfer] ??= []
+          values.push(Number(el.dataset.value))
+        }
+      }).observe(document.body, { childList: true, subtree: true })
+      return transfers
+    })
+    await button(page, '开始游戏').click()
+    await expect(button(page, '跟注 10')).toBeVisible()
+    await expect.poll(() => flights.jsonValue()).toEqual({ wager: [5, 5, 5, 5, 5, 5] })
+    const stack = page.locator('.my-profile .chip-stack')
+    await expect(stack.locator('image')).toHaveCount(13)
+    await expect(stack.locator('image[data-value="5"]')).toHaveCount(3)
+    await button(page, '跟注 10').click()
+    await expect(stack.locator('image')).toHaveCount(11)
+    await expect.poll(() => flights.jsonValue()).toEqual({ wager: Array(8).fill(5) })
+    await button(guest, '过牌').click()
+    await button(guest, '下注').click()
+    await button(guest, '下注至 20').click()
+    await button(page, '弃牌').click()
+    await expect.poll(() => flights.jsonValue()).toEqual({
+      wager: Array(12).fill(5), refund: Array(4).fill(5), award: [25, 5, 5, 5],
+    })
+    await expect(page.locator('.flying-chip')).toHaveCount(0)
+    await expect(page.locator('.seat .chip-stack')).toHaveAttribute('data-amount', '2020')
+    await expect.poll(() => payouts.slice().sort()).toEqual(['guest-win', 'host-chip'])
+  } finally {
+    await guest.close()
+  }
+})
+test('players gift chips in the lobby, during a hand, and after settlement', async ({ browser, page }) => {
+  await page.setViewportSize({ width: 568, height: 320 })
+  const second = await browser.newPage({ viewport: { width: 844, height: 390 } })
+  const change = (p: Page, amount: string) => p.locator('.chip-delta').filter({ hasText: amount })
+  try {
+    const code = await create(page, '2,000')
+    await page.getByLabel('下一手间隔').selectOption('0')
+    await join(second, code)
+    const hostName = await page.locator('.entry.own .identity strong').innerText()
+
+    await button(page, '赠送筹码给 青柠').click()
+    await expect(dialog(page)).toContainText('青柠')
+    await page.getByLabel('筹码数量').fill('2000')
+    await expect(button(page, '确认赠送')).toBeDisabled()
+    await page.getByLabel('筹码数量').fill('300')
+    await button(page, '确认赠送').click()
+    await expect(page.locator('.lobby .flying-chip').first()).toBeAttached()
+    await Promise.all([page, second].flatMap((p) => [
+      expect(change(p, '−300')).toBeVisible(),
+      expect(change(p, '+300')).toBeVisible(),
+    ]))
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(second.getByRole('alert')).toHaveCount(0)
+    await expect(page.locator('.entry.own')).toContainText('1,700')
+    await expect(second.locator('.entry.own')).toContainText('2,300')
+
+    await button(page, '开始游戏').click()
+    await expect(button(page, '跟注 10')).toBeVisible()
+    await expect(page.locator('.chip-delta')).toHaveCount(0)
+    await button(page, '查看 青柠').click()
+    await button(page, '赠送筹码').click()
+    await expect(dialog(page).getByRole('progressbar')).toHaveCount(0)
+    await expect(page.locator('.hero-cards .turn-fuse')).toBeHidden()
+    await page.getByLabel('筹码数量').fill('50')
+    await button(page, '确认赠送').click()
+    await Promise.all([
+      expect(change(page, '−50')).toBeVisible(),
+      expect(change(second, '+50')).toBeVisible(),
+    ])
+    await expect(page.locator('.my-profile .balance')).toHaveText('1,640')
+    await expect(second.locator('.my-profile .balance')).toHaveText('2,330')
+    await expect(page.locator('.pot')).toHaveText('30')
+    await expect(button(page, '跟注 10')).toBeVisible()
+    await button(page, '弃牌').click()
+    await expect(second.locator('.my-profile')).toHaveClass(/won/)
+    await expect(button(second, '查看 青柠')).toHaveAccessibleDescription(/本手赢得/)
+    await Promise.all([
+      expect(change(second, '−10')).toBeVisible(),
+      expect(change(second, '+10')).toBeVisible(),
+    ])
+    await expect(second.locator('.chip-delta')).toHaveCount(0)
+    await button(second, '查看 ' + hostName).click()
+    await button(second, '赠送筹码').click()
+    await second.getByLabel('筹码数量').fill('100')
+    await button(second, '确认赠送').click()
+    await expect(page.locator('.game .flying-chip').first()).toBeAttached()
+    await Promise.all([
+      expect(change(page, '+100')).toBeVisible(),
+      expect(change(second, '−100')).toBeVisible(),
+    ])
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(page.locator('.my-profile .balance')).toHaveText('1,740')
+    await expect(second.locator('.my-profile .balance')).toHaveText('2,260')
+  } finally {
+    await second.close()
+  }
+})
+async function checkLiveEffects(player: Page, street: number) {
+  await expect(player.locator('.board .face:visible')).toHaveCount(street, { timeout: 10000 })
+  const rank = Number(await player.locator('.face[data-hand-rank]').first().getAttribute('data-hand-rank'))
+  await expect(player.locator('.my-state')).not.toContainText(HAND_NAMES[rank])
+  const effect = ['01-silver', '02-foil', '02-foil', '03-rainbow', '06-glitch',
+    '04-starry', '10-ink', '05-fire', '07-orbit', '08-gold'][rank]
+  const count = [1, 2, 4, 3, 5, 5, 5, 4, 5, 5][rank]
+  await expect(player.locator('.felt')).toHaveAttribute('data-rank', String(rank || -1))
+  const hits = player.locator(`.face[data-hand-rank="${rank}"] .hand-hit[data-phase="loop"][data-effect="${effect}"]`)
+  await expect(hits).toHaveCount(count)
+  await expect(player.locator('.hand-hit')).toHaveCount(count)
+  await expect(player.locator('.seat .hand-hit')).toHaveCount(0)
+  const first = hits.first()
+  await expect(first).toBeVisible()
+  if (rank === 2) {
+    const delays = await hits.evaluateAll(nodes => nodes.map(node => getComputedStyle(node, '::before').animationDelay))
+    expect(delays).toEqual(['0s', '0s', '0s', '0s'])
+  }
+  const dimensions = await first.evaluate(async (node) => {
+    const url = getComputedStyle(node, '::before').backgroundImage
+    const image = new Image()
+    image.src = url.slice(5, -2)
+    await image.decode()
+    return [image.naturalWidth, image.naturalHeight]
+  })
+  expect(dimensions).toEqual([2304, 192])
+  const frame = () => first.evaluate((node) => {
+    const style = getComputedStyle(node, '::before')
+    return style.backgroundPosition + style.boxShadow
+  })
+  const start = await frame()
+  await expect.poll(frame).not.toBe(start)
+  return rank
+}
+
+test('showing both cards works out of turn and after a fold, only for this hand', async ({ browser, page }) => {
+  const guest = await browser.newPage({ viewport: { width: 568, height: 320 } })
+  try {
+    await join(guest, await create(page), '春风')
+    await expect(page.locator('.roster')).toContainText('春风')
+    await button(page, '开始游戏').click()
+    await expect(button(page, '跟注 10')).toBeVisible()
+    await expect(guest.locator('.inhand .card')).toHaveCount(2)
+    const cards = await guest.locator('.inhand .card').evaluateAll(nodes => nodes.map(n => n.ariaLabel))
+    await expect(page.locator('.reveal')).toHaveCount(0)
+    await button(guest, '亮牌').click()
+    await expect(button(guest, '已亮牌')).toBeDisabled()
+    await expect(page.locator('.reveal .card')).toHaveCount(2)
+    expect(await page.locator('.reveal .card').evaluateAll(nodes => nodes.map(n => n.ariaLabel))).toEqual(cards)
+    await expect(guest.locator('.reveal')).toHaveCount(0)
+    await expect(button(page, '跟注 10')).toBeEnabled()
+    await button(page, '弃牌').click()
+    for (const p of [page, guest]) {
+      await expect(p.getByRole('timer')).toHaveText('4 秒')
+      await expect(button(p, '下一手')).toHaveCount(0)
+    }
+    await button(page, '亮牌').click()
+    await expect(guest.locator('.reveal .card')).toHaveCount(2)
+    for (const p of [page, guest]) {
+      await expect(p.locator('.street')).toContainText('第 2 手', { timeout: 8000 })
+      await expect(button(p, '亮牌')).toBeEnabled()
+      await expect(p.locator('.reveal')).toHaveCount(0)
+    }
+  } finally {
+    await guest.close()
+  }
+})
+test('two guests, raise, call, reconnect, showdown and next hand', async ({ browser, page }) => {
+  const second = await browser.newPage({ viewport: { width: 844, height: 390 } })
+  const errors: string[] = []
+  for (const p of [page, second]) {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await watchBackgroundMusic(p)
+  }
+  for (const p of [page, second]) p.on('pageerror', (e) => errors.push(e.message))
+  const code = await create(page)
+  await join(second, code, '晨光')
+  await page.getByLabel('下一手间隔').selectOption('0')
+  await expect(second.locator('.room-settings')).toContainText('手动')
+  await expect(second.getByLabel('下一手间隔')).toHaveCount(0)
+  await expect(second.locator('.entry.own')).toContainText('经典小丑')
+  await expect(page.locator('.roster')).toContainText('晨光')
+  await button(page, '开始游戏').click()
+  const hole = page.locator('.inhand .card')
+  await expect(hole).toHaveCount(2)
+  const own = await hole.evaluateAll((nodes) => nodes.map((n) => n.ariaLabel))
+  await expect(second.locator('.seat .card')).toHaveCount(0)
+  await button(page, '加注').click()
+  const amount = page.getByLabel('加注金额')
+  await amount.fill('39')
+  await expect(amount).toHaveAttribute('aria-invalid', 'true')
+  await expect(button(page, '加注至 39')).toBeDisabled()
+  await expect(page.locator('#raise-amount-help')).toContainText('40–1,000')
+  await amount.fill('80')
+  await expect(page.locator('#raise-amount-help')).toContainText('本次投入 70')
+  await button(page, '加注至 80').click()
+  await button(second, '跟注 60').click()
+  await expect(page.locator('.board .card')).toHaveCount(3)
+  const flop = await Promise.all([checkLiveEffects(page, 3), checkLiveEffects(second, 3)])
+  for (const [index, p] of [page, second].entries()) {
+    const rank = flop[index]
+    const root = p.locator('html')
+    await checkRankMusic(p, rank)
+    await expect(root).toHaveAttribute('data-music-state', rank === 0 ? 'playing' : 'paused')
+  }
+  await page.reload()
+  await expect(hole).toHaveCount(2, { timeout: 10000 })
+  expect(await hole.evaluateAll((nodes) => nodes.map((n) => n.ariaLabel))).toEqual(own)
+  expect(await checkLiveEffects(page, 3)).toBe(flop[0])
+  for (let n = 0; n < 3; n++) {
+    await button(second, '过牌').click()
+    await button(page, '过牌').click()
+    if (n === 2) {
+      const lastCheck = page.locator('.game[data-settling] .my-profile [data-action="check"]')
+      await expect(lastCheck).toBeVisible()
+      await expect(page.locator('.game .won, .game .best-card')).toHaveCount(0)
+      await expect(button(page, '下一手')).toBeEnabled()
+      await page.evaluate(() => new Promise<void>((resolve, reject) => {
+        let start = 0
+        function sample(now: number) {
+          if (!document.querySelector('.game[data-settling]')) {
+            start ||= now
+            const hit = document.querySelector('.best-card .hand-hit[data-phase="loop"]')
+            if (!hit || getComputedStyle(hit).opacity !== '1') return reject(new Error('Missing showdown effect'))
+            if (now - start >= 2500) return resolve()
+          }
+          requestAnimationFrame(sample)
+        }
+        requestAnimationFrame(sample)
+      }))
+    }
+    if (n < 2) {
+      await Promise.all([checkLiveEffects(page, 4 + n), checkLiveEffects(second, 4 + n)])
+      await page.screenshot({ path: test.info().outputPath('host-' + (4 + n) + '.png') })
+      await second.screenshot({ path: test.info().outputPath('guest-' + (4 + n) + '.png') })
+    }
+  }
+  await expect(second.locator('.game .best-card')).toHaveCount(5)
+  const winningEffects = async (p: Page) => {
+    await expect(p.locator('.best-card')).toHaveCount(5)
+    const cards = p.locator('.best-card:has(.hand-hit[data-phase="loop"])')
+    await expect(cards.first()).toBeVisible()
+    await expect(p.locator('.face:not(.best-card) .hand-hit')).toHaveCount(0)
+    return cards.evaluateAll((nodes) => nodes.map((node) =>
+      node.getAttribute('aria-label') + ':' + node.getAttribute('data-hit-rank')).sort())
+  }
+  expect(await winningEffects(page)).toEqual(await winningEffects(second))
+  await expect(second.locator('html')).toHaveAttribute('data-music-state', 'playing')
+  await expect(second.locator('html')).not.toHaveAttribute('data-rank-music-state', 'playing')
+  await expect(second.locator('.community .information')).toHaveCount(0)
+  await expect(second.locator('.seat .reveal .card')).toHaveCount(2)
+  await second.locator('.seat').click()
+  await expect(second.locator('.seat-cards .card')).toHaveCount(2)
+  await button(second, '关闭').click()
+  await expect(page.locator('.pot')).toContainText('160')
+  await button(page, '牌局记录').click()
+  await expect(dialog(page)).toContainText('主池')
+  await button(page, '关闭').click()
+  await button(page, '下一手').click()
+  await expect(button(second, '跟注 10')).toBeVisible()
+  await button(second, '弃牌').click()
+  await expect(page.locator('.my-profile')).toHaveClass(/won/)
+  await expect(page.locator('.game .best-card')).toHaveCount(0)
+  await button(page, '返回房间').click()
+  await button(page, '离开房间').click()
+  await button(page, '离开').click()
+  await expect(button(second, '添加陪练')).toBeVisible()
+  await second.close()
+  expect(errors).toEqual([])
+})
+test('practice results return home and leave the previous online room available for manual rejoin', async ({ page }) => {
+  await setPracticeDeck(page, ['As', '7d', 'Ah', '2c', '5c', 'Ad', '8d', '9c', '6c', 'Kd', '3c', 'Ac'])
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const code = await create(page)
+  await button(page, '离开房间').click()
+  await button(page, '离开').click()
+  await button(page, '单人练习').click()
+  await button(page, '减少人数').click()
+  await button(page, '减少人数').click()
+  await button(page, '开始练习').click()
+  await button(page, '加注').click()
+  await button(page, '全下').click()
+  await button(page, '全下 2,000').click()
+  await expect(button(page, '补充筹码')).toBeVisible()
+  await expect(button(page, '返回房间')).toHaveCount(0)
+  await expect(button(page, '补码')).toBeVisible()
+  for (const [width, height, font, maxWidth] of [
+    [1440, 900, 22, 200],
+    [844, 390, 17, 145],
+    [740, 360, 16, 134],
+    [568, 320, 16, 116],
+  ]) {
+    await page.setViewportSize({ width, height })
+    const result = button(page, '返回大厅')
+    await expect(result).toHaveCSS('font-size', font + 'px')
+    const box = (await result.boundingBox())!
+    expect(box.width).toBeLessThanOrEqual(maxWidth)
+    if (height === 900) expect(box).toMatchObject({ width: 200, height: 56 })
+    const issues = await page.locator('.tools .tool, .room-tools .tool, .actions.after button').evaluateAll(nodes =>
+      nodes.filter(node => {
+        const rect = node.getBoundingClientRect()
+        const x = rect.left + rect.width / 2
+        const y = rect.top + rect.height / 2
+        return (node.matches('.actions.after button') && node.scrollWidth > node.clientWidth + 1) ||
+          [-21, 21].some(offset => !node.contains(document.elementFromPoint(x, y + offset)) ||
+            !node.contains(document.elementFromPoint(x + offset, y)))
+      }).map(node => node.getAttribute('aria-label') || node.textContent)
+    )
+    expect(issues, width + 'x' + height).toEqual([])
+  }
+  await button(page, '返回大厅').click()
+  await expect(button(page, '单人练习')).toBeVisible()
+  await expect(page.locator('.lobby')).toHaveCount(0)
+  await button(page, '重返房间 ' + code).click()
+  await expect(page.locator('.room-heading b')).toHaveText(code)
+})
+
+test('practice session, settings and keyboard dismissal', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 })
+  await page.goto('/')
+  await login(page)
+  await button(page, '游戏设置').click()
+  await page.getByRole('switch', { name: '动态效果' }).click()
+  await page.keyboard.press('Escape')
+  await expect(dialog(page)).not.toBeVisible()
+  await startPractice(page)
+  await expect(page.locator('.local-game')).toHaveText('单人练习')
+  await expect(page.locator('.code')).toHaveCount(0)
+  await expect(page.locator('.seat')).toHaveCount(3)
+  await button(page, '弃牌').click()
+  await expect(page.getByRole('timer')).toBeVisible({ timeout: 30000 })
+  await button(page, '练习设置').click()
+  await expect(page.locator('.entry')).toHaveCount(4)
+  await page.getByRole('button', { name: /^移除 / }).first().click()
+  await expect(page.locator('.entry')).toHaveCount(3)
+})
+
+test('practice chooses the seat count and redraws opponents for a new room', async ({ page }) => {
+  await page.goto('/')
+  await login(page)
+  const names = page.locator('.seat .player-name')
+  for (const [roll, opponent] of [[0.999, '黑桃七'], [0, '薄荷汽水']] as const) {
+    await page.evaluate((roll) => { Math.random = () => roll }, roll)
+    await button(page, '单人练习').click()
+    const fewer = button(page, '减少人数')
+    await fewer.click()
+    await fewer.click()
+    await expect(fewer).toBeDisabled()
+    await expect(dialog(page)).toContainText('你和 1 位随机陪练')
+    await button(page, '开始练习').click()
+    await expect(names).toHaveText([opponent])
+    await button(page, '弃牌').click()
+    await expect(page.locator('.street')).toContainText('第 2 手', { timeout: 8000 })
+    await expect(names).toHaveText([opponent])
+    await button(page, '离开房间').click()
+    await button(page, '离开').click()
+  }
+
+  await button(page, '单人练习').click()
+  const more = button(page, '增加人数')
+  for (let i = 4; i < MAX_SEATS; i++) await more.click()
+  await expect(more).toBeDisabled()
+  await button(page, '开始练习').click()
+  await expect(names).toHaveCount(MAX_SEATS - 1)
+  expect((await names.allTextContents()).sort()).toEqual(
+    ['黑桃七', '薄荷汽水', '日落', '月光', '小红帽', '绿豆冰', '大橘'].sort(),
+  )
+})
+
+async function dealPracticeHand(page: Page, flopCard: string) {
+  const prefix = ['2s', '3s', '4s', 'As', '2h', '3h', '4h', 'Kd', '5c', flopCard, '8d', '9c', '6c', 'Ad', '7c', 'Ac']
+  await setPracticeDeck(page, prefix)
+}
+
+test('flopped flush starts the glass theme from its first beat', async ({ page }) => {
+  await watchBackgroundMusic(page)
+  await setPracticeDeck(page, ['2s', '3s', '4s', 'As', '2h', '3h', '4h', 'Ks', '5c', 'Js', '8s', '6s'])
+  await page.goto('/')
+  await login(page)
+  await startPractice(page)
+  await button(page, '跟注 20').click()
+  expect(await checkLiveEffects(page, 3)).toBe(5)
+  await checkRankMusic(page, 5)
+  expect(Number(await page.locator('html').getAttribute('data-rank-music-loop-end'))).toBeCloseTo(32 * 60 / 116, 2)
+})
+
+test('two pair uses the same synchronized foil on both pairs', async ({ page }) => {
+  await watchBackgroundMusic(page)
+  await setPracticeDeck(page, ['2s', '3s', '4s', 'As', '2h', '3h', '4h', 'Kd', '5c', 'Ah', '8d', '9c', '6c', 'Kc'])
+  await page.goto('/')
+  await login(page)
+  await startPractice(page)
+  await button(page, '跟注 20').click()
+  expect(await checkLiveEffects(page, 3)).toBe(1)
+  await checkRankMusic(page, 1)
+  await button(page, '过牌').click()
+  expect(await checkLiveEffects(page, 4)).toBe(2)
+  await checkRankMusic(page, 2)
+})
+
+test('high card marks only the ace with a star before the first pair on the turn', async ({ page }) => {
+  await dealPracticeHand(page, 'Jh')
+  await watchBackgroundMusic(page)
+  const cues: string[] = []
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/sounds/hand-')) cues.push(path)
+  })
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await page.goto('/')
+  await login(page)
+  await startPractice(page)
+  await button(page, '跟注 20').click()
+  expect(await checkLiveEffects(page, 3)).toBe(0)
+  await expect(page.locator('.face[data-hit-rank="0"]')).toHaveAttribute('aria-label', 'A♠')
+  await checkRankMusic(page, 0)
+  await expect(page.locator('html')).toHaveAttribute('data-music-starts', '1')
+  await page.screenshot({ path: test.info().outputPath('high-card.png') })
+  await button(page, '过牌').click()
+  expect(await checkLiveEffects(page, 4)).toBe(1)
+  await expect(page.locator('.inhand .hand-hit[data-effect="02-foil"]')).toBeVisible()
+  await expect(page.locator('.hand-hit[data-effect="01-silver"]')).toHaveCount(0)
+  await checkRankMusic(page, 1)
+  expect(cues).toEqual(['/sounds/hand-1.wav'])
+  await page.screenshot({ path: test.info().outputPath('first-pair.png') })
+})
+
+test('made hands animate their contributing cards and play a different cue when they improve', async ({ page }) => {
+  await dealPracticeHand(page, 'Ah')
+  await watchBackgroundMusic(page)
+  const cues: string[] = []
+  page.on('request', (request) => {
+    const cue = new URL(request.url()).pathname.match(/^\/sounds\/(hand-\d+)\.wav$/)?.[1]
+    if (cue) cues.push(cue)
+  })
+  await page.goto('/')
+  await login(page)
+  await startPractice(page)
+  await expect(page.locator('.inhand .card')).toHaveCount(2)
+  await expect(page.locator('.card[data-hit-rank]')).toHaveCount(0)
+  const phases = await page.locator('.inhand .face[aria-label="A♠"]').evaluateHandle((card) => {
+    const log: string[] = []
+    new MutationObserver(() => log.push(card.getAttribute('data-stage') ?? 'plain'))
+      .observe(card, { attributes: true, attributeFilter: ['data-stage'] })
+    return log
+  })
+  const firstFrame = await page.evaluateHandle(() => {
+    const started: Record<number, boolean> = {}
+    type Track = { _src: string; playing(): boolean }
+    const howler = (window as typeof window & { Howler: { _howls: Track[] } }).Howler
+    const board = document.querySelector('.board')!
+    // Observe the actual flip, independently of React's rank update.
+    new MutationObserver(() => {
+      const faces = board.querySelectorAll('.face')
+      for (const [index, rank] of [[0, 1], [3, 3], [4, 7]]) {
+        const face = faces[index]
+        if (rank in started || !face || getComputedStyle(face).visibility !== 'visible') continue
+        const hit = face.querySelector('.hand-hit')
+        started[rank] = !!hit && getComputedStyle(hit).visibility === 'visible' &&
+          getComputedStyle(hit).opacity === '1' && getComputedStyle(hit, '::before').animationName === 'hand-loop' &&
+          howler._howls.some(t => t._src === `/sounds/rank-music-${rank}.mp3` && t.playing())
+      }
+    }).observe(board, { subtree: true, attributes: true, attributeFilter: ['style'] })
+    return started
+  })
+  await button(page, '跟注 20').click()
+
+  for (const [rank, count] of [[1, 2], [3, 3], [7, 4]]) {
+    if (rank === 7) {
+      await page.waitForFunction(() => document.querySelector('.river-slot .back')?.checkVisibility({ visibilityProperty: true }), null, { timeout: 10000 })
+      await expect(page.locator('.river-slot .face')).toBeHidden()
+      await expect(page.locator('.felt')).toHaveAttribute('data-rank', '3')
+      await checkRankMusic(page, 3)
+      await expect(page.locator('.river-slot .face')).toBeVisible()
+      await expect(page.locator('.river-slot .back')).toBeHidden()
+    }
+    await expect(page.locator('.board .face:visible')).toHaveCount(rank === 1 ? 3 : rank === 3 ? 4 : 5, { timeout: 10000 })
+    const made = page.locator(`.card[data-hit-rank="${rank}"]`)
+    await expect(made.locator('.hand-hit')).toHaveCount(count)
+    await expect(made.locator('[data-phase="loop"]')).toHaveCount(count)
+    await checkRankMusic(page, rank)
+    expect(await firstFrame.evaluate((started, rank) => started[rank], rank)).toBe(true)
+    await expect(page.locator('.inhand .hand-hit')).toBeVisible()
+    expect(await phases.evaluate((log) => log.splice(0))).toEqual(rank === 1 ? ['loop'] : ['plain', 'loop'])
+    await expect(made.locator('.hand-hit').first()).toHaveAttribute('data-effect',
+      rank === 1 ? '02-foil' : rank === 3 ? '03-rainbow' : '05-fire')
+    await page.screenshot({ path: test.info().outputPath('hand-' + rank + '.png') })
+    if (rank === 7) {
+      await page.setViewportSize({ width: 844, height: 390 })
+      await page.screenshot({ path: test.info().outputPath('mobile-quads.png') })
+    }
+    await expect(page.locator('.card[data-hand-rank]')).toHaveCount(5)
+    await expect(page.getByRole('img', { name: 'K♦', exact: true })).not.toHaveAttribute('data-hit-rank')
+    if (rank < 7) await button(page, '过牌').click()
+  }
+  await expect.poll(() => cues).toEqual(['hand-1', 'hand-3', 'hand-7'])
+  await button(page, '游戏设置').click()
+  await page.getByRole('switch', { name: '动态效果' }).click()
+  await expect(page.locator('.hand-hit')).toHaveCount(0)
+  await expect(page.locator('.card[data-hit-rank="7"]')).toHaveCount(4)
+})
+
+test('the felt follows confirmed hands and returns to default on the next deal', async ({ page }) => {
+  await dealPracticeHand(page, 'Ah')
+  await page.goto('/')
+  await login(page)
+  await startPractice(page)
+  const felt = page.locator('.felt')
+  await expect(felt).toHaveAttribute('data-rank', '-1')
+  await button(page, '跟注 20').click()
+  for (const rank of ['1', '3', '7']) {
+    await expect(felt).toHaveAttribute('data-rank', rank, { timeout: 12000 })
+    await button(page, '过牌').click()
+  }
+  await expect(page.getByRole('timer')).toBeVisible({ timeout: 20000 })
+  await expect(felt).toHaveAttribute('data-rank', '7')
+  await expect(page.locator('.street')).toContainText('第 2 手', { timeout: 8000 })
+  await expect(page.locator('.board .face')).toHaveCount(0)
+  await expect(felt).toHaveAttribute('data-rank', '-1')
+})
+
+async function checkRankMusic(page: Page, rank: number) {
+  const root = page.locator('html')
+  if (rank === 0) {
+    await expect(root).toHaveAttribute('data-music-state', 'playing')
+    await expect(root).not.toHaveAttribute('data-rank-music-state', 'playing')
+    return
+  }
+  await expect.poll(() => page.evaluate(() => {
+    type Track = { _src: string; playing(): boolean }
+    const tracks = (window as typeof window & { Howler: { _howls: Track[] } }).Howler._howls
+    return tracks.filter(t => t._src.includes('/rank-music-') && t.playing()).map(t => t._src)
+  })).toEqual([`/sounds/rank-music-${rank}.mp3`])
+  await expect(root).toHaveAttribute('data-rank-music-state', 'playing')
+  await expect(root).toHaveAttribute('data-rank-music-offset', '0')
+}
+
+async function watchBackgroundMusic(page: Page) {
+  await page.addInitScript(() => {
+    const source = AudioBufferSourceNode.prototype
+    const start = source.start
+    const stop = source.stop
+    const prefix = (node: AudioBufferSourceNode) => {
+      if (!node.loop) return
+      const length = node.buffer?.duration ?? 0
+      if (length === 96) return 'music'
+      if (length > 15.5 && length < 21) return 'rankMusic'
+      if (length >= 11 && length <= 13) return 'allInMusic'
+      if (length === 24) return 'moonMusic'
+      if (length === 15) return 'neonMusic'
+    }
+    let lastRank: AudioBufferSourceNode | undefined
+    source.start = function (when?, offset?, duration?) {
+      start.call(this, when, offset, duration)
+      const name = prefix(this)
+      if (name) {
+        const data = document.documentElement.dataset
+        if (name === 'rankMusic') lastRank = this
+        const previous = Number(data[`${name}Starts`])
+        data[`${name}Starts`] = String((previous || 0) + 1)
+        data[`${name}State`] = 'playing'
+        data[`${name}Offset`] = String(offset ?? 0)
+        data[`${name}LoopEnd`] = String(this.loopEnd)
+        if (name === 'music') {
+          const started = this.context.currentTime
+          Object.defineProperty(document.documentElement, 'musicElapsed', {
+            configurable: true,
+            get: () => this.context.currentTime - started,
+          })
+        }
+      }
+    }
+    source.stop = function (when?) {
+      const name = prefix(this)
+      if (name && (name !== 'rankMusic' || lastRank === this)) {
+        document.documentElement.dataset[`${name}State`] = 'paused'
+      }
+      stop.call(this, when)
+    }
+  })
+}
+test('master volume updates live and persists across mute and reload', async ({ page }) => {
+  const slider = page.getByRole('slider', { name: '总音量' })
+  const sound = page.getByRole('switch', { name: '游戏声音' })
+  const gain = () => page.evaluate(() =>
+    (window as typeof window & { Howler: { masterGain: GainNode } }).Howler.masterGain.gain.value
+  )
+  await page.goto('/')
+  await login(page)
+  await expect(button(page, '加入房间')).toBeVisible()
+  await button(page, '游戏设置').click()
+  await expect(slider).toHaveValue('100')
+  await slider.fill('35')
+  await expect.poll(gain).toBeCloseTo(0.35)
+  await slider.fill('0')
+  await expect(sound).not.toBeChecked()
+  await expect.poll(gain).toBe(0)
+  await sound.check()
+  await expect(slider).toHaveValue('35')
+  await expect.poll(gain).toBeCloseTo(0.35)
+  await page.reload()
+  await button(page, '游戏设置').click()
+  await expect(slider).toHaveValue('35')
+  await expect.poll(gain).toBeCloseTo(0.35)
+})
+test('control sounds and music have independent live levels and persist across reload', async ({ page }) => {
+  const level = (name: string) => page.evaluate((name) => {
+    type Track = { _src: string; volume(id: number): number; _sounds: { _id: number }[] }
+    const tracks = (window as typeof window & { Howler: { _howls: Track[] } }).Howler._howls
+    const track = tracks.find(t => t._src === '/sounds/' + name + '.wav')
+    return track?._sounds[0] && track.volume(track._sounds[0]._id)
+  }, name)
+  const effects = page.getByRole('slider', { name: '音效音量' })
+  const music = page.getByRole('slider', { name: '音乐音量' })
+  await page.goto('/')
+  await login(page)
+  await expect(page.locator('.profile')).toBeVisible()
+  await button(page, '游戏设置').click()
+  await expect.poll(() => level('table-music')).toBeCloseTo(0.26)
+  const buttonLevel = await level('button')
+  expect(buttonLevel).toBeGreaterThan(0)
+  const starts = await page.evaluateHandle(() => {
+    const count = { effects: 0 }
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (!this.loop && this.buffer && this.buffer.length > 1) count.effects++
+      start.apply(this, args)
+    }
+    return count
+  })
+  await button(page, '保存地址').hover()
+  await button(page, '关闭').hover()
+  expect(await starts.jsonValue()).toEqual({ effects: 0 })
+  await effects.fill('0')
+  await expect.poll(() => level('button')).toBe(0)
+  await expect.poll(() => level('table-music')).toBeCloseTo(0.26)
+  await button(page, '关闭').click()
+  await button(page, '游戏设置').click()
+  await music.fill('0')
+  expect(await starts.jsonValue()).toEqual({ effects: 0 })
+  await effects.fill('40')
+  await button(page, '关闭').click()
+  await expect.poll(() => starts.evaluate(s => s.effects)).toBeGreaterThan(0)
+  await button(page, '游戏设置').click()
+  await expect.poll(() => level('button')).toBeCloseTo(buttonLevel! * 0.4)
+  await expect.poll(() => level('table-music')).toBe(0)
+  await music.fill('60')
+  await page.reload()
+  await expect(page.locator('.profile')).toBeVisible()
+  await button(page, '游戏设置').click()
+  await expect(effects).toHaveValue('40')
+  await expect(music).toHaveValue('60')
+  await expect.poll(() => level('button')).toBeCloseTo(buttonLevel! * 0.4)
+  await expect.poll(() => level('table-music')).toBeCloseTo(0.26 * 0.6)
+})
+test('login settings persist and background music continues into the lobby', async ({ page }) => {
+  await page.setViewportSize({ width: 568, height: 320 })
+  await watchBackgroundMusic(page)
+  await page.goto('/')
+  const root = page.locator('html')
+  const title = page.locator('.login .wordmark')
+  await expect(title).toBeVisible()
+  expect(await title.evaluate(el => el.getBoundingClientRect().right <
+    document.querySelector('.login .tools')!.getBoundingClientRect().left)).toBe(true)
+  await button(page, '游戏设置').click()
+  await expect(root).toHaveAttribute('data-music-state', 'playing')
+  await page.getByRole('slider', { name: '音乐音量' }).fill('42')
+  await page.getByRole('switch', { name: '动态效果' }).uncheck()
+  await button(page, '关闭').click()
+  await button(page, '静音').click()
+  await expect(root).toHaveAttribute('data-music-state', 'paused')
+  await page.reload()
+  await button(page, '开启声音').click()
+  await expect(root).toHaveAttribute('data-music-state', 'playing')
+  await login(page)
+  await expect(page.locator('.profile')).toBeVisible()
+  await expect(root).toHaveAttribute('data-music-starts', '1')
+  await button(page, '游戏设置').click()
+  await expect(page.getByRole('slider', { name: '音乐音量' })).toHaveValue('42')
+  await expect(page.getByRole('switch', { name: '动态效果' })).not.toBeChecked()
+})
+
+test('background music starts on login and keeps its place across screens and toggles', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 })
+  await watchBackgroundMusic(page)
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('poker-prefs')) {
+      localStorage.setItem('poker-prefs', JSON.stringify({ sound: true, crt: true, motion: true }))
+    }
+  })
+  const root = page.locator('html')
+  const music = page.getByRole('switch', { name: '背景音乐' })
+  const themes = page.getByRole('combobox', { name: '常规曲目' })
+  await page.goto('/')
+  await page.getByLabel('用户名', { exact: true }).click()
+  await expect(root).toHaveAttribute('data-music-state', 'playing')
+  await login(page)
+  await expect(page.locator('.profile')).toBeVisible()
+  for (const p of [page, await page.context().browser()!.newPage()]) {
+    try {
+      const muted = await p.evaluate(async () => {
+        const ctx = new AudioContext()
+        const output = ctx.destination
+        const muted = output instanceof GainNode && output.gain.value === 0
+        void ctx.close()
+        return muted
+      })
+      expect(muted).toBe(true)
+    } finally {
+      if (p !== page) await p.close()
+    }
+  }
+  await expect(button(page, '游戏设置')).toBeVisible()
+  await expect(root).toHaveAttribute('data-music-starts', '1')
+  await button(page, '游戏设置').click()
+  await expect(music).toBeChecked()
+  await expect(root).toHaveAttribute('data-music-state', 'playing')
+  expect(Number(await root.getAttribute('data-music-loop-end'))).toBeCloseTo(96, 2)
+  await page.waitForFunction(() => (document.documentElement as HTMLElement & { musicElapsed: number }).musicElapsed > 0.05)
+  await music.uncheck()
+  await expect(root).toHaveAttribute('data-music-state', 'paused')
+  await expect(page.getByRole('switch', { name: '游戏声音' })).toBeChecked()
+  await music.check()
+  await expect(root).toHaveAttribute('data-music-state', 'playing')
+  expect(Number(await root.getAttribute('data-music-offset'))).toBeGreaterThan(0)
+  await button(page, '关闭').click()
+  await startPractice(page)
+  await expect(page.locator('.inhand .card')).toHaveCount(2)
+  await expect(root).toHaveAttribute('data-music-starts', '2')
+  await button(page, '静音').click()
+  await expect(root).toHaveAttribute('data-music-state', 'paused')
+  await button(page, '开启声音').click()
+  await expect(root).toHaveAttribute('data-music-starts', '3')
+  await button(page, '游戏设置').click()
+  await expect(themes).toHaveValue('table-music')
+  await themes.selectOption('moonlight-music')
+  await expect(root).toHaveAttribute('data-moon-music-state', 'playing')
+  await themes.selectOption('neon-music')
+  await expect(root).toHaveAttribute('data-neon-music-state', 'playing')
+  await expect(root).toHaveAttribute('data-moon-music-state', 'paused')
+  await music.uncheck()
+  await page.reload()
+  await button(page, '游戏设置').click()
+  await expect(music).not.toBeChecked()
+  await expect(themes).toHaveValue('neon-music')
+  expect(await root.getAttribute('data-music-starts')).toBeNull()
+  await music.check()
+  await expect(root).toHaveAttribute('data-neon-music-state', 'playing')
+})
+test('cached practice starts offline, settles and accepts a second hand',async({page,context,browserName})=>{
+  const sockets:string[]=[]
+  page.on('websocket',socket=>sockets.push(socket.url()))
+  const origin=createServer(async (req,res)=>{
+    const served=await fetch('http://127.0.0.1:26580'+req.url, { method: req.method, body: req.method === 'POST' ? await new Response(req as any).text() : undefined })
+    res.writeHead(served.status,{'content-type':served.headers.get('content-type')||'text/plain','cache-control':'no-store'})
+    res.end(Buffer.from(await served.arrayBuffer()))
+  })
+  origin.listen(0,'127.0.0.1')
+  await once(origin,'listening')
+  const url='http://127.0.0.1:'+(origin.address() as AddressInfo).port
+  try{
+    await page.goto(url)
+    await login(page)
+    await expect(page.locator('.profile')).toBeVisible()
+    await page.evaluate(async()=>{ await navigator.serviceWorker.ready })
+    await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller))
+  }finally{
+    origin.closeAllConnections()
+    await new Promise<void>(done=>origin.close(()=>done()))
+  }
+  if(browserName==='chromium')await context.setOffline(true)
+  try{
+    await page.reload({waitUntil:'domcontentloaded'})
+    await startPractice(page)
+    await expect(page.locator('.inhand .card')).toHaveCount(2)
+    await button(page,'弃牌').click()
+    await expect(page.getByRole('timer')).toBeVisible({timeout:20000})
+    await expect(page.locator('.street')).toContainText('第 2 手', { timeout: 8000 })
+    expect(sockets).toEqual([])
+    const cachePaths=await page.evaluate(async()=> {
+      const names=await caches.keys()
+      const cache=await caches.open(names.find(name=>name.startsWith('deveek-static-'))!)
+      return (await cache.keys()).map(r=>new URL(r.url).pathname)
+    })
+    expect(cachePaths).toContain('/index.html')
+    expect(cachePaths).toContain('/sounds/table-music.wav')
+    expect(cachePaths).toContain('/sounds/all-in-music.wav')
+    expect(cachePaths).toContain('/sounds/moonlight-music.wav')
+    expect(cachePaths).toContain('/sounds/neon-music.wav')
+    expect(cachePaths).not.toContain('/sounds/rank-music-0.mp3')
+    for (let i = 1; i < 10; i++) expect(cachePaths).toContain(`/sounds/rank-music-${i}.mp3`)
+    expect(cachePaths).toContain('/sounds/hand-0.wav')
+    expect(cachePaths).not.toContain('/sounds/hover.wav')
+    for (const name of ['button', 'tick', 'toggle', 'win', 'flip', 'joker', 'toss', 'splat', 'pop', 'boom']) {
+      expect(cachePaths).toContain('/sounds/' + name + '.wav')
+    }
+    expect(cachePaths.filter((path) => path.startsWith('/art/effects/'))).toHaveLength(9)
+    expect(cachePaths.every(p=>/^\/(assets\/|art\/|sounds\/|app.webmanifest|index.html)/.test(p))).toBe(true)
+  }finally{await context.setOffline(false)}
+})
+test('invalid code is recoverable', async ({ page }) => {
+  await join(page, '000000')
+  await expect(page.getByText('找不到房间，请核对房间号')).toBeVisible()
+  await expect(dialog(page)).toBeVisible()
+})
+test('a separately hosted client can use the server configured in settings', async ({ page }) => {
+  await page.goto('http://localhost:26580/')
+  await button(page, '服务器设置').click()
+  await page.getByLabel('服务器', { exact: true }).fill('http://127.0.0.1:26580')
+  await Promise.all([page.waitForEvent('load'), button(page, '保存地址').click()])
+  await login(page)
+  await expect(page.getByText('已连接', { exact: true })).toBeVisible()
+  await button(page, '创建房间').click()
+  await dialog(page).getByRole('button', { name: '创建房间' }).click()
+  await expect(page.locator('.room-heading b')).toHaveText(/^\d{6}$/)
+})
+test('eight seats fit on desktop and landscape phones', async ({ page }) => {
+  await create(page)
+  for (let i = 0; i < MAX_SEATS - 1; i++) await button(page, '添加陪练').click()
+  await expect(page.locator('.entry')).toHaveCount(MAX_SEATS)
+  await expect(button(page, '添加陪练')).toBeDisabled()
+  for (const [width, height] of [[844, 390], [667, 375]]) {
+    await page.setViewportSize({ width, height })
+    await expect(page.locator('.entry').last()).toBeInViewport({ ratio: 1 })
+    await expect(page.locator('.identity > span').evaluateAll((labels) =>
+      labels.every((label) => label.scrollWidth <= label.clientWidth),
+    )).resolves.toBe(true)
+  }
+  await button(page, '开始游戏').click()
+  await expect(page.locator('.seat')).toHaveCount(MAX_SEATS - 1)
+  await expect(page.locator('.street')).toContainText('第 1 手')
+  for (const [width, height] of [
+    [1440, 900],
+    [1024, 768],
+    [844, 390],
+    [667, 375],
+    [568, 320],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await page.waitForTimeout(100)
+    const outside = await page.evaluate(() => {
+      const els = Array.from(
+        document.querySelectorAll('.seat,.hero-seat,.actions,.tools,.room-tools,.community'),
+      )
+      const boxes = els.map((el) => el.getBoundingClientRect())
+      const issues: string[] = []
+      boxes.forEach((b, i) => {
+        if (b.left < 0 || b.top < 0 || b.bottom > innerHeight || b.right > innerWidth)
+          issues.push(els[i].className + ' clipped')
+        for (let j = 0; j < i; j++) {
+          const c = boxes[j]
+          if (
+            Math.min(c.right, b.right) - Math.max(c.left, b.left) > 1 &&
+            Math.min(c.bottom, b.bottom) - Math.max(c.top, b.top) > 1
+          )
+            issues.push(els[i].className + ' vs ' + els[j].className)
+        }
+      })
+      return issues
+    })
+    expect.soft(outside, width + 'x' + height).toEqual([])
+  }
+})
+test('pixel backdrop renders and responds to motion setting', async ({ page }) => {
+  await page.goto('/')
+  await login(page)
+  await page.waitForSelector('.felt canvas')
+  await page.waitForTimeout(400)
+  const region = { x: 0, y: 120, width: 100, height: 160 }
+  const a = await page.screenshot({ clip: region })
+  await page.waitForTimeout(520)
+  const b = await page.screenshot({ clip: region })
+  expect(a.equals(b)).toBe(false)
+  await button(page, '游戏设置').click()
+  await page.getByRole('switch', { name: '动态效果' }).click()
+  await button(page, '关闭').click()
+  await page.waitForTimeout(400)
+  const c = await page.screenshot({ clip: region })
+  await page.waitForTimeout(520)
+  expect((await page.screenshot({ clip: region })).equals(c)).toBe(true)
+})
+
+test('skill room drafts private choices before dealing and keeps selections for the next hand', async ({ browser, page }) => {
+  const guest = await browser.newPage({ viewport: { width: 844, height: 390 } })
+  try {
+    await page.setViewportSize({ width: 568, height: 320 })
+    await page.goto('/')
+    await button(page, '选择小丑').click()
+    await button(page, '红蓝戏法').click()
+    await login(page, 'test_8924')
+    await expect(page.locator('.profile img')).toHaveAttribute('src', '/art/scarlet.png')
+    await button(page, '创建房间').click()
+    await button(page, '超级模式').click()
+    await expect(button(page, '3 秒')).toHaveAttribute('aria-pressed', 'true')
+    await button(page, '5 秒').click()
+    await dialog(page).getByRole('button', { name: '创建房间' }).click()
+    const code = await page.locator('.room-heading b').innerText()
+    await join(guest, code, '落雪')
+    await expect(page.locator('.roster')).toContainText('落雪')
+    await expect(page.locator('.room-settings')).toContainText('超级模式')
+    await button(page, '开始游戏').click()
+    const choices = (p: Page) => p.getByRole('dialog', { name: '选择本局小丑' }).locator('.joker-draft button')
+    await expect(choices(page)).toHaveCount(3)
+    await expect(choices(guest)).toHaveCount(3)
+    await expect(guest.locator('.joker-draft-note .timer')).toBeVisible()
+    const list = page.locator('.joker-draft')
+    const timer = page.locator('.joker-draft-note .timer')
+    const timerBefore = await timer.boundingBox()
+    await list.evaluate((el) => { el.scrollTop = el.scrollHeight })
+    expect(await timer.boundingBox()).toEqual(timerBefore)
+    expect(await list.evaluate((el) => el.scrollWidth)).toBe(await list.evaluate((el) => el.clientWidth))
+    const hostOffer = await choices(page).evaluateAll((buttons) => buttons.map((b) => b.getAttribute('aria-label')))
+    expect(new Set(hostOffer).size).toBe(3)
+    expect(hostOffer).not.toContain('选择 经典小丑')
+    await page.reload()
+    await expect(choices(page)).toHaveCount(3)
+    expect(await choices(page).evaluateAll((buttons) => buttons.map((b) => b.getAttribute('aria-label')))).toEqual(hostOffer)
+    const hostPortrait = await choices(page).last().locator('img').getAttribute('src')
+    const guestPortrait = await choices(guest).first().locator('img').getAttribute('src')
+    await choices(page).last().click()
+    await expect(page.getByRole('dialog', { name: '选择本局小丑' })).toHaveCount(0)
+    await expect(page.locator('.lobby-actions')).toContainText('等待 1 位玩家选择小丑')
+    await expect(page.locator('.inhand .card')).toHaveCount(0)
+    await choices(guest).first().click()
+    await expect(page.locator('.my-profile .avatar')).toHaveAttribute('src', hostPortrait!)
+    await expect(guest.locator('.my-profile .avatar')).toHaveAttribute('src', guestPortrait!)
+    await expect(page.locator('.inhand .card')).toHaveCount(2)
+    await button(page, '弃牌').click()
+    await expect(guest.getByRole('timer')).toHaveText('5 秒')
+    await expect(button(guest, '跟注 10')).toBeVisible({ timeout: 8000 })
+    await expect(page.getByRole('dialog', { name: '选择本局小丑' })).toHaveCount(0)
+    await expect(page.locator('.my-profile .avatar')).toHaveAttribute('src', hostPortrait!)
+
+    const id = hostPortrait!.split('/').at(-1)!.replace('.png', '') as SkillJoker
+    await button(guest, '跟注 10').click()
+    await button(page, '过牌').click()
+    const river = ['spade', 'diamond', 'mime'].includes(id)
+    if (river || ['moon', 'prism', 'clock', 'sundae', 'blaze'].includes(id)) {
+      await button(page, '过牌').click()
+      await button(guest, '过牌').click()
+    }
+    if (river) {
+      await button(page, '过牌').click()
+      await button(guest, '过牌').click()
+    }
+    if (river || id === 'blaze') {
+      await button(page, '过牌').click()
+      await button(guest, '下注').click()
+      await button(guest, '下注至 20').click()
+    }
+    await button(page, '发动 · ' + JOKER_SKILLS[id].name).click()
+    if (id === 'lulu') {
+      await page.locator('.joker-hole-options button').first().click()
+      await button(page, '下注至 20').click()
+      await button(guest, '亮牌跟注 20').click()
+      await guest.locator('.joker-hole-options button').last().click()
+      await expect(page.locator('.seat .reveal .card')).toHaveCount(1)
+    } else if (['heart', 'mask', 'diamond', 'captain', 'arcade', 'pond', 'honey'].includes(id)) {
+      await page.locator('.joker-options button').first().click()
+    } else if (id === 'duo' || id === 'glacier') {
+      await button(page, '发动并过牌').click()
+    } else {
+      await button(page, '确认发动').click()
+    }
+    await expect(guest.locator('.joker-feedback')).toBeVisible()
+    if (['mint', 'moon', 'sakura', 'arcade', 'clock', 'honey', 'orbit', 'blaze'].includes(id)) {
+      await expect(page.locator('.joker-feedback')).toContainText('仅自己可见')
+      await expect(guest.locator('.joker-feedback')).not.toContainText('仅自己可见')
+      if (id !== 'blaze') await expect(guest.locator('.joker-feedback')).toHaveText(new RegExp('· ' + JOKER_SKILLS[id].name + '$'))
+    }
+  } finally {
+    await guest.close()
+  }
+})
+
+test('each poker move animates the acting Joker and plays its own sound', async ({ browser, page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.setViewportSize({ width: 844, height: 390 })
+  const guest = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'no-preference' })
+  const sounds = new Set<string>()
+  page.on('request', (request) => {
+    const file = new URL(request.url()).pathname.match(/^\/sounds\/(\w+)\.wav$/)
+    if (file && ['xhr', 'media'].includes(request.resourceType())) sounds.add(file[1])
+  })
+  const effect = (seat: number) => page.locator(`[data-seat="${seat}"] .joker-art`)
+  const expectMove = async (seat: number, move: string) => {
+    await expect(effect(seat)).toHaveAttribute('data-action', move)
+    if (['raise', 'call', 'allin', 'fold'].includes(move)) {
+      const paint = effect(seat).locator('canvas.joker-paint')
+      await expect(paint).toBeVisible()
+      expect(await paint.evaluate((el: HTMLCanvasElement) =>
+        el.getContext('2d')!.getImageData(80, 80, 1, 1).data[3],
+      )).toBeGreaterThan(0)
+    }
+    await expect.poll(() => sounds.has(move)).toBe(true)
+  }
+  try {
+    const code = await create(page)
+    await join(guest, code, '长风')
+    await expect(page.locator('.entry')).toHaveCount(2)
+    await button(page, '开始游戏').click()
+    await button(page, '加注').click()
+    await page.getByLabel('加注金额').fill('80')
+    await button(page, '加注至 80').click()
+    await expectMove(0, 'raise')
+    await button(guest, '跟注 60').click()
+    await expectMove(1, 'call')
+    await button(guest, '过牌').click()
+    await expectMove(1, 'check')
+    expect(await effect(1).evaluate(el => parseFloat(getComputedStyle(el).animationDuration))).toBeGreaterThanOrEqual(0.7)
+    await button(page, '下注').click()
+    await button(page, '下注至 20').click()
+    await expectMove(0, 'bet')
+    expect(await effect(0).evaluate(el => parseFloat(getComputedStyle(el).animationDuration))).toBeGreaterThanOrEqual(0.7)
+    await button(guest, '加注').click()
+    await button(guest, '全下').click()
+    await button(guest, '全下 920').click()
+    await expectMove(1, 'allin')
+    if (test.info().project.use.browserName === 'chromium') {
+      await page.waitForTimeout(300)
+      await Promise.all([
+        page.screenshot({ path: 'release/previews/joker-allin.png' }),
+        guest.screenshot({ path: 'release/previews/joker-allin-desktop.png' }),
+      ])
+    }
+    // Flames keep moving after the 1s ignition.
+    await page.waitForTimeout(1050)
+    const fire = effect(1).locator('.joker-paint')
+    await expect(fire).toBeVisible()
+    const frame = () => fire.evaluate((el: HTMLCanvasElement) => el.toDataURL())
+    const first = await frame()
+    await expect.poll(async () => (await frame()) !== first).toBe(true)
+    await page.reload()
+    await expect(effect(1).locator('[data-fire="burn"]')).toBeVisible()
+    await button(page, '弃牌').click()
+    await expectMove(0, 'fold')
+    const fold = guest.locator('.joker-art[data-action="fold"] canvas')
+    await expect(fold).toBeVisible()
+    // Compare two strips along the top edge. Ignore isolated particles above the card.
+    expect(await fold.evaluate(async (canvas: HTMLCanvasElement) => {
+      const ctx = canvas.getContext('2d')!
+      const edge = (x: number) => {
+        const pixels = ctx.getImageData(x, 0, 12, 60).data
+        for (let y = 0; y < 60; y++) {
+          let opaque = 0
+          for (let dx = 0; dx < 12; dx++) if (pixels[(y * 12 + dx) * 4 + 3] > 250) opaque++
+          if (opaque > 6) return y
+        }
+        return -1
+      }
+      while (!canvas.hidden && canvas.isConnected) {
+        if (edge(57) !== edge(92)) return false
+        await new Promise(requestAnimationFrame)
+      }
+      return true
+    })).toBe(true)
+    await expect(page.locator('.player.won')).toBeVisible()
+    await expect(page.locator('.joker-paint:visible')).toHaveCount(0)
+    await expect(effect(0).locator('.avatar')).toHaveCSS('opacity', '0.68')
+    await page.reload()
+    await expect(page.locator('.player.won')).toBeVisible()
+    await expect(page.locator('.joker-art[data-action]')).toHaveCount(0)
+  } finally {
+    await guest.close()
+  }
+})
+
+test('one action fuse burns down and follows the active seat', async ({ browser, page }) => {
+  await page.setViewportSize({ width: 844, height: 390 })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.clock.install()
+  const guest = await browser.newPage({ viewport: { width: 568, height: 320 }, reducedMotion: 'reduce' })
+  const clock = (p: Page) => p.getByRole('progressbar', { name: '剩余行动时间' })
+  let warningRequests = 0
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/sounds/turn.wav' && request.resourceType() !== 'fetch') warningRequests++
+  })
+  try {
+    const code = await create(page)
+    await join(guest, code, '云朵')
+    await expect(page.locator('.entry')).toHaveCount(2)
+    await button(page, '开始游戏').click()
+
+    await expect(clock(page)).toHaveCount(1)
+    await expect(clock(guest)).toHaveCount(1)
+    for (const view of [page, guest]) {
+      const dealer = view.locator('.portrait > .dealer-seal')
+      await expect(dealer).toHaveCount(1)
+      await expect(view.locator('[data-seat="0"] .dealer-seal')).toHaveAccessibleName('庄家')
+      expect(await dealer.evaluate(el => {
+        const marker = el.getBoundingClientRect()
+        const portrait = el.parentElement!.getBoundingClientRect()
+        return marker.top <= portrait.top && marker.right >= portrait.right
+      })).toBe(true)
+    }
+    await expect(page.locator('.rail')).not.toContainText(/小盲|大盲/)
+    await expect(page.locator('.hero-cards > .turn-fuse')).toBeVisible()
+    await expect(guest.locator('[data-seat="0"] .seat-hand > .turn-fuse')).toBeVisible()
+    await expect(clock(page)).toHaveText('')
+    await expect(page.locator('.fuse-pixels')).toBeAttached()
+    const gaps = await clock(page).evaluate((bar) => {
+      const { top, bottom } = bar.getBoundingClientRect()
+      return {
+        above: top - document.querySelector('.information')!.getBoundingClientRect().bottom,
+        below: document.querySelector('.my-profile .portrait')!.getBoundingClientRect().top - bottom,
+      }
+    })
+    expect(gaps.above).toBeGreaterThanOrEqual(6)
+    expect(gaps.below).toBeGreaterThanOrEqual(8)
+    await expect(guest.locator('.fuse-pixels')).toBeHidden()
+    await expect(clock(page)).not.toHaveClass(/urgent/)
+    await page.clock.fastForward(18_000)
+    await expect(clock(page)).not.toHaveClass(/urgent/)
+    expect(warningRequests).toBe(0)
+    await page.clock.fastForward(4_000)
+    await expect(clock(page)).toHaveClass(/urgent/)
+    await expect.poll(() => warningRequests).toBe(1)
+    await page.clock.fastForward(4_000)
+    expect(Number(await clock(page).getAttribute('aria-valuenow'))).toBeLessThan(17)
+    await button(page, '加注').click()
+    await expect(clock(page)).toHaveCount(1)
+    await expect(page.locator('.hero-cards > .turn-fuse')).toBeVisible()
+    await button(page, '取消加注').click()
+
+    await button(page, '跟注 10').click()
+    await expect(page.locator('[data-seat="1"] .seat-hand > .turn-fuse')).toBeVisible()
+    await expect(guest.locator('.hero-cards > .turn-fuse')).toBeVisible()
+    for (const p of [page, guest]) {
+      await expect(clock(p)).toHaveCount(1)
+      expect(Number(await clock(p).getAttribute('aria-valuenow'))).toBeGreaterThan(90)
+    }
+    await button(guest, '弃牌').click()
+    await expect(page.locator('.player.won')).toBeVisible()
+    await expect(clock(page)).toHaveCount(0)
+    await expect(page.locator('.won .portrait')).toHaveCSS('outline-color', 'rgb(109, 250, 200)')
+  } finally {
+    await guest.close()
+  }
+})
+
+test('an all-in reveals the board before settling and shows each pot', async ({ browser, page }) => {
+  await page.setViewportSize({ width: 568, height: 320 })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await watchBackgroundMusic(page)
+  const root = page.locator('html')
+  const second = await browser.newPage({ reducedMotion: 'reduce' })
+  const third = await browser.newPage()
+  try {
+    const code = await create(page, '2,000')
+    await button(page, '游戏设置').click()
+    await page.getByRole('combobox', { name: '常规曲目' }).selectOption('moonlight-music')
+    await expect(root).toHaveAttribute('data-moon-music-state', 'playing')
+    await button(page, '关闭').click()
+    await join(second, code, '星河')
+    await join(third, code, '白夜')
+    await button(page, '赠送筹码给 星河').click()
+    await page.getByLabel('筹码数量').fill('1100')
+    await button(page, '确认赠送').click()
+    await button(page, '开始游戏').click()
+    await expect(root).toHaveAttribute('data-moon-music-state', 'playing')
+    for (const [p, amount] of [[page, '900'], [second, '3,100']] as const) {
+      await button(p, '加注').click()
+      await button(p, '全下').click()
+      await button(p, `全下 ${amount}`).click()
+      await expect(root).toHaveAttribute('data-all-in-music-starts', '1')
+    }
+    await expect(root).toHaveAttribute('data-all-in-music-loop-end', '12')
+    await expect(root).toHaveAttribute('data-moon-music-state', 'paused')
+    for (const player of [page, second, third]) {
+      await expect(player.locator('.felt')).toHaveAttribute('data-rank', 'all-in')
+    }
+    const frames = await page.locator('.board-slot .vacant').evaluateAll(slots =>
+      slots.map(slot => slot.getBoundingClientRect().toJSON()))
+    expect(frames).toHaveLength(5)
+    await button(third, '全下 1,980').click()
+    await page.locator('.game[data-settling]').waitFor({ state: 'visible' })
+    const early = await page.locator('.game').evaluate((game) => ({
+      result: Boolean(game.querySelector('.pot-results, .best-card, .won, .reveal')),
+      payout: Boolean(game.querySelector('.flying-chip[data-transfer="award"]')),
+      burning: game.querySelectorAll('.joker-heat[data-heat="allin"]').length,
+      water: game.querySelectorAll('.joker-water').length,
+      music: document.documentElement.dataset.allInMusicState,
+      felt: document.querySelector<HTMLElement>('.felt')?.dataset.rank,
+    }))
+    expect(early).toEqual({ result: false, payout: false, burning: 3, water: 0, music: 'playing', felt: 'all-in' })
+    await expect(page.locator('.joker-paint[data-fire]:visible')).toHaveCount(3)
+    await expect(page.locator('.river-slot .face')).toBeHidden()
+    await expect(second.locator('.river-slot .face')).toBeVisible()
+    await expect(second.locator('.river-slot .back')).toBeHidden()
+    await expect(second.locator('.board .back:visible')).toHaveCount(0)
+    const { stages, starts } = await page.evaluate(frames => new Promise<{ stages: string[]; starts: number[] }>((resolve, reject) => {
+      const seen = new Set<string>()
+      const start = performance.now()
+      const starts: number[] = []
+      function sample() {
+        const slots = document.querySelectorAll('.game[data-settling] .board-slot')
+        const elapsed = (performance.now() - start) / 1000
+        if (!slots.length) {
+          if (!document.querySelector('.best-card .hand-hit[data-phase="loop"]')) {
+            return reject(new Error('Missing effect on first showdown frame'))
+          }
+          return resolve({ stages: [...seen], starts: [...starts, elapsed] })
+        }
+        const visible = (el: Element) => getComputedStyle(el).visibility === 'visible'
+        const cards = Array.from(slots, slot => visible(slot.querySelector('.face')!) ? 'F'
+          : visible(slot.querySelector('.back')!) ? 'B' : '-').join('')
+        if ((!starts.length && cards[0] === 'B') || (!seen.has(cards) && ['FFFB-', 'FFFFB'].includes(cards))) starts.push(elapsed)
+        seen.add(cards)
+        for (const [i, slot] of Array.from(slots).entries()) {
+          const frame = slot.querySelector('.vacant')
+          if (!frame || !visible(frame)) return reject(new Error('Missing frame ' + i))
+          const rect = frame.getBoundingClientRect()
+          if (Math.abs(rect.x - frames[i].x) > 1 || Math.abs(rect.y - frames[i].y) > 1) {
+            return reject(new Error('Moved frame ' + i + ' at ' + elapsed))
+          }
+        }
+        requestAnimationFrame(sample)
+      }
+      sample()
+    }), frames)
+    expect(stages).toEqual(expect.arrayContaining(['-----', 'BBB--', 'FFF--', 'FFFB-', 'FFFF-', 'FFFFB', 'FFFFF']))
+    expect(starts).toHaveLength(4)
+    for (const [i, seconds] of [1, 3.5, 6, 9].entries()) {
+      expect(Math.abs(starts[i] - seconds)).toBeLessThan(0.75)
+    }
+    expect(stages.some(s => s.startsWith('FBB') || s.startsWith('FFB'))).toBe(true)
+    for (const p of [page, second]) {
+      const pots = p.getByRole('group', { name: '底池结算' })
+      await expect(pots.locator('.pot-result').first()).toContainText('主池 2,700')
+      await expect(pots.locator('.pot-result').last()).toContainText('边池 1 2,200')
+      await expect(p.locator('.game .best-card')).toHaveCount(5)
+      const winnerRank = await p.locator('.best-card[data-hit-rank]').first().getAttribute('data-hit-rank')
+      await expect(p.locator('.felt')).toHaveAttribute('data-rank', String(Number(winnerRank) || -1))
+      await expect(p.locator('.card[data-hand-rank]')).toHaveCount(5)
+      await expect(p.locator('.reveal .card[data-hand-rank]')).toHaveCount(0)
+    }
+    await expect(root).toHaveAttribute('data-moon-music-starts', '2')
+    await expect(page.locator('.board .back:visible')).toHaveCount(0)
+    await expect(root).toHaveAttribute('data-all-in-music-state', 'paused')
+    expect(Number(await root.getAttribute('data-moon-music-offset'))).toBeGreaterThan(0)
+    await expect(page.locator('.won .joker-water')).toHaveCount(0)
+    expect(await page.locator('.player .joker-water').count()).toBe(await page.locator('.player:not(.won)').count())
+    await expect(second.locator('.joker-water')).toHaveCount(0)
+    await expect(page.locator('.joker-paint[data-fire]:visible')).toHaveCount(0)
+    const winner = page.locator('.pot-result').last().getByRole('button').first()
+    await winner.click()
+    await expect(winner).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('.game .best-card')).toHaveCount(5)
+    const [topSeat, street, hero, results, actions] = await Promise.all(
+      ['.north .seat', '.street', '.hero-seat', '.pot-results', '.actions'].map((selector) =>
+        page.locator(selector).first().boundingBox(),
+      ),
+    )
+    expect(topSeat!.y + topSeat!.height).toBeLessThanOrEqual(street!.y + 1)
+    expect(hero!.y + hero!.height).toBeLessThanOrEqual(results!.y + 1)
+    expect(results!.y + results!.height).toBeLessThanOrEqual(actions!.y + 1)
+    await expect(second.locator('.flying-chip')).toHaveCount(0)
+  } finally {
+    await Promise.all([second.close(), third.close()])
+  }
+})

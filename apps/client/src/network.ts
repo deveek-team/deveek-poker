@@ -1,0 +1,221 @@
+import type { Room } from '@colyseus/sdk'
+import { Capacitor } from '@capacitor/core'
+import { THROW_MS, usernameKey, type ChipGift, type Command, type Profile, type Session, type Rules, type Snapshot } from '@deveek/protocol'
+import { useEffect, useRef, useState } from 'react'
+import type { openPractice } from './practice'
+
+export const native = Capacitor.isNativePlatform()
+export const lanDebug = Capacitor.getPlatform()==='android'&&location.protocol==='http:'
+export function parseEndpoint(input:string){
+  const address=new URL(input.trim())
+  if(address.username||address.password||address.pathname!=='/'||address.search||address.hash)throw new Error()
+  if(address.protocol==='https:')return address.origin
+  const local=/^(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/.test(address.hostname)
+  if(address.protocol==='http:'&&(!native||lanDebug&&local))return address.origin
+  throw new Error()
+}
+const base = import.meta.env.VITE_POKER_URL || (native ? '' : location.origin)
+export const endpoint = () => localStorage.getItem('poker-server') || base
+export const debug = import.meta.env.DEV && new URLSearchParams(location.search).has('debug')
+export const account = (name: string) => 'poker-user:' + endpoint() + ':' + usernameKey(name)
+const recentKey = (name: string) => account(name) + ':room'
+export const recentRoom = (name: string) => localStorage.getItem(recentKey(name))
+type Status = 'ready' | 'offline' | 'joining' | 'playing' | 'reconnecting'
+export function messageOf(e: unknown) {
+  const message = e instanceof Error ? e.message : String(e)
+  if (/房间已满|locked|full/i.test(message)) return '房间已满，请稍后再试'
+  if (/not found|invalid room|expired|not available|not defined|not exist/i.test(message))
+    return '找不到房间，请核对房间号'
+  if (/已在房间/.test(message)) return '该用户已在房间内，请先退出原窗口'
+  if (/与陪练重名/.test(message)) return '用户名与陪练重名，请房主先移除陪练'
+  if (/用户名/.test(message)) return '请检查用户名与房间设置'
+  return '无法连接牌桌，请检查网络和服务器地址'
+}
+
+export type ClientSnapshot = Snapshot & { localDeadline: number; chipGifts?: ChipGift[]; localThrowStart?: number }
+
+export function usePoker(notify: (msg: string) => void, session: Session, logout: () => void) {
+  const ticketKey = account(session.name) + ':seat'
+  const server = endpoint()
+  const [view, setView] = useState<ClientSnapshot>()
+  const [status, setStatus] = useState<Status>('offline')
+  const room = useRef<Room | undefined>(undefined)
+  const local=useRef<ReturnType<typeof openPractice>|undefined>(undefined)
+  const busy = useRef(false)
+  const generation = useRef(0)
+  const healthRequest = useRef(0)
+  function publish(snapshot: Snapshot) {
+    const now = performance.now()
+    const localDeadline = now + Math.max(0, snapshot.deadline - snapshot.now)
+    setView((previous) => {
+      const recent = previous?.code === snapshot.code && previous.turn === snapshot.turn
+        ? previous.chipGifts
+        : undefined
+      return {
+        ...snapshot,
+        localDeadline,
+        // Keep the same animation clock across turns and resume mid-flight on reconnect.
+        localThrowStart: snapshot.itemThrow && (previous?.itemThrow?.startedAt === snapshot.itemThrow.startedAt
+          ? previous.localThrowStart
+          : now - (snapshot.now - snapshot.itemThrow.startedAt)),
+        chipGifts: snapshot.chipGift ? [...(recent ?? []), snapshot.chipGift].slice(-12) : recent,
+      }
+    })
+  }
+  const start = view?.localThrowStart
+  const item = view?.itemThrow?.item
+  useEffect(() => {
+    if (start === undefined || !item) return
+    const timer = setTimeout(() => {
+      setView(v => v?.localThrowStart === start ? { ...v, itemThrow: undefined, localThrowStart: undefined } : v)
+    }, Math.ceil(start + THROW_MS[item] - performance.now()))
+    return () => clearTimeout(timer)
+  }, [start, item])
+  const isActive = () => Boolean(room.current || local.current) || busy.current
+  async function health() {
+    if (isActive()) return
+    const serial=++healthRequest.current
+    if(!endpoint()){setStatus('offline');return}
+    try {
+      const r = await fetch(parseEndpoint(endpoint()) + '/health', { signal: AbortSignal.timeout(4000) })
+      if ((await r.json()).game !== 'deveek-poker') throw new Error()
+      if (!isActive()&&healthRequest.current===serial) setStatus('ready')
+    } catch {
+      if (!isActive()&&healthRequest.current===serial) setStatus('offline')
+    }
+  }
+  function send(cmd: Command) {
+    if(local.current)return local.current.send(cmd)
+    room.current?.send('cmd', cmd)
+  }
+  function clear() {
+    generation.current++
+    local.current?.close()
+    local.current=undefined
+    sessionStorage.removeItem(ticketKey)
+    room.current = undefined
+    busy.current = false
+    setView(undefined)
+    setStatus('offline')
+    void health()
+  }
+  function leave() {
+    const r = room.current
+    clear()
+    void r?.leave()
+  }
+  async function connect(
+    options: { profile: Profile; rules?: Rules; code?: string; practiceSeats?: number } | { ticket: string },
+  ) {
+    if (isActive()) return false
+    if (!endpoint() && !('practiceSeats' in options && options.practiceSeats !== undefined)) {
+      notify('请先在设置中填写服务器地址')
+      return false
+    }
+    const op = ++generation.current
+    busy.current = true
+    setStatus('ticket' in options ? 'reconnecting' : 'joining')
+    try {
+      if('practiceSeats' in options && options.practiceSeats !== undefined){
+        const {openPractice}=await import('./practice')
+        if(generation.current!==op)return false
+        local.current=openPractice(options.profile,options.practiceSeats,publish,notify)
+        setStatus('playing')
+        return true
+      }
+      const { Client } = await import('@colyseus/sdk')
+      const client = new Client(parseEndpoint(server))
+      const r =
+        'ticket' in options
+          ? await client.reconnect(options.ticket)
+          : options.code
+            ? await client.joinById(options.code, { profile: options.profile, token: session.token })
+            : await client.create('poker', { profile: options.profile, token: session.token, rules: options.rules })
+      if (generation.current !== op) {
+        void r.leave()
+        return false
+      }
+      r.reconnection.minUptime = 0
+      room.current = r
+      if ('profile' in options) localStorage.setItem(recentKey(options.profile.name), r.roomId)
+      const save = () => sessionStorage.setItem(ticketKey, r.reconnectionToken)
+      save()
+      r.onMessage('snapshot', (s: Snapshot) => {
+        if (r !== room.current) return
+        publish(s)
+        setStatus('playing')
+      })
+      r.onMessage('notice', notify)
+      r.onDrop(() => {
+        if (r === room.current) setStatus('reconnecting')
+      })
+      r.onReconnect(() => {
+        if (r !== room.current) return
+        save()
+        send({ op: 'sync' })
+      })
+      r.onLeave(() => {
+        if (r === room.current) {
+          clear()
+          notify('连接已结束，请重新加入')
+        }
+      })
+      r.onError((_code, message) => notify(messageOf(message)))
+      send({ op: 'sync' })
+      return true
+    } catch (e) {
+      if (generation.current !== op) return false
+      if (e instanceof Error && e.message.includes('请重新登录')) {
+        logout()
+        return false
+      }
+      if (debug) console.warn(e)
+      if ('ticket' in options) {
+        sessionStorage.removeItem(ticketKey)
+        notify('未能恢复座位，请重新加入')
+      } else if(options.practiceSeats !== undefined)notify('练习资源未加载，请联网打开一次游戏')
+      else {
+        const message = messageOf(e)
+        if (message.includes('找不到房间') && options.code === recentRoom(options.profile.name))
+          localStorage.removeItem(recentKey(options.profile.name))
+        notify(message)
+      }
+      busy.current = false
+      void health()
+      setStatus('offline')
+      return false
+    } finally {
+      if (op === generation.current) busy.current = false
+    }
+  }
+  useEffect(() => {
+    const ticket = sessionStorage.getItem(ticketKey)
+    if (ticket) void connect({ ticket })
+    else void health()
+    const refresh = () => {
+      if (document.hidden) return
+      if (room.current) send({ op: 'sync' })
+      else void health()
+    }
+    document.addEventListener('visibilitychange', refresh)
+    const timer = setInterval(health, 12000)
+    return () => {
+      local.current?.close()
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [])
+  return {
+    logout,
+    connect,
+    view,
+    send,
+    leave,
+    status,
+    health,
+    drop: () => {
+      if (debug) void room.current?.leave(false)
+    },
+  }
+}
+export type Network = ReturnType<typeof usePoker>

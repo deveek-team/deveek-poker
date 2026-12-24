@@ -1,0 +1,24 @@
+html {
+  background: #09262f;
+}
+.mobile-viewport {
+  position: fixed;
+  inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  /* Focusing a field in the rotated frame must not scroll the outer viewport. */
+  overflow: clip;
+  container-type: size;
+}
+.mobile-viewport iframe {
+  display: block;
+  border: 0;
+  width: 100%;
+  height: 100%;
+}
+@container (aspect-ratio < 1/1) {
+  .mobile-viewport iframe {
+    width: 100cqh;
+    height: 100cqw;
+    transform-origin: top left;
+    transform: translateX(100cqw) rotate(90deg);
+  }
+}

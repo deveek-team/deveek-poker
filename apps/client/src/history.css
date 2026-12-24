@@ -1,0 +1,207 @@
+dialog.records {
+  width: min(740px, 96%, 100vw - var(--left) - var(--right));
+  height: min(630px, 92dvh, 100dvh - var(--top) - var(--bottom));
+  font-size: 18px;
+}
+.records .panel {
+  height: 100%;
+  gap: 12px;
+  padding: 16px 20px 20px;
+}
+.records .modal-title {
+  border: 0;
+  padding: 0;
+}
+.records .records-tabs {
+  flex: none;
+}
+.records-tabs button:not([aria-pressed='true']):hover,
+.hand-index button:hover {
+  background: #304954;
+}
+.records small {
+  font-size: 0.85em;
+  color: #b9d2d2;
+}
+.leaderboard .records-table tr > :first-child {
+  width: 15%;
+  text-align: center;
+}
+.leaderboard .records-table tr > :nth-child(2) {
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.leaderboard [data-rank] svg {
+  vertical-align: middle;
+  margin-right: 5px;
+}
+.leaderboard [data-rank='1'] { color: var(--gold); }
+.leaderboard [data-rank='2'] { color: #c5dbef; }
+.leaderboard [data-rank='3'] { color: #f7ae79; }
+.records-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  user-select: text;
+}
+.records-empty {
+  margin: auto;
+  color: #bfd8da;
+}
+.records-table {
+  width: 100%;
+  border-spacing: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+.records-table :is(th, td) {
+  padding: 8px;
+  font-weight: 400;
+  border-bottom: 1px solid #415b66;
+}
+.records-table th:first-child {
+  width: 36%;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.records-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #152732;
+  color: #c3dede;
+  font-size: 0.89em;
+}
+.records-table .is-me {
+  background: #314c55;
+  color: var(--gold);
+}
+.records-table td:last-child {
+  background: #101f2b52;
+  font-size: 1.1em;
+}
+.records-table .bet-identity small {
+  white-space: nowrap;
+}
+.hand-browser {
+  display: grid;
+  grid-template-columns: 28% 1fr;
+  min-height: 0;
+  gap: 16px;
+}
+.hand-index {
+  background: #172833;
+  border-radius: 5px;
+}
+.hand-index button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  text-align: left;
+  padding: 12px;
+  gap: 6px;
+  border-bottom: 1px solid #415b66;
+  outline-offset: -3px;
+}
+.hand-index button[aria-pressed='true'] {
+  background: #365360;
+  color: var(--gold);
+  box-shadow: inset 4px 0 var(--gold);
+}
+.hand-index small:last-child {
+  grid-column: 1 / -1;
+}
+.record-board, .record-pot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.record-board {
+  color: var(--gold);
+  justify-content: space-between;
+  min-height: 32px;
+}
+.record-board .ranks span {
+  width: 2em;
+  font-size: 1em;
+}
+.record-pot {
+  font-size: 0.94em;
+  overflow-wrap: anywhere;
+}
+.record-pot svg, .hand-result summary {
+  color: var(--gold);
+}
+.record-pot span:first-of-type {
+  flex: none;
+}
+.hand-result summary {
+  padding: 12px 4px;
+  outline-offset: -3px;
+}
+.records-log {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.records-log li {
+  padding: 7px 10px;
+  border-bottom: 1px solid #415b66;
+}
+.records-log .street-label {
+  color: var(--gold);
+  background: #172833;
+}
+@media (max-height: 600px), (max-width: 700px) {
+  dialog.records {
+    font-size: 16px;
+  }
+  .records .panel {
+    padding: 9px 12px 13px;
+    gap: 7px;
+  }
+  .records .modal-title h2 {
+    font-size: 22px;
+  }
+  .records .records-tabs button {
+    height: 32px;
+    gap: 5px;
+  }
+  .records .modal-title .tool {
+    min-height: 32px;
+    height: 32px;
+    width: 36px;
+  }
+  .records-table :is(th, td) {
+    padding: 4px 6px;
+  }
+  .records .bet-identity img {
+    width: 17px;
+  }
+  .hand-browser {
+    gap: 10px;
+  }
+  .hand-index button {
+    padding: 8px 10px;
+  }
+  .record-board, .record-pot {
+    margin-bottom: 5px;
+  }
+}
+@media (max-width: 600px) {
+  dialog.records {
+    font-size: 14px;
+  }
+  .hand-index button {
+    grid-template-columns: 1fr;
+  }
+  .record-board .ranks > div {
+    gap: 3px;
+  }
+  .records-table :is(th, td) {
+    padding-inline: 3px;
+  }
+}

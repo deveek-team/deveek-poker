@@ -1,0 +1,14 @@
+{
+  "name": "Lulu Poker",
+  "short_name": "Lulu Poker",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "theme_color": "#09262f",
+  "background_color": "#084750",
+  "icons": [
+    {"src":"/art/web-192.png","type":"image/png","sizes":"192x192"},
+    {"src":"/art/web-512.png","type":"image/png","sizes":"512x512"}
+  ]
+}

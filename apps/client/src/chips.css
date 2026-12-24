@@ -1,0 +1,76 @@
+.player-data .balance {
+  margin-top: 0.6em;
+}
+.chip-stack {
+  position: relative;
+  width: 3.35em;
+  height: 1.1em;
+  min-width: 0;
+  display: block;
+  filter: drop-shadow(0 2px 1px #050f1f99);
+}
+.chip-stack svg {
+  position: absolute;
+  width: 100%;
+  height: 1.65em;
+  bottom: -0.27em;
+  left: 0;
+}
+.chip-stack[data-amount='0'] {
+  width: 0;
+}
+.game .balance:has(.chip-stack[data-amount='0']) {
+  gap: 0;
+}
+.pot .chip-stack {
+  width: 52px;
+  font-size: 18px;
+}
+.chip-breakdown {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 16px;
+}
+.chip-breakdown span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.chip-breakdown img {
+  width: 26px;
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  .game .balance {
+    margin-top: 3px;
+    gap: 2px;
+  }
+  .player-data:has(.chip-stack) {
+    width: 56%;
+  }
+  .seat:has(.reveal) .player-data:has(.chip-stack) {
+    width: 100%;
+  }
+  .player-data .chip-stack:not([data-amount='0']) {
+    width: 2.6em;
+  }
+  .player-data .chip-stack svg {
+    height: 1.2em;
+    bottom: -0.04em;
+  }
+  .pot .chip-stack {
+    font-size: 13px;
+    width: 34px;
+  }
+}
+@media (max-height: 440px) and (orientation: landscape) {
+  .seat:has(.reveal) .player-data:has(.chip-stack) {
+    flex-wrap: nowrap;
+  }
+  .seat:has(.reveal) .balance {
+    margin-top: 0;
+    flex-shrink: 0;
+  }
+}

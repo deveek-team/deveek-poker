@@ -1,0 +1,251 @@
+import { randomInt, randomUUID } from 'node:crypto'
+import { Room, ServerError, type Client } from '@colyseus/core'
+import {
+  CommandSchema,
+  DEFAULT_RULES,
+  EMPTY_ROOM_MINUTES,
+  usernameKey,
+  JOKER_DRAFT_SECONDS,
+  JoinSchema,
+  type Profile,
+  type ChipGift,
+  type RebuyRequest,
+  type Snapshot,
+} from '@deveek/protocol'
+import { Table, RuleError, ensure, type Player } from '@deveek/poker-engine'
+import { execute } from '@deveek/poker-engine/command'
+import type { Archive } from './archive'
+import { BOT_THINK_MS, playBot } from '@deveek/poker-engine/bots'
+
+const liveCodes = new Set<string>()
+const generateCode = () => {
+  let code: string
+  do {
+    code = String(randomInt(100000, 1000000))
+  } while (liveCodes.has(code))
+  liveCodes.add(code)
+  return code
+}
+
+export function roomClass(storage: Archive) {
+  return class PokerRoom extends Room {
+    table!: Table
+    readonly gameId = randomUUID()
+    private seats = new Map<string, Player>()
+    private members = new Map<string, Player>()
+    private dropped = new Map<Player, () => void>()
+    private expiry?: ReturnType<typeof setTimeout>
+    private timer?: ReturnType<typeof setTimeout>
+    private handover?: ReturnType<typeof setTimeout>
+    private deadline = 0
+    private scheduled = -1
+    private archived = 0
+    private owner = -1
+    private giftId = 0
+    private rebuyId = 0
+    private rebuys = new Map<Player, RebuyRequest>()
+    onCreate(options: unknown) {
+      const input = JoinSchema.safeParse(options)
+      if (!input.success) throw new ServerError(4200, '请检查用户名与房间设置')
+      this.table = new Table(input.data.rules ?? DEFAULT_RULES)
+      this.roomId = generateCode()
+      // Allow a replacement connection while Colyseus still reserves a dropped session.
+      this.maxClients = this.table.rules.limit + 1
+      this.maxMessagesPerSecond = 15
+      this.setPrivate(true)
+      this.onMessage('cmd', (client, raw: unknown) => {
+        const p = this.seats.get(client.sessionId)
+        const input = CommandSchema.safeParse(raw)
+        if (!p || !p.online || !input.success) {
+          client.send('notice', '无效操作')
+          return
+        }
+        try {
+          if (input.data.op === 'sync') {
+            this.sync(client, p)
+            return
+          }
+          if (input.data.op === 'rebuy' || input.data.op === 'reviewRebuy') {
+            if (input.data.op === 'rebuy') {
+              const previous = this.rebuys.get(p)
+              ensure(previous?.status !== 'pending' && previous?.status !== 'approved', '已有补码申请，请勿重复提交')
+              this.rebuys.set(p, { id: ++this.rebuyId, playerId: p.id, status: 'pending' })
+            } else {
+              ensure(p.seat === this.owner, '仅房主可以审批补码')
+              const { id, approve } = input.data
+              const request = [...this.rebuys.values()].find((r) => r.id === id)
+              ensure(request?.status === 'pending', '该申请已处理或失效')
+              request.status = approve ? 'approved' : 'rejected'
+            }
+            this.updated()
+            return
+          }
+          const gift = execute(this.table, p, this.owner, this.deadline, input.data)
+          this.updated(gift && {
+            id: ++this.giftId,
+            from: p.id,
+            to: gift.recipient.id,
+            amount: gift.amount,
+          })
+        } catch (e) {
+          if (!(e instanceof RuleError)) throw e
+          client.send('notice', e.message)
+          this.sync(client, p)
+        }
+      })
+    }
+
+    async onAuth(_client: Client, raw: unknown) {
+      const parsed = JoinSchema.safeParse(raw)
+      if (!parsed.success) throw new ServerError(4200, '请检查用户名与房间设置')
+      const { profile, token } = parsed.data
+      if (!await storage.verify({ name: profile.name, token })) throw new ServerError(4202, '请重新登录')
+      return profile
+    }
+    onJoin(client: Client, _raw: unknown, profile: Profile) {
+      const key = usernameKey(profile.name)
+      let p = this.members.get(key)
+      if (p?.online) throw new ServerError(4203, '该用户已在房间内')
+      if ((!p || !this.table.players.includes(p)) && this.table.players.length >= this.table.rules.limit)
+        throw new ServerError(4201, '房间已满，请等待新一手')
+      if (this.table.players.some((q) => q.bot && usernameKey(q.name) === key))
+        throw new ServerError(4204, '用户名与陪练重名，请房主先移除陪练')
+      if (!p) {
+        p = this.table.add(profile)
+        this.members.set(key, p)
+      } else if (p.left) {
+        this.table.restore(p)
+      } else {
+        this.dropped.get(p)?.()
+        this.dropped.delete(p)
+        p.online = true
+      }
+      if (this.table.rules.mode !== 'skills') p.joker = profile.joker
+      clearTimeout(this.expiry)
+      this.autoDispose = false
+      this.seats.set(client.sessionId, p)
+      if (this.owner === -1) this.owner = p.seat
+      if (!this.table.players.some((q) => q.seat === this.owner && q.online)) this.owner = p.seat
+      this.updated()
+    }
+    onDrop(client: Client) {
+      const p = this.seats.get(client.sessionId)
+      if (!p) return
+      p.online = false
+      const pending = this.allowReconnection(client, 90)
+      this.dropped.set(p, () => {
+        this.seats.delete(client.sessionId)
+        pending.reject(false)
+      })
+      if (this.owner === p.seat) {
+        clearTimeout(this.handover)
+        this.handover = setTimeout(() => {
+          const next = [...this.seats.values()].find((q) => q.online)
+          if (!p.online && next && this.owner === p.seat) {
+            this.owner = next.seat
+            this.updated()
+          }
+        }, 15000)
+      }
+      this.updated()
+    }
+    onReconnect(client: Client) {
+      const p = this.seats.get(client.sessionId)
+      if (!p) return
+      this.dropped.delete(p)
+      p.online = true
+      if (![...this.seats.values()].some((q) => q.seat === this.owner && q.online)) this.owner = p.seat
+      this.updated()
+    }
+    onLeave(client: Client) {
+      const p = this.seats.get(client.sessionId)
+      if (!p) return
+      this.seats.delete(client.sessionId)
+      this.dropped.delete(p)
+      if (this.rebuys.get(p)?.status !== 'approved') this.rebuys.delete(p)
+      this.table.leave(p)
+      if (!this.seats.size) {
+        this.expiry = setTimeout(() => {
+          this.autoDispose = true
+        }, EMPTY_ROOM_MINUTES * 60_000)
+      }
+      if (this.owner === p.seat)
+        this.owner =
+          ([...this.seats.values()].find((q) => q.online) ?? [...this.seats.values()][0])?.seat ?? -1
+      this.updated()
+    }
+    onDispose() {
+      clearTimeout(this.expiry)
+      clearTimeout(this.timer)
+      clearTimeout(this.handover)
+      liveCodes.delete(this.roomId)
+    }
+
+    private sync(client: Client, p: Player, chipGift?: ChipGift) {
+      const state: Snapshot = {
+        ...this.table.view(p.seat),
+        code: this.roomId,
+        host: this.owner,
+        now: Date.now(),
+        deadline: this.deadline,
+        chipGift,
+        rebuy: this.rebuys.get(p),
+        pendingRebuys: p.seat === this.owner
+          ? [...this.rebuys.values()].filter((r) => r.status === 'pending').sort((a, b) => a.id - b.id)
+          : undefined,
+      }
+      client.send('snapshot', state)
+    }
+    private updated(chipGift?: ChipGift) {
+      const t = this.table
+      // Credit before checking next-hand readiness, without changing any live bets.
+      if (t.idle || t.phase === 'draft') {
+        for (const [player, request] of this.rebuys) {
+          if (request.status !== 'approved') continue
+          player.chips += t.rules.stack
+          request.status = 'credited'
+        }
+      }
+      const nextHand = t.nextHandDelayMs
+      // Rebuys, disconnects and returning to the lobby can change readiness without advancing the turn.
+      const scheduled = t.idle && !nextHand ? -1 : t.turn
+      if (this.scheduled !== scheduled) {
+        clearTimeout(this.timer)
+        this.scheduled = scheduled
+        this.deadline = 0
+        const p = t.current
+        if (nextHand) {
+          this.deadline = Date.now() + nextHand
+          this.timer = setTimeout(() => {
+            if (t.nextHandDelayMs) t.start()
+            this.updated()
+          }, nextHand)
+        } else if (t.phase === 'draft') {
+          const wait = JOKER_DRAFT_SECONDS * 1000
+          this.deadline = Date.now() + wait
+          this.timer = setTimeout(() => {
+            t.expireDraft()
+            this.updated()
+          }, wait)
+        } else if (p) {
+          const wait = t.revealDelayMs + (p.bot ? BOT_THINK_MS + randomInt(625) : t.rules.seconds * 1000)
+          this.deadline = Date.now() + wait
+          this.timer = setTimeout(() => {
+            if (t.current !== p) return
+            if (p.bot) playBot(t)
+            else t.timeout()
+            this.updated()
+          }, wait)
+        }
+      }
+      if (t.phase === 'result' && this.archived !== t.hand) {
+        this.archived = t.hand
+        storage.write(this.gameId, t.history[0]).catch((e) => console.error('存储战绩失败', e))
+      }
+      for (const c of this.clients) {
+        const p = this.seats.get(c.sessionId)
+        if (p?.online) this.sync(c, p, chipGift)
+      }
+    }
+  }
+}

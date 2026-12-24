@@ -1,0 +1,12 @@
+services:
+  poker:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${BIND_IP:-127.0.0.1}:${WEB_PORT:-8080}:2567"
+    volumes:
+      - hands:/game/data
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-}
+volumes:
+  hands:
