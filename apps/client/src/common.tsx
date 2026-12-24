@@ -14,7 +14,8 @@ export function LandscapeOnly({ children, online }: { children: ReactNode; onlin
         <main className="rotate-screen" role="status">
           <img src="/art/title.png" alt="Lulu Poker" />
           <h2>请横屏使用</h2>
-          <p>{online ? '联机牌局仍在继续' : '旋转设备或加宽窗口'}</p>
+          <p>{online ? '联机牌局仍在继续' : matchMedia('(pointer: coarse)').matches
+            ? '请关闭方向锁定，再横放手机' : '旋转设备或加宽窗口'}</p>
         </main>
       )}
       <Activity mode={wide ? 'visible' : 'hidden'}>{children}</Activity>
