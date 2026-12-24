@@ -22,6 +22,145 @@ function legal(move: Move, choices: Choices) {
 }
 
 describe('bot betting solver', () => {
+  it('mixes a value shove into premium openings without pushing trash', () => {
+    const table = start(4)
+    const position = table.botPosition()
+    function pushRate(cards: string[]) {
+      const strategy = solveStrategy({ ...position, cards }, 4302)
+      return (
+        strategy.find(({ move }) => move.type === 'raise' && move.to === table.choices().maxTo)
+          ?.probability ?? 0
+      )
+    }
+    const premium = pushRate(['As', 'Ad'])
+    expect(premium).toBeGreaterThan(0)
+    expect(premium).toBeLessThan(1)
+    expect(pushRate(['7s', '2h'])).toBe(0)
+  })
+
+  it('defends against repeated deep shoves while still folding weak hands', () => {
+    const table = start(2)
+    const shover = table.actor
+    for (let i = 0; i < 10; i++) {
+      if (table.actor !== shover) passive(table)
+      table.move(shover, { type: 'raise', to: table.choices().maxTo })
+      const position = table.botPosition()
+      const calls = (cards: string[]) =>
+        solveStrategy({ ...position, cards }, 4302).find(({ move }) => move.type === 'call')?.probability ?? 0
+      if (i === 0) {
+        expect(calls(['As', 'Ac'])).toBe(1)
+        expect(calls(['8c', '8h'])).toBe(0)
+      }
+      if (i === 9) {
+        expect(calls(['8c', '8h'])).toBe(1)
+        expect(calls(['7c', '2h'])).toBe(0)
+      }
+      table.move(table.actor, { type: 'fold' })
+      if (i < 9) table.start()
+    }
+  })
+
+  it('folds a marginal hand to a deep shove but calls when already committed', () => {
+    const table = start(4)
+    table.move(table.actor, { type: 'raise', to: 900 })
+    table.move(table.actor, { type: 'raise', to: 1000 })
+    const cards = ['Ac', '8h']
+    const strategy = () => solveStrategy({ ...table.botPosition(), cards }, 4302)
+    expect(strategy()).toEqual([{ move: { type: 'fold' }, probability: 1 }])
+    table.move(table.actor, { type: 'fold' })
+    table.move(table.actor, { type: 'fold' })
+    expect(strategy()).toContainEqual({ move: { type: 'call' }, probability: 1 })
+  })
+
+  it('widens the calling range after observing repeated large opens', () => {
+    const table = start(2)
+    for (let i = 0; i < 9; i++) {
+      table.move(table.actor, { type: 'raise', to: 260 })
+      const position = table.botPosition()
+      position.cards = ['Kc', 'Qs']
+      const lines = solveStrategy(position, 4302).map(({ move }) => move.type)
+      if (i === 0) expect(lines).toEqual(['fold'])
+      if (i === 8) expect(lines).toEqual(['fold', 'call'])
+      table.move(table.actor, { type: 'fold' })
+      if (i < 8) table.start()
+    }
+  })
+
+  it('offers smaller bets on a dry flop and avoids a third raise on the flop', () => {
+    const table = start(2, ['Ah', '7s', 'Ac', '2h', '3s', 'Kd', '8c', '4s'])
+    passive(table)
+    passive(table)
+    const position = table.botPosition()
+    const sizes = () =>
+      solveStrategy(position, 4302).flatMap(({ move }) => (move.type === 'raise' ? [move.to] : []))
+    expect(sizes()).toEqual([table.rules.big, 22])
+    position.board = ['9d', '8d', '7c']
+    expect(sizes()).toEqual([20, 30])
+    table.move(table.actor, { type: 'raise', to: 20 })
+    table.move(table.actor, { type: 'raise', to: 60 })
+    expect(table.choices().canRaise).toBe(true)
+    expect(solveStrategy(table.botPosition(), 4302).map(({ move }) => move.type)).toEqual(['fold', 'call'])
+  })
+
+  it('can call but avoids a large preflop reraise with suited connectors', () => {
+    const table = start(2, ['8s', 'Ac', '7s', 'Kh'])
+    table.move(table.actor, { type: 'raise', to: 220 })
+    const strategy = solveStrategy(table.botPosition(), 4302)
+    expect(strategy.map(({ move }) => move.type)).toEqual(['fold', 'call'])
+  })
+
+  it('keeps a premium preflop shove and folds a weak hand facing it', () => {
+    const table = start(2, ['As', '8s', 'Ah', '7s'])
+    table.move(table.actor, { type: 'raise', to: 220 })
+    const shove = { type: 'raise', to: table.choices().maxTo } as const
+    const strategy = solveStrategy(table.botPosition(), 4302)
+    expect(strategy.map(({ move }) => move)).toContainEqual(shove)
+    table.move(table.actor, shove)
+    expect(solveStrategy(table.botPosition(), 4302)).toContainEqual({
+      move: { type: 'fold' },
+      probability: 1,
+    })
+  })
+
+  it('allows a short stack to push a small pair preflop', () => {
+    const table = start(2, ['4h', '6s', '4s', '7s'])
+    table.move(table.actor, { type: 'raise', to: 60 })
+    table.current!.chips = 150 - table.current!.bet
+    const strategy = solveStrategy(table.botPosition(), 4302)
+    expect(strategy.map(({ move }) => move)).toContainEqual({ type: 'raise', to: 150 })
+  })
+
+  it('remembers public responses across hands without counting a blind call', () => {
+    const table = start(2)
+    const caller = table.actor
+    passive(table)
+    passive(table)
+    table.move(table.actor, { type: 'raise', to: 20 })
+    table.move(table.actor, { type: 'fold' })
+    table.start()
+    const position = table.botPosition()
+    const opponent = position.players.find((p) => p.seat === caller)!
+    expect(opponent.responses).toEqual({ fold: 1, call: 0, raise: 0 })
+    expect(position.actions).toEqual([])
+    expect(table.view(table.actor).players.some((p) => 'responses' in p)).toBe(false)
+  })
+
+  it('bluffs a frequent folder more often but value bets quads against a caller', () => {
+    const table = start(2, ['Ah', '7s', 'Ac', '2h', '3s', 'Kd', 'Tc', '4c', 'Qd', '9h', 'Kh', '5d'])
+    while (table.phase !== 'river') passive(table)
+    passive(table)
+    const position = table.botPosition()
+    function betRate(fold: number, call: number) {
+      position.players[0].responses = { fold, call, raise: 0 }
+      return solveStrategy(position, 4302)
+        .filter(({ move }) => move.type === 'raise')
+        .reduce((sum, action) => sum + action.probability, 0)
+    }
+    expect(betRate(40, 0)).toBeGreaterThan(betRate(0, 40))
+    position.cards = ['Kc', 'Ks']
+    expect(betRate(0, 40)).toBeGreaterThan(0.9)
+  })
+
   it('builds legal mixed strategies on every street for two through eight players', () => {
     for (const size of [2, 3, 4, 5, 6, 7, 8]) {
       const table = start(size)

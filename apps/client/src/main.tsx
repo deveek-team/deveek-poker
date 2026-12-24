@@ -132,10 +132,8 @@ function App({ session, logout, setHandMusic, prefs, change }: {
               }} />
             {playing && <Code code={v.code} />}
           </div>
-          {v.code && (
-            <RebuyDialog key={v.code} v={v} send={net.send} notify={notify}
-              visible={page === 'rebuy'} close={close} />
-          )}
+          <RebuyDialog key={v.code} v={v} send={net.send} notify={notify}
+            visible={page === 'rebuy'} close={close} />
         </>
       ) : (
         <Home

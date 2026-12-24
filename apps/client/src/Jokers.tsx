@@ -34,7 +34,7 @@ export function JokerDraft({ v, send }: { v: ClientSnapshot; send: Send }) {
             </button>
           )
         })}
-        <p className="joker-draft-note">在本房间沿用所选小丑。技能在使用后的第 {JOKER_RECOVERY} 手恢复。</p>
+        <p className="joker-draft-note">本房间沿用 · 用后第 {JOKER_RECOVERY} 手恢复</p>
       </div>
     </Modal>
   )

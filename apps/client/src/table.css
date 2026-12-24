@@ -1662,6 +1662,19 @@ dialog.joker-draft-dialog .panel {
     font-size: 13px;
   }
 }
+@media (max-height: 340px) and (orientation: landscape) {
+  dialog.joker-draft-dialog .panel {
+    gap: 4px;
+    padding-block: 6px;
+  }
+  .joker-draft button {
+    grid-template-columns: 29px minmax(0, 1fr);
+    padding-block: 3px;
+  }
+  .joker-draft p.joker-draft-note {
+    font-size: 13px;
+  }
+}
 .joker-options,
 .joker-hole-options {
   display: flex;
@@ -1696,7 +1709,11 @@ dialog.joker-draft-dialog .panel {
   position: absolute;
   inset: -6px 0;
 }
-.my-chips:is(:hover, :focus-visible) {
+.my-chips:disabled {
+  filter: none;
+  opacity: 1;
+}
+.my-chips:enabled:is(:hover, :focus-visible) {
   background: #ffdb6730;
 }
 .identity .my-chips {

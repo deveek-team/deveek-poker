@@ -2,13 +2,14 @@ import { Table, RuleError } from '@deveek/poker-engine'
 import { execute, practiceBotOrder } from '@deveek/poker-engine/command'
 import { BOT_THINK_MS, playBot } from '@deveek/poker-engine/bots'
 import { landscape } from './orientation'
-import { DEFAULT_RULES, RulesSchema, type Command, type Profile, type Snapshot } from '@deveek/protocol'
+import { DEFAULT_RULES, RulesSchema, type Command, type Profile, type RebuyRequest, type Snapshot } from '@deveek/protocol'
 
 // Local practice owns only this session. The network transport never receives these commands.
 export function openPractice(profile:Profile,seats:number,publish:(s:Snapshot)=>void,notice:(text:string)=>void){
   const table=new Table(RulesSchema.parse({...DEFAULT_RULES,limit:seats,stack:2000}))
   const me=table.add(profile)
   const botProfiles=practiceBotOrder()
+  let rebuy:RebuyRequest|undefined
   let scheduled=-1
   let deadline=0
   let pending=0
@@ -29,6 +30,10 @@ export function openPractice(profile:Profile,seats:number,publish:(s:Snapshot)=>
   }
   function update(){
     if(closed)return
+    if(table.idle && rebuy?.status==='approved'){
+      table.rebuy(me)
+      rebuy={...rebuy,status:'credited'}
+    }
     const nextHand=table.nextHandDelayMs
     const turn=table.idle&&!nextHand?-1:table.turn
     if(scheduled!==turn){
@@ -38,7 +43,7 @@ export function openPractice(profile:Profile,seats:number,publish:(s:Snapshot)=>
       pending=nextHand||table.revealDelayMs+(table.current?.bot?BOT_THINK_MS:table.rules.seconds*1000)
       schedule()
     }
-    publish({...table.view(me.seat),code:'',host:me.seat,deadline,now:Date.now()})
+    publish({...table.view(me.seat),code:'',host:me.seat,rebuy,deadline,now:Date.now()})
   }
   function visibility(){
     const hidden=document.hidden || !landscape.matches
@@ -50,7 +55,12 @@ export function openPractice(profile:Profile,seats:number,publish:(s:Snapshot)=>
   }
   function send(cmd:Command){
     if(closed)return
-    try{execute(table,me,me.seat,deadline,cmd,botProfiles)}
+    try{
+      if(cmd.op==='rebuy'){
+        if(rebuy?.status==='approved')return
+        rebuy={id:(rebuy?.id??0)+1,playerId:me.id,status:'approved'}
+      }else if(cmd.op!=='reviewRebuy')execute(table,me,me.seat,deadline,cmd,botProfiles)
+    }
     catch(e){
       if(!(e instanceof RuleError))throw e
       notice(e.message)

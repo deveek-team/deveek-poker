@@ -1,15 +1,23 @@
 import { RANKS, SUITS, type Card } from '@deveek/protocol'
 import type { BettingSeat } from './betting'
 import { solve } from './cards'
+import type { Read } from './jokers'
 
 export interface RangeAction {
   seat: number
   street: number
   weight: number
+  raise?: boolean
+}
+
+export interface Responses {
+  fold: number
+  call: number
+  raise: number
 }
 
 export interface BotPosition {
-  players: (BettingSeat & { shown: Card[]; left: boolean })[]
+  players: (BettingSeat & { shown: Card[]; left: boolean; responses: Responses; frequentOpener: boolean })[]
   actor: number
   cards: Card[]
   board: Card[]
@@ -17,6 +25,8 @@ export interface BotPosition {
   bet: number
   lastRaise: number
   actions: RangeAction[]
+  reads: Read[]
+  skillWait?: number
 }
 
 const deck = [...SUITS].flatMap((suit) => [...RANKS].map((rank) => rank + suit))
@@ -127,7 +137,6 @@ function sample(range: Range, reserved: Uint8Array, own: number[], random: () =>
 export interface DealSample {
   buckets: Uint8Array
   ranks: () => Uint8Array
-  weight: number
 }
 
 export function dealSampler(position: BotPosition, random: () => number) {
@@ -146,9 +155,25 @@ export function dealSampler(position: BotPosition, random: () => number) {
     return Math.min(9, Math.floor(strengths[index] * 10)) * 2 + Number(draw)
   })
   const hero = position.cards.map((card) => cardIndex.get(card)!)
-  const bucket = buckets[combinations.findIndex(({ a, b }) => hero.includes(a) && hero.includes(b))]
+  const forecasts = position.reads.filter((read) => read.street !== undefined && board.length < 5)
+  const runouts: number[][] = []
+  if (forecasts.length) {
+    const free = deck.flatMap((_, i) => (known[i] || hero.includes(i) ? [] : [i]))
+    for (const first of free) {
+      for (const second of board.length === 3 ? free : [-1]) {
+        if (first === second) continue
+        const future = second < 0 ? [first] : [first, second]
+        const complete = [...board, ...future.map((i) => deck[i])]
+        if (forecasts.every((read) => read.matches(complete.slice(read.street)))) runouts.push(future)
+      }
+    }
+  }
+  // Reserve a separate information set for the actual holding. Opponents
+  // train against the full range and never observe this distinction.
+  const exact = { a: hero[0], b: hero[1], bucket: 20 }
   const ranges = players.map((p, seat) => {
     if (p.folded) return distribution([])
+    const evidenceOnHand = position.reads.filter((r) => r.target === p.seat)
     const evidence = new Map<number, number>()
     for (const action of position.actions) {
       if (action.seat === p.seat)
@@ -168,37 +193,35 @@ export function dealSampler(position: BotPosition, random: () => number) {
         )
           return []
         let logWeight = 0
+        // Retain a small fallback mass so conflicting sampled blockers cannot
+        // leave a later seat with no available combination.
+        if (evidenceOnHand.some((r) => !r.matches([deck[a], deck[b]]))) logWeight -= 4
         for (const prior of priors) logWeight += prior.weight * (prior.strengths[index] - 0.5)
         return [{ a, b, bucket: buckets[index], weight: Math.exp(2 * logWeight) }]
       }),
     )
   })
-  const target = distribution(ranges[actor].holdings.filter((hand) => hand.bucket === bucket))
-  const targetShare = target.total / ranges[actor].total
   const order = [actor, ...players.flatMap((p, i) => (i !== actor && !p.folded ? [i] : []))]
-  const focus = 1 / 3
   return {
-    bucket,
-    next(): DealSample {
+    bucket: exact.bucket,
+    next(focused: boolean): DealSample {
       const reserved = known.slice()
+      const future = focused && runouts.length ? runouts[Math.floor(random() * runouts.length)] : []
+      for (const i of future) reserved[i] = 1
       const buckets = new Uint8Array(players.length)
-      const hands: Holding[] = []
-      const focused = random() < focus
+      const hands: Pick<Holding, 'a' | 'b'>[] = []
       for (const seat of order) {
-        const hand = sample(focused && seat === actor ? target : ranges[seat], reserved, shown[seat], random)
+        const hand = focused && seat === actor ? exact : sample(ranges[seat], reserved, shown[seat], random)
         hands[seat] = hand
         buckets[seat] = hand.bucket
         reserved[hand.a] = reserved[hand.b] = 1
       }
-      // Oversample the requested bucket, then undo the change in chance probability in CFR.
-      const weight = 1 / (1 - focus + (buckets[actor] === bucket ? focus / targetShare : 0))
       let ranks: Uint8Array | undefined
       return {
         buckets,
-        weight,
         ranks() {
           if (ranks) return ranks
-          const runout = board.slice()
+          const runout = [...board, ...future.map((i) => deck[i])]
           if (runout.length < 5) {
             const available = deck.filter((_, i) => !reserved[i])
             while (runout.length < 5) {

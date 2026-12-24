@@ -27,8 +27,8 @@ import {
 } from '@deveek/protocol'
 import { distribute, label, shuffled, solve } from './cards'
 import { bettingChoices, owesAction, uncalled } from './betting'
-import type { BotPosition, RangeAction } from './bot-ranges'
-import { cardText, jokerOffer, skillFor, skillResult } from './jokers'
+import type { BotPosition, RangeAction, Responses } from './bot-ranges'
+import { cardText, jokerOffer, skillFor, skillResult, skillReads, type Read } from './jokers'
 
 export class RuleError extends Error {}
 export function ensure(value: unknown, message: string): asserts value {
@@ -78,6 +78,10 @@ export class Table {
   pots: Pot[] = []
   history: Summary[] = []
   private rangeActions: RangeAction[] = []
+  private reads: Read[] = []
+  private readonly responses = new WeakMap<Player, Responses>()
+  private readonly openings = new WeakMap<Player, { chances: number; raises: number }>()
+  private readonly shoves = new WeakMap<Player, number>()
   private nextPlayerId = 0
   private deck: Card[] = []
   private showdown = false
@@ -88,7 +92,6 @@ export class Table {
     picks: Map<Player, SkillJoker>
     deck: Card[]
   }
-  private burn: Card = ''
   private swapped = false
   private challenge?: { from: Player; to: Player; type: 'call' | 'check' | 'ice' }
   private jokerNotice?: string
@@ -206,8 +209,8 @@ export class Table {
     if (!p.cards.length) this.remove(p)
   }
   rebuy(p: Player) {
-    ensure(this.idle && !p.chips, '仅可在手牌结束后补充空筹码')
-    p.chips = this.rules.stack
+    ensure(this.idle || this.phase === 'draft', '请等到本手结束')
+    p.chips += this.rules.stack
   }
   giftChips(from: Player, to: number, amount: number) {
     ensure(this.phase !== 'draft', '请等到选牌结束')
@@ -240,13 +243,13 @@ export class Table {
     this.pots = []
     this.log = []
     this.rangeActions = []
+    this.reads = []
     this.showdown = false
     this.bet = 0
     this.small = this.big = -1
     this.jokerNotice = undefined
     this.challenge = undefined
     this.swapped = false
-    this.burn = ''
   }
 
   start(deck = shuffled()) {
@@ -257,7 +260,7 @@ export class Table {
     if (this.rules.mode === 'skills' && unassigned.length) {
       this.draft = { previous: this.phase, participants, offers: new Map(), picks: new Map(), deck }
       for (const p of unassigned) {
-        const offer = jokerOffer(SKILL_JOKERS)
+        const offer = jokerOffer(SKILL_JOKERS, participants.length)
         if (p.bot) this.draft.picks.set(p, offer[0])
         else this.draft.offers.set(p, offer)
       }
@@ -333,18 +336,36 @@ export class Table {
     const p = this.current!
     return bettingChoices(p, this.bet, this.lastRaise, this.players.some((o) => o !== p && able(o)))
   }
+  private frequentOpener(p: Player) {
+    const stats = this.openings.get(p)
+    return !!stats && (stats.raises + 1) / (stats.chances + 5) > 0.55
+  }
+  private raiseWeight(p: Player, to: number, canOpen: boolean) {
+    const size = (to - this.bet) / (this.amount + to - p.bet)
+    if (this.board.length || to !== p.chips + p.bet || to <= 12 * this.rules.big)
+      return (0.5 + size) * (canOpen && this.frequentOpener(p) ? 0.5 : 1)
+
+    // A deep shove initially represents a strong range. Repeated shoves
+    // across hands make even weak holdings plausible in the deal sampler.
+    const previous = this.shoves.get(p) ?? 0
+    this.shoves.set(p, previous + 1)
+    const frequency = previous / (p.handsPlayed + 3)
+    return Math.min(6, to / (6 * this.rules.big)) * Math.max(0, 1 - 1.5 * frequency)
+  }
   botPosition(): BotPosition {
     const players = this.after(this.dealer)
       .filter((p) => p.cards.length)
-      .map(({ seat, chips, bet, invested, folded, actedAt, shown, left }) => ({
-        seat,
-        chips,
-        bet,
-        invested,
-        folded,
-        actedAt,
-        shown: shown.slice(),
-        left,
+      .map((p) => ({
+        seat: p.seat,
+        chips: p.chips,
+        bet: p.bet,
+        invested: p.invested,
+        folded: p.folded,
+        actedAt: p.actedAt,
+        shown: p.shown.slice(),
+        left: p.left,
+        responses: { fold: 0, call: 0, raise: 0, ...this.responses.get(p) },
+        frequentOpener: this.frequentOpener(p),
       }))
     return {
       players,
@@ -355,11 +376,12 @@ export class Table {
       bet: this.bet,
       lastRaise: this.lastRaise,
       actions: this.rangeActions.slice(),
+      reads: this.reads.filter((read) => read.viewer === undefined || read.viewer === this.actor),
+      skillWait: this.rules.mode === 'skills' ? this.current!.jokerWait : undefined,
     }
   }
   private opponent(p: Player) {
-    const opponents = this.players.filter((q) => q !== p && live(q))
-    return opponents.length === 1 ? opponents[0] : undefined
+    return this.after(p.seat).find((q) => q !== p && live(q))
   }
   private availableSkill(p: Player): Snapshot['skill'] {
     if (this.rules.mode !== 'skills' || p.joker === DEFAULT_JOKER || p.jokerWait || this.current !== p)
@@ -371,6 +393,7 @@ export class Table {
       shown: p.shown,
       board: this.board,
       other: this.opponent(p),
+      headsUp: this.players.filter(live).length === 2,
       chips: p.chips,
       bet: this.bet,
       call,
@@ -401,12 +424,20 @@ export class Table {
       return
     }
     if (id === 'blaze') {
+      this.reads.push(...skillReads(id, choice, p, [], this.board, this.deck))
       p.jokerPrivate = JOKER_SKILLS[id].name + ' · 河牌是 ' + cardText(this.deck[1])
       this.useSkill(p, '亮出 ' + this.reveal(p, p.cards[Math.floor(Math.random() * 2)]))
       return
     }
-    const opponents = this.players.filter((q) => q !== p && live(q))
-    const result = skillResult(id, choice, p.cards, opponents, this.board, this.deck, this.burn)
+    const opponents = this.after(p.seat).filter((q) => q !== p && live(q))
+    if (id === 'mime' || id === 'diamond' || id === 'spade') {
+      const bettor = this.rangeActions.findLast((a) => a.raise && a.street === this.board.length)
+      const target = opponents.find((q) => q.seat === bettor?.seat)
+      ensure(target, '没有可查验的下注者')
+      opponents.splice(0, opponents.length, target)
+    }
+    const result = skillResult(id, choice, p.cards, opponents, this.board, this.deck)
+    this.reads.push(...skillReads(id, choice, p, opponents, this.board, this.deck))
     if (result.private) p.jokerPrivate = JOKER_SKILLS[id].name + ' · ' + result.private
     this.useSkill(p, result.public)
   }
@@ -416,6 +447,8 @@ export class Table {
     const { call, minTo, maxTo, canRaise } = this.choices()
     const challenge = this.challenge?.to === p ? this.challenge : undefined
     const opening = this.bet === 0
+    const facingBet = call > 0 && (this.board.length > 0 || this.bet > this.rules.big)
+    const canOpen = !this.board.length && this.bet === this.rules.big && canRaise
     switch (move.type) {
       case 'fold':
         p.folded = true
@@ -444,7 +477,8 @@ export class Table {
         this.rangeActions.push({
           seat,
           street: this.board.length,
-          weight: 0.5 + (move.to - this.bet) / (this.amount + move.to - p.bet),
+          raise: true,
+          weight: this.raiseWeight(p, move.to, canOpen),
         })
         this.pay(p, move.to - p.bet)
         p.last = (p.chips ? (this.bet ? '加注至 ' : '下注 ') : '全下 ') + p.bet
@@ -453,6 +487,17 @@ export class Table {
         break
       }
     }
+    if (canOpen) {
+      const stats = this.openings.get(p) ?? { chances: 0, raises: 0 }
+      stats.chances++
+      if (move.type === 'raise') stats.raises++
+      this.openings.set(p, stats)
+    }
+    if (facingBet && move.type !== 'check') {
+      const counts = this.responses.get(p) ?? { fold: 0, call: 0, raise: 0 }
+      counts[move.type]++
+      this.responses.set(p, counts)
+    }
     const kind = p.chips === 0 ? 'allin' : move.type === 'raise' && opening ? 'bet' : move.type
     p.lastMove = { kind, turn: this.turn }
     p.actedAt = this.bet
@@ -460,6 +505,7 @@ export class Table {
     if (challenge) {
       this.challenge = undefined
       if (challenge.type === 'ice' && move.type === 'raise') {
+        this.reads.push(...skillReads('glacier', undefined, challenge.from, [p], this.board, this.deck))
         const suited = p.cards[0][1] === p.cards[1][1]
         this.announce(challenge.from, '冰封 · ' + p.name + '的底牌' + (suited ? '同花色' : '花色不同'))
       }
@@ -512,7 +558,7 @@ export class Table {
     }
     const street: Street = this.phase === 'preflop' ? 'flop' : this.phase === 'flop' ? 'turn' : 'river'
     this.phase = street
-    this.burn = this.deck.shift()!
+    this.deck.shift() // burn
     this.board.push(...this.deck.splice(0, street === 'flop' ? 3 : 1))
     this.record('· ' + STREETS[street] + ' ·')
     this.swapped = false

@@ -17,9 +17,6 @@ export function MyChips({ v, chips, send, open }: Props & { chips: number; open:
       {fmt(chips)}
     </>
   )
-  if (!v.code && (chips || !betweenHands(v.phase))) {
-    return <span className="balance chip-balance">{balance}</span>
-  }
   const count = v.pendingRebuys?.length ?? 0
   const status = v.rebuy?.status
   const hint = count
@@ -36,6 +33,7 @@ export function MyChips({ v, chips, send, open }: Props & { chips: number; open:
       aria-label="补充筹码"
       aria-description={['剩余筹码 ' + fmt(chips), hint].filter(Boolean).join('，')}
       aria-haspopup={v.code ? 'dialog' : undefined}
+      disabled={!v.code && status === 'approved'}
       title={hint || '补充筹码'}
       onClick={v.code ? open : () => send({ op: 'rebuy' })}
     >
@@ -87,7 +85,7 @@ export function RebuyDialog({
     status &&
     {
       pending: v.me === v.host ? '你的申请待审批' : '已申请补码，等待房主审批',
-      approved: '补码已通过，本手结束后到账',
+      approved: v.code ? '补码已通过，本手结束后到账' : '本手结束后补码 +' + amount,
       credited: '补码已到账 +' + amount,
       rejected: '房主已拒绝补码申请',
     }[status]

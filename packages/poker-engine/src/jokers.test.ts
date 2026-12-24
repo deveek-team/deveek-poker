@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_RULES, SKILL_JOKERS, type SkillJoker } from '@deveek/protocol'
 import { Table } from './index'
+import { solveStrategy } from './bot-strategy'
 
 const profile = { name: '甲', joker: 'lulu' as const }
 // In heads-up the BB is dealt first, followed by the button, in each round.
@@ -27,6 +28,79 @@ function checkRound(table: Table) {
 }
 
 describe('Joker mode', () => {
+  it('offers at least two multiplayer skills at larger tables', () => {
+    const { table } = setup()
+    table.add({ ...profile, name: '丙' })
+    table.start()
+    for (const p of table.players) {
+      const skills = table.view(p.seat).draft!.options
+      expect(
+        skills.filter((id) => !['lulu', 'negative', 'duo', 'glacier'].includes(id)).length,
+      ).toBeGreaterThanOrEqual(2)
+    }
+  })
+
+  it('skips folded seats and inspects the bettor even after another player calls', () => {
+    const { table, button, big } = setup()
+    const third = table.add({ ...profile, name: '丙' })
+    const fourth = table.add({ ...profile, name: '丁' })
+    button.joker = 'diamond'
+    big.joker = 'mask'
+    third.joker = 'heart'
+    fourth.joker = 'duo'
+    table.start(['As', 'Kh', '7d', 'Qh', 'Ac', '4d', '8d', '9s', '5s', '2c', '3h', '6d'])
+    table.move(fourth.seat, { type: 'fold' })
+    table.move(button.seat, { type: 'call' })
+    table.move(big.seat, { type: 'call' })
+    table.move(third.seat, { type: 'check' })
+    table.move(big.seat, { type: 'raise', to: 40 })
+    table.activateSkill(third, 'h')
+    expect(table.view(button.seat).jokerNotice).toContain('乙有♥')
+    table.move(third.seat, { type: 'call' })
+    table.activateSkill(button, 'A')
+    expect(table.view(button.seat).jokerNotice).toContain('甲有点数 A')
+    expect(
+      table
+        .botPosition()
+        .reads.find((r) => r.target === big.seat)
+        ?.matches(['Kh', '4d']),
+    ).toBe(false)
+  })
+
+  it('keeps a forecast private and clears it on the next deal', () => {
+    const { table, big, button } = flop('mint')
+    table.activateSkill(big)
+    const [hint] = table.botPosition().reads
+    expect(hint.matches(['As'])).toBe(true)
+    expect(hint.matches(['2h'])).toBe(false)
+    table.move(big.seat, { type: 'check' })
+    expect(table.botPosition().reads).toEqual([])
+    table.move(button.seat, { type: 'fold' })
+    table.start(deck)
+    expect(table.botPosition().reads).toEqual([])
+  })
+
+  it('uses a known river to decide whether to call a turn bet', () => {
+    function foldRate(river: string) {
+      const { table, big, button } = setup()
+      big.joker = 'blaze'
+      button.joker = 'mask'
+      table.start(['As', 'Kc', 'Js', 'Kd', '3c', 'Qs', 'Ts', '2h', '3d', '7h', '8c', river])
+      table.move(button.seat, { type: 'call' })
+      table.move(big.seat, { type: 'check' })
+      checkRound(table)
+      table.move(big.seat, { type: 'check' })
+      table.move(button.seat, { type: 'raise', to: 900 })
+      table.activateSkill(big)
+      const position = table.botPosition()
+      position.players[position.actor].shown = ['As']
+      position.players.find((p) => p.seat === button.seat)!.shown = ['Kc', 'Kd']
+      return solveStrategy(position, 42).find((a) => a.move.type === 'fold')!.probability
+    }
+    expect(foldRate('Ks')).toBeLessThan(0.1)
+    expect(foldRate('4d')).toBeGreaterThan(0.9)
+  })
+
   it('keeps personal portraits without granting skills in a classic room', () => {
     const table = new Table(DEFAULT_RULES)
     table.add(profile)
@@ -155,7 +229,7 @@ describe('Joker mode', () => {
     ['diamond', 'K', '有点数 K 的底牌'],
     ['lion', undefined, '1 人持有 A'],
     ['pond', '0', '有与 Q 相邻的底牌'],
-    ['sundae', undefined, '乙的底牌点数之和更大'],
+    ['sundae', undefined, '乙的最小底牌更大'],
     ['mime', undefined, '没有底牌与公共牌同点'],
   ] as const)('publishes only the specified clue for %s', (id, choice, answer) => {
     const { table, button, big } = flop(id)
@@ -175,7 +249,7 @@ describe('Joker mode', () => {
   })
 
   it.each([
-    ['mint', '9♠', undefined],
+    ['mint', '下一张公共牌花色是 ♠', undefined],
     ['moon', '红色', undefined],
     ['clock', '比转牌高', undefined],
     ['orbit', '一红一黑', undefined],

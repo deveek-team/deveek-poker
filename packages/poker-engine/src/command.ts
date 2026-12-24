@@ -9,7 +9,7 @@ export function execute(
   p: Player,
   owner: number,
   deadline: number,
-  cmd: Command,
+  cmd: Exclude<Command, { op: 'rebuy' | 'reviewRebuy' }>,
   botProfiles?: readonly BotProfile[],
 ) {
   if (cmd.op === 'sync') return
@@ -44,10 +44,6 @@ export function execute(
     return { recipient: t.giftChips(p, cmd.to, cmd.amount), amount: cmd.amount }
   }
   ensure(t.idle, '请等到本手结束')
-  if (cmd.op === 'rebuy') {
-    t.rebuy(p)
-    return
-  }
   ensure(owner === p.seat, '仅房主可以操作')
   switch (cmd.op) {
     case 'start':

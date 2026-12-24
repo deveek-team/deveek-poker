@@ -202,7 +202,7 @@ export function roomClass(storage: Archive) {
       if (t.idle || t.phase === 'draft') {
         for (const [player, request] of this.rebuys) {
           if (request.status !== 'approved') continue
-          player.chips += t.rules.stack
+          t.rebuy(player)
           request.status = 'credited'
         }
       }

@@ -1,12 +1,13 @@
-import type { Move } from '@deveek/protocol'
+import { RANKS, type Move } from '@deveek/protocol'
 import { bettingChoices, owesAction, uncalled, type BettingSeat } from './betting'
-import { dealSampler, type BotPosition, type DealSample } from './bot-ranges'
+import { dealSampler, type BotPosition, type DealSample, type Responses } from './bot-ranges'
 import { styleStrategy, type BotProfile } from './bot-styles'
 import { potLayers } from './cards'
 
 interface Seat extends BettingSeat {
   index: number
   left: boolean
+  responses: Responses
 }
 
 interface Round {
@@ -16,7 +17,7 @@ interface Round {
   lastRaise: number
   raises: number
   big: number
-  preflop: boolean
+  sizing: 'dry' | 'wet' | 'river' | 'preflop'
 }
 
 interface Decision {
@@ -38,10 +39,99 @@ interface Settlement {
 
 type Node = Decision | Settlement
 
-const canAct = (p: Seat) => !p.folded && p.chips > 0
+const canAct = (p: BettingSeat) => !p.folded && p.chips > 0
+
+function canDefendShove(seats: number, high: number, low: number, suited: boolean) {
+  if (seats === 2) return high === low || high === 14 || (high === 13 && (suited || low >= 7)) || low >= 9
+  if (seats <= 5) {
+    if (high === low) return low >= 6
+    return (high === 14 && low >= (suited ? 9 : 10)) || (high === 13 && low >= (suited ? 11 : 12))
+  }
+  if (high === low) return low >= 9
+  return (high === 14 && low >= (suited ? 11 : 12)) || (suited && high === 13 && low === 12)
+}
+
+// The single-round solve can keep escalating as each real raise grows the pot.
+// Limit large preflop commitments using only the acting bot's own cards.
+function preflopMoves({ cards, players, actor, bet, big, actions, skillWait }: BotPosition, moves: Move[]) {
+  const p = players[actor]
+  const stack = p.bet + p.chips
+  const [a, b] = cards.map((card) => RANKS.indexOf(card[0]) + 2)
+  const high = Math.max(a, b)
+  const low = Math.min(a, b)
+  const pair = high === low
+  const raises = actions.filter((a) => a.raise)
+  const facingShove = players.some((q) => !q.folded && !q.chips && q.bet === bet)
+  // A table has multiple chances to defend. Screen expensive calls by the
+  // original table size, even if the earlier seats have already folded.
+  if (facingShove) {
+    const call = Math.min(stack, bet) - p.bet
+    const pot = players.reduce((sum, q) => sum + Math.min(q.invested, stack), 0)
+    if (call > 5 * big && call / (pot + call) > 0.3) {
+      const suited = cards[0][1] === cards[1][1]
+      if (!canDefendShove(players.length, high, low, suited)) return moves.filter((move) => move.type === 'fold')
+    }
+  }
+  const looseOpen = raises.length === 1 && players.some((q) => q.seat === raises[0].seat && q.frequentOpener)
+  return moves.filter((move) => {
+    if (move.type !== 'raise' && move.type !== 'call') return true
+    const to = move.type === 'raise' ? move.to : Math.min(stack, bet)
+    if (skillWait !== undefined && move.type === 'raise' && stack > 12 * big && to > stack / 2)
+      return pair ? high >= 12 : high === 14 && low === 13 && cards[0][1] === cards[1][1]
+    if (move.type === 'call' && (facingShove || bet >= stack)) return true
+    // Keep small calls available when most of the chips are already in.
+    if (move.type === 'call' && to - p.bet <= p.bet / 2) return true
+    if (
+      move.type === 'call' &&
+      looseOpen &&
+      to <= 20 * big &&
+      to < stack / 3 &&
+      (pair || low >= 10 || (high === 14 && cards[0][1] === cards[1][1]))
+    )
+      return true
+    if (to <= 5 * big || (to <= 12 * big && to < stack / 2)) return true
+    if (to <= 12 * big) return pair || high === 14 || (high === 13 && low >= 11)
+    if (to <= 25 * big) return pair ? low >= 9 : high === 14 && low >= 12
+    return pair ? low >= 11 : high === 14 && low === 13
+  })
+}
+
+// Offer an occasional value shove on the first decision. More seats mean
+// more chances for the table to be dealt a premium hand.
+function valueShove({ players, actor, big, bet, cards, skillWait }: BotPosition) {
+  const p = players[actor]
+  const to = p.bet + p.chips
+  if (p.actedAt >= 0 || bet > 6 * big || to <= 25 * big || to > 160 * big) return
+  if (!players.some((q, i) => i !== actor && canAct(q) && q.bet + q.chips >= to / 2)) return
+  const [a, b] = cards.map((card) => RANKS.indexOf(card[0]) + 2)
+  const high = Math.max(a, b)
+  const low = Math.min(a, b)
+  const headsUp = players.length === 2
+  const strong =
+    high === low
+      ? low >= (headsUp ? 6 : 10)
+      : (high === 14 && low >= (headsUp ? 9 : 12)) || (headsUp && high === 13 && low === 12)
+  if (!strong) return
+  // A ready skill is worth keeping chips behind to play the flop.
+  const base = headsUp ? 0.8 : Math.min(0.72, 1.65 / (players.length - 1))
+  const probability = skillWait === undefined ? base : base * (skillWait === 0 ? 0.1 : 0.35)
+  return { move: { type: 'raise', to } as const, probability }
+}
+
+function boardTexture(board: string[]): Round['sizing'] {
+  if (!board.length) return 'preflop'
+  if (board.length === 5) return 'river'
+  const ranks = new Set(board.map((card) => RANKS.indexOf(card[0]) + 2))
+  if (ranks.has(14)) ranks.add(1)
+  for (let low = 1; low <= 10; low++) {
+    if ([...ranks].filter((r) => r >= low && r <= low + 4).length >= 3) return 'wet'
+  }
+  return new Set(board.map((card) => card[1])).size < board.length ? 'wet' : 'dry'
+}
 
 function decision(state: Round): Decision {
-  const { players, actor, bet, lastRaise, big, preflop, raises } = state
+  const { players, actor, bet, lastRaise, big, sizing, raises } = state
+  const preflop = sizing === 'preflop'
   const p = players[actor]
   if (p.left) return { state, moves: [{ type: 'fold' }], information: new Map(), children: [] }
   const opponents = players.filter((q) => q !== p && canAct(q))
@@ -51,9 +141,20 @@ function decision(state: Round): Decision {
     const pot = players.reduce((sum, q) => sum + q.invested, 0) + call
     const effective = Math.max(...opponents.map((q) => q.bet + q.chips))
     const cap = Math.min(maxTo, Math.max(minTo, effective))
-    const sizes =
-      preflop && bet === big ? [2.5 * big, Math.max(4 * big, bet + pot)] : [bet + pot / 2, bet + pot]
-    if (cap - bet <= pot * 2) sizes.push(cap)
+    // Seats run clockwise from the button's left, including heads-up.
+    const inPosition = opponents.every((q) => q.index < actor)
+    let sizes = [bet + pot / 2, bet + pot]
+    if (preflop) {
+      sizes =
+        bet === big
+          ? [2.5 * big, Math.min(6 * big, Math.max(4 * big, bet + pot))]
+          : [bet * (inPosition ? 2.5 : 3), bet + pot]
+    } else if (state.sizing !== 'river') {
+      if (bet) sizes = [bet + pot / 3, bet + pot * 0.65]
+      else if (state.sizing === 'dry') sizes = [pot * (inPosition ? 0.25 : 1 / 3), pot * 0.55]
+      else sizes = [pot * (inPosition ? 0.4 : 0.5), pot * 0.75]
+    } else if (!bet && inPosition) sizes = [pot / 3, pot * 0.75]
+    if (cap - bet <= pot * (preflop ? 2 : state.sizing === 'river' ? 1.25 : 0.85)) sizes.push(cap)
     for (const to of new Set(sizes.map((size) => Math.min(cap, Math.max(minTo, Math.round(size))))))
       moves.push({ type: 'raise', to })
   }
@@ -61,7 +162,7 @@ function decision(state: Round): Decision {
 }
 
 function afterMove(node: Decision, move: Move): Node {
-  const { actor, big, preflop } = node.state
+  const { actor, big, sizing } = node.state
   let { bet, lastRaise, raises } = node.state
   const players = node.state.players.map((p) => ({ ...p }))
   const p = players[actor]
@@ -85,7 +186,7 @@ function afterMove(node: Decision, move: Move): Node {
     for (let offset = 1; offset <= players.length; offset++) {
       const next = (actor + offset) % players.length
       if (canAct(players[next]) && owesAction(players[next], bet, ableCount))
-        return decision({ players, actor: next, bet, lastRaise, raises, big, preflop })
+        return decision({ players, actor: next, bet, lastRaise, raises, big, sizing })
     }
   }
   const { top, excess } = uncalled(players)
@@ -159,6 +260,23 @@ function drawIndex(probabilities: Float64Array, roll: number) {
   return last
 }
 
+function opponentMove(node: Decision, strategy: Float64Array, random: () => number) {
+  const { players, actor, bet, sizing, big } = node.state
+  const player = players[actor]
+  if (player.bet < bet && (sizing !== 'preflop' || bet > big)) {
+    const { fold, call, raise } = player.responses
+    const total = fold + call + raise
+    // Shrink small samples towards the solver, retaining hand-dependent play.
+    if (total && random() < (0.5 * total) / (total + 8)) {
+      const draw = random() * total
+      if (draw < fold) return 0
+      if (draw < fold + call || node.moves.length === 2) return 1
+      return 2 + Math.floor(random() * (node.moves.length - 2))
+    }
+  }
+  return drawIndex(strategy, random())
+}
+
 function visit(node: Node, deal: DealSample, seat: number, random: () => number): number {
   if ('pots' in node) return payoff(node, deal, seat)
   const { actor } = node.state
@@ -166,10 +284,10 @@ function visit(node: Node, deal: DealSample, seat: number, random: () => number)
   if (node.moves.length === 1) return step(0)
   const information = informationAt(node, deal.buckets[actor])
   const { regrets, strategy } = information
-  if (actor !== seat) return step(drawIndex(strategy, random()))
+  if (actor !== seat) return step(opponentMove(node, strategy, random))
   const values = strategy.map((_, i) => step(i))
   const expected = strategy.reduce((sum, probability, i) => sum + probability * values[i], 0)
-  for (let i = 0; i < regrets.length; i++) regrets[i] += (values[i] - expected) * deal.weight
+  for (let i = 0; i < regrets.length; i++) regrets[i] += values[i] - expected
   updateStrategy(information)
   return expected
 }
@@ -189,30 +307,64 @@ function seededRandom(seed: number) {
 export function solveStrategy(position: BotPosition, seed: number) {
   const players = position.players.map((p, index) => ({ ...p, index }))
   const { actor, bet, lastRaise, big, board } = position
-  const root = decision({ players, actor, bet, lastRaise, big, raises: 0, preflop: board.length === 0 })
+  const sizing = boardTexture(board)
+  const root = decision({ players, actor, bet, lastRaise, big, raises: 0, sizing })
+  // Control repeated reraises without truncating the opponent's simulated reply.
+  if (
+    (sizing === 'wet' || sizing === 'dry') &&
+    position.actions.filter((a) => a.street === board.length && a.raise).length >= 2
+  )
+    root.moves = root.moves.filter((move) => move.type !== 'raise')
+  if (!board.length) root.moves = preflopMoves(position, root.moves)
   if (root.moves.length === 1) return [{ move: root.moves[0], probability: 1 }]
   const random = seededRandom(seed)
   const deals = dealSampler(position, random)
+  // When calling closes the action against an all-in, compare the sampled
+  // payouts (including side pots and refunds) directly with folding.
+  if (
+    root.moves.length === 2 &&
+    root.moves[1].type === 'call' &&
+    players.some((q) => !q.folded && !q.chips && q.bet === bet)
+  ) {
+    const called = afterMove(root, root.moves[1])
+    if ('pots' in called) {
+      let gain = 0
+      for (let i = 0; i < 768; i++) gain += payoff(called, deals.next(true), actor) + players[actor].invested
+      return root.moves.map((move) => ({ move, probability: Number((move.type === 'call') === gain > 0) }))
+    }
+  }
   const traversers = players.filter((p) => canAct(p) && !p.left)
   const average = new Float64Array(root.moves.length)
   const iterations = 768
+  let traversal = 0
   for (let i = 0; i < iterations; i++) {
-    const deal = deals.next()
-    if (i >= iterations / 4 && deal.buckets[position.actor] === deals.bucket) {
+    // Only the acting bot updates its regrets on exact-card samples.
+    const focused = i % 3 === 2
+    const deal = deals.next(focused)
+    if (i >= iterations / 4 && focused) {
       const { strategy } = informationAt(root, deals.bucket)
-      for (let j = 0; j < average.length; j++) average[j] += strategy[j] * deal.weight
+      for (let j = 0; j < average.length; j++) average[j] += strategy[j]
     }
-    visit(root, deal, traversers[i % traversers.length].index, random)
+    visit(root, deal, focused ? actor : traversers[traversal++ % traversers.length].index, random)
   }
   const total = average.reduce((sum, weight) => sum + weight, 0)
   const probabilities = total
     ? average.map((weight) => weight / total)
     : informationAt(root, deals.bucket).strategy
-  return root.moves.map((move, i) => ({ move, probability: probabilities[i] }))
+  const strategy = root.moves.map((move, i) => ({ move, probability: probabilities[i] }))
+  const shove = !board.length && root.moves.some((move) => move.type === 'raise') && valueShove(position)
+  if (shove && !root.moves.some((m) => m.type === 'raise' && m.to === shove.move.to)) {
+    for (const line of strategy) line.probability *= 1 - shove.probability
+    strategy.push(shove)
+  }
+  return strategy
 }
 
-export function chooseMove(position: BotPosition, profile?: BotProfile): Move {
-  const [seed, roll] = crypto.getRandomValues(new Uint32Array(2))
+export function chooseMove(
+  position: BotPosition,
+  profile?: BotProfile,
+  [seed, roll] = crypto.getRandomValues(new Uint32Array(2)),
+): Move {
   const strategy = styleStrategy(solveStrategy(position, seed), profile)
   const index = drawIndex(
     Float64Array.from(strategy, (item) => item.probability),
