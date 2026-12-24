@@ -17,7 +17,7 @@ dialog.records {
 }
 .records-tabs button:not([aria-pressed='true']):hover,
 .hand-index button:hover {
-  background: #304954;
+  background: #2d4248;
 }
 .records small {
   font-size: 0.85em;
@@ -58,7 +58,7 @@ dialog.records {
 .records-table :is(th, td) {
   padding: 8px;
   font-weight: 400;
-  border-bottom: 1px solid #415b66;
+  border-bottom: 1px solid #4e686f;
 }
 .records-table th:first-child {
   width: 36%;
@@ -70,16 +70,16 @@ dialog.records {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: #152732;
-  color: #c3dede;
+  background: #223237;
+  color: #c8dfe0;
   font-size: 0.89em;
 }
 .records-table .is-me {
-  background: #314c55;
+  background: #425c62;
   color: var(--gold);
 }
 .records-table td:last-child {
-  background: #101f2b52;
+  background: #1a2a2e70;
   font-size: 1.1em;
 }
 .records-table .bet-identity small {
@@ -92,7 +92,7 @@ dialog.records {
   gap: 16px;
 }
 .hand-index {
-  background: #172833;
+  background: var(--bal-tray);
   border-radius: 5px;
 }
 .hand-index button {
@@ -102,13 +102,13 @@ dialog.records {
   text-align: left;
   padding: 12px;
   gap: 6px;
-  border-bottom: 1px solid #415b66;
+  border-bottom: 1px solid #354c53;
   outline-offset: -3px;
 }
 .hand-index button[aria-pressed='true'] {
-  background: #365360;
+  background: #3d565d;
   color: var(--gold);
-  box-shadow: inset 4px 0 var(--gold);
+  box-shadow: inset 4px 0 var(--bal-orange);
 }
 .hand-index small:last-child {
   grid-column: 1 / -1;
@@ -149,11 +149,11 @@ dialog.records {
 }
 .records-log li {
   padding: 7px 10px;
-  border-bottom: 1px solid #415b66;
+  border-bottom: 1px solid #4e686f;
 }
 .records-log .street-label {
   color: var(--gold);
-  background: #172833;
+  background: var(--bal-tray);
 }
 @media (max-height: 600px), (max-width: 700px) {
   dialog.records {

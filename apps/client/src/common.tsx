@@ -129,7 +129,7 @@ export function Modal({
       <div className="panel">
         <div className="modal-title">
           <h2>{title}</h2>
-          {close && <Tool title="关闭" icon={X} action={close} />}
+          {close && <Tool title="关闭" icon={X} action={close} extra="red" />}
         </div>
         {children}
       </div>

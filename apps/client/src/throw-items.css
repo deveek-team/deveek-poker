@@ -29,13 +29,17 @@
   font-size: 16px;
 }
 .throw-menu .block {
+  --face: var(--bal-slate);
+  --hover: var(--bal-slate-hover);
+  --clip: var(--px-clip-sm);
+  --drop: 3px;
   flex: 0 0 calc(25% - 8px);
   margin-inline: 4px;
   scroll-margin-inline: 4px;
   flex-direction: column;
-  padding: 9px 0 12px;
-  gap: 6px;
-  font-size: 18px;
+  padding: 8px 0 10px;
+  gap: 5px;
+  font-size: 16px;
 }
 .throw-strip .block:nth-child(4n + 1) {
   scroll-snap-align: start;

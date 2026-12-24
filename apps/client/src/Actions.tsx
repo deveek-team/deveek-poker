@@ -63,7 +63,7 @@ export function Actions({ v, settling = false, send, leavePractice, coach }: {
               <Undo2 />
               返回大厅
             </button>
-            <button className="block" onClick={() => send({ op: 'lobby' })}>
+            <button className="block slate" onClick={() => send({ op: 'lobby' })}>
               <SlidersHorizontal />
               练习设置
             </button>
@@ -155,14 +155,14 @@ export function Actions({ v, settling = false, send, leavePractice, coach }: {
             {raise}
           </button>
           {v.skill && skill && (
-            <button className="joker-activate" onClick={() => setSkillOpen(true)}>
+            <button className="block purple joker-activate" onClick={() => setSkillOpen(true)}>
               发动 · {skill.name}
             </button>
           )}
           {!v.code && coach && (
             <button
               type="button"
-              className="gto-trigger"
+              className="block orange gto-trigger"
               aria-label="查看 GTO 标准答案"
               onClick={() => setGtoOpen(true)}
             >
@@ -197,6 +197,7 @@ export function Actions({ v, settling = false, send, leavePractice, coach }: {
           </div>
           <div className="adjust">
             <button
+              className="cancel-raise"
               aria-label={`取消${raise}`}
               onClick={() => {
                 setOpen(false)
@@ -209,9 +210,9 @@ export function Actions({ v, settling = false, send, leavePractice, coach }: {
             >
               <X />
             </button>
-            <button onClick={() => adjust(v.bet + Math.round((v.amount + call) / 2))}>半池</button>
-            <button onClick={() => adjust(v.bet + v.amount + call)}>满池</button>
-            {show === undefined && betSkill !== 'dare' && <button onClick={() => adjust(maxTo)}>全下</button>}
+            <button className="preset" onClick={() => adjust(v.bet + Math.round((v.amount + call) / 2))}>半池</button>
+            <button className="preset" onClick={() => adjust(v.bet + v.amount + call)}>满池</button>
+            {show === undefined && betSkill !== 'dare' && <button className="preset allin" onClick={() => adjust(maxTo)}>全下</button>}
           </div>
           <div className="slider">
             <button aria-label="减少筹码" onClick={() => adjust(amount - v.rules.big)}>

@@ -35,6 +35,10 @@
   /* Skip the four transparent rows at the top of the 55-pixel wordmark. */
   translate: 0 -7.27%;
 }
+.login .block.primary {
+  height: 44px;
+  min-height: 44px;
+}
 .login .field-row {
   position: relative;
 }
@@ -74,7 +78,8 @@
     max-width: 340px;
   }
   .login .block.primary {
-    min-height: 48px;
+    height: 40px;
+    min-height: 40px;
   }
 }
 @media (max-width: 840px) and (max-height: 440px) {

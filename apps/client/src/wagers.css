@@ -6,25 +6,43 @@
   justify-content: center;
   gap: 0.3em;
   white-space: nowrap;
-  text-shadow: none;
   line-height: 1;
-  color: #fffdf2;
+  color: #ffffff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.34);
 }
 .wager {
+  --pill-face: #24383d;
+  --pill-shadow: rgba(8, 14, 17, 0.5);
   justify-self: center;
   position: relative;
-  padding: 0.19em 0.4em;
-  background: #09242b;
-  border: 1px solid #69cbaa;
-  border-radius: 5px;
-  box-shadow: 0 2px #031a20;
+  isolation: isolate;
+  padding: 0.24em 0.52em;
+  background: transparent;
+  border: 0;
   font-variant-numeric: tabular-nums;
-  font-size: 20px;
+  font-size: 18px;
   min-width: 3.3em;
+}
+.wager:not(.empty)::before,
+.wager:not(.empty)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  clip-path: var(--px-clip-xs);
+  pointer-events: none;
+}
+.wager:not(.empty)::before {
+  z-index: -2;
+  background: var(--pill-shadow);
+  transform: translateY(3px);
+}
+.wager:not(.empty)::after {
+  z-index: -1;
+  background: var(--pill-face);
 }
 .wager b {
   line-height: 1;
-  text-shadow: 0 1px #081621;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.34);
 }
 .wager.posted b {
   animation: wager-tick 0.65s;
@@ -35,9 +53,9 @@
   }
 }
 .wager.checked {
-  color: #d7fff6;
-  background: #16343b;
-  border-color: #436a70;
+  --pill-face: #3e6068;
+  color: #ffffff;
+  padding: 0.26em 0.62em;
 }
 .seat.folded .wager.empty,
 .hero-seat.folded .my-state .wager.empty {
@@ -46,8 +64,7 @@
 .wager.empty {
   background: transparent;
   color: #b7d6cf;
-  border-color: transparent;
-  box-shadow: none;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
 }
 .bet-chips {
   width: 1em;
@@ -76,20 +93,60 @@
   gap: 14px;
 }
 .bets-open {
-  border-radius: 5px;
-  padding: 5px 7px;
-  background: #0b3435;
-  border: 1px solid #47857c;
-  font-size: 17px;
-  box-shadow: 0 2px #0a232c;
+  position: relative;
+  isolation: isolate;
+  padding: 6px 11px;
+  background: transparent;
+  border: 0;
+  font-size: 14px;
+  transition: transform 0.08s ease;
+}
+.bets-open::before,
+.bets-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  clip-path: var(--px-clip-sm);
+  pointer-events: none;
+}
+.bets-open::before {
+  z-index: -2;
+  background: var(--bal-shadow);
+  transform: translateY(3px);
+  transition: transform 0.08s ease, opacity 0.08s ease;
+}
+.bets-open::after {
+  z-index: -1;
+  background: var(--bal-slate);
+  transition: background-color 0.08s ease;
+}
+@media (hover: hover) {
+  .bets-open:hover {
+    filter: none;
+    transform: translateY(-1px);
+  }
+  .bets-open:hover::after {
+    background: var(--bal-slate-hover);
+  }
+  .bets-open:hover::before {
+    transform: translateY(4px);
+  }
+}
+.bets-open:active {
+  transform: translateY(3px);
+}
+.bets-open:active::before {
+  transform: translateY(0);
+  opacity: 0;
 }
 .bets-open svg {
-  width: 0.88em;
-  height: 0.88em;
-  color: #89e9cb;
+  width: 0.9em;
+  height: 0.9em;
+  color: #dcebf0;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.34));
 }
 .bets-open .bet-chips {
-  width: 1.1em;
+  width: 1.05em;
 }
 @media (min-width: 940px) and (min-height: 600px) {
   .game .north {
@@ -149,21 +206,24 @@
 @media (max-height: 560px) and (orientation: landscape) {
   .wager,
   .my-state .wager {
-    font-size: 13px;
-    padding: 1px 3px;
+    font-size: 11px;
+    padding: 2px 5px;
     gap: 2px;
     min-width: 3.1em;
-    min-height: 17px;
+    min-height: 15px;
+  }
+  .wager:not(.empty)::before {
+    transform: translateY(2px);
   }
   .wager.long {
-    font-size: 12px;
+    font-size: 11px;
   }
   .seat .wager {
-    margin-top: 3px;
+    margin-top: 2px;
   }
   .bets-open {
-    padding: 3px 5px;
-    font-size: 13px;
+    padding: 4px 8px;
+    font-size: 12px;
   }
   .seat:has(.wager) .player-data {
     font-size: 12px;
@@ -205,14 +265,14 @@ dialog:has(.bets-list) {
 }
 .bets-list :is(th, td) {
   padding: 6px 4px;
-  border-bottom: 1px solid #476270;
+  border-bottom: 1px solid #4e686f;
 }
 .bets-list thead th {
   font-size: 0.89em;
-  color: #c0dcda;
+  color: #c8dfe0;
   position: sticky;
   top: 0;
-  background: #192c35;
+  background: #223237;
   z-index: 1;
 }
 .bets-list tr > th:first-child {
@@ -220,11 +280,11 @@ dialog:has(.bets-list) {
   text-align: left;
 }
 .bets-list tr > :nth-child(2) {
-  color: #98ffdd;
-  background: #133e3a;
+  color: #8df5c9;
+  background: #234740;
 }
 .bets-list tr.is-me {
-  background: #304850;
+  background: #3f585e;
 }
 .bets-list tr.is-me th {
   color: var(--gold);

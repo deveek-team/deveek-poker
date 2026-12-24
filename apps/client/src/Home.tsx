@@ -89,11 +89,11 @@ export function Home({ open, profile, motion, net }: { open: Open; profile: Prof
             重返房间 {code}
           </button>
         )}
-        <button className="block practice" onClick={() => open('practice')}>
+        <button className="block practice orange" onClick={() => open('practice')}>
           <Gamepad2 />
           单人练习
         </button>
-        <button className="block practice" onClick={() => open('leaderboard')}>
+        <button className="block practice green" onClick={() => open('leaderboard')}>
           <Trophy />
           历史盈亏榜
         </button>

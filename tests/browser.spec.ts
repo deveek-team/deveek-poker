@@ -629,17 +629,17 @@ test('practice results return home and leave the previous online room available 
   await expect(button(page, '返回房间')).toHaveCount(0)
   await expect(button(page, '补码')).toBeVisible()
   for (const [width, height, font, maxWidth] of [
-    [1440, 900, 22, 200],
-    [844, 390, 17, 145],
-    [740, 360, 16, 134],
-    [568, 320, 16, 116],
+    [1440, 900, 17, 152],
+    [844, 390, 15, 145],
+    [740, 360, 14, 134],
+    [568, 320, 14, 116],
   ]) {
     await page.setViewportSize({ width, height })
     const result = button(page, '返回大厅')
     await expect(result).toHaveCSS('font-size', font + 'px')
     const box = (await result.boundingBox())!
     expect(box.width).toBeLessThanOrEqual(maxWidth)
-    if (height === 900) expect(box).toMatchObject({ width: 200, height: 56 })
+    if (height === 900) expect(box).toMatchObject({ width: 152, height: 44 })
     const issues = await page.locator('.tools .tool, .room-tools .tool, .actions.after button').evaluateAll(nodes =>
       nodes.filter(node => {
         const rect = node.getBoundingClientRect()
