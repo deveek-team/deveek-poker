@@ -12,6 +12,38 @@
 .game .face[data-hit-rank='5']:is(.h, .d)[data-stage='loop'] {
   color: #ff889d;
 }
+.game .face[data-hit-rank='7'][data-stage='loop'] .card-top {
+  stroke: #240c18;
+  stroke-width: 2px;
+  paint-order: stroke fill;
+}
+.game .face[data-hit-rank='7'][data-stage='loop'] .card-pip {
+  stroke: #240c18;
+  stroke-width: 1.4px;
+  paint-order: stroke fill;
+}
+.game .card.face[data-hit-rank='7'][data-stage='loop'] {
+  color: #fff7e8;
+}
+.game .face[data-hit-rank='7']:is(.h, .d)[data-stage='loop'] {
+  color: #ff8a73;
+}
+.game .face[data-hit-rank='8'][data-stage='loop'] .card-top {
+  stroke: #191848;
+  stroke-width: 2px;
+  paint-order: stroke fill;
+}
+.game .face[data-hit-rank='8'][data-stage='loop'] .card-pip {
+  stroke: #191848;
+  stroke-width: 1.3px;
+  paint-order: stroke fill;
+}
+.game .card.face[data-hit-rank='8'][data-stage='loop'] {
+  color: #f5fbff;
+}
+.game .face[data-hit-rank='8']:is(.h, .d)[data-stage='loop'] {
+  color: #ff94b2;
+}
 
 /* Each 96px tile surrounds a 50px wide card. Keep the real indices above it. */
 .hand-hit {

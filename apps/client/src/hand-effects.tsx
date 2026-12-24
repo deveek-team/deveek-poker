@@ -7,7 +7,7 @@ import './hand-effects.css'
 // Indexed by poker rank, independently of the artwork's catalog numbers.
 export const handEffects = [
   '01-silver', '02-foil', '02-foil', '03-rainbow', '06-glitch',
-  '04-starry', '10-ink', '05-fire', '07-orbit', '08-gold',
+  '04-starry', '10-pearl', '05-fire', '07-orbit', '08-gold',
 ] as const
 
 type Combination = { rank: number; cards: Card[] }

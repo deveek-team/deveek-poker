@@ -416,7 +416,7 @@ async function checkLiveEffects(player: Page, street: number) {
   const rank = Number(await player.locator('.face[data-hand-rank]').first().getAttribute('data-hand-rank'))
   await expect(player.locator('.my-state')).not.toContainText(HAND_NAMES[rank])
   const effect = ['01-silver', '02-foil', '02-foil', '03-rainbow', '06-glitch',
-    '04-starry', '10-ink', '05-fire', '07-orbit', '08-gold'][rank]
+    '04-starry', '10-pearl', '05-fire', '07-orbit', '08-gold'][rank]
   const count = [1, 2, 4, 3, 5, 5, 5, 4, 5, 5][rank]
   await expect(player.locator('.felt')).toHaveAttribute('data-rank', String(rank || -1))
   const hits = player.locator(`.face[data-hand-rank="${rank}"] .hand-hit[data-phase="loop"][data-effect="${effect}"]`)
