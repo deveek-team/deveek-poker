@@ -15,8 +15,9 @@ import { GtoModal } from './GtoPanel'
 import type { Send } from './Seats'
 import type { ClientSnapshot, PracticeCoach } from './network'
 
-export function Actions({ v, send, leavePractice, coach }: {
+export function Actions({ v, settling = false, send, leavePractice, coach }: {
   v: ClientSnapshot
+  settling?: boolean
   send: Send
   leavePractice: () => void
   coach?: PracticeCoach
@@ -43,7 +44,17 @@ export function Actions({ v, send, leavePractice, coach }: {
       <button className="block green" onClick={() => send({ op: 'sitOut', away: false })}>回到座位</button>
     </div>
   )
-  if (v.phase === 'result')
+  if (v.phase === 'result') {
+    if (settling && v.rules.nextHandSeconds) {
+      const msg = me.status === 'folded'
+        ? '本手已弃牌'
+        : me.status === 'waiting'
+          ? '下一手入座'
+          : me.heat === 'allin'
+            ? '已全下'
+            : ''
+      return <div className="actions waiting">{msg}</div>
+    }
     return (
       <div className="actions after">
         {!v.code ? (
@@ -63,7 +74,7 @@ export function Actions({ v, send, leavePractice, coach }: {
             返回房间
           </button>
         )}
-        {!v.code && !me.chips ? (
+        {!settling && !v.code && !me.chips ? (
           <button className="block green" onClick={() => send({ op: 'rebuy' })}>
             <Plus />
             补码
@@ -88,6 +99,7 @@ export function Actions({ v, send, leavePractice, coach }: {
         )}
       </div>
     )
+  }
   if (!v.choices) {
     const msg = { playing: '', folded: '本手已弃牌', allin: '已全下', waiting: '下一手入座' }[
       me.status

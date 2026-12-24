@@ -551,7 +551,16 @@ export function Table({ v, send, motion, openRebuy, leavePractice, coach, onMusi
     previous.current = { hand: v.hand, count: v.board.length, turn: v.turn }
   }, [v.hand, v.board.length, v.turn, motion, done, actionKind, actionTurn])
   const phase = v.phase === 'waiting' || v.phase === 'draft' || v.phase === 'result' ? undefined : STREETS[v.phase]
-  const actions = <Actions key={v.hand + '-' + v.turn} v={v} send={send} leavePractice={leavePractice} coach={coach} />
+  const actions = (
+    <Actions
+      key={v.hand + '-' + v.turn}
+      v={v}
+      settling={settling}
+      send={send}
+      leavePractice={leavePractice}
+      coach={coach}
+    />
+  )
   return (
     <main
       className={[

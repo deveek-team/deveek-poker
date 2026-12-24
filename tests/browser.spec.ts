@@ -278,6 +278,7 @@ test('a busted player can request a refill from the zero balance', async ({ brow
       await button(first, '全下 2,000').click()
       await button(second, '全下 1,980').click()
       await expect(page.locator('.actions.after')).toBeVisible()
+      await expect(page.locator('.game[data-settling]')).toHaveCount(0, { timeout: 12000 })
       if (await page.locator('.my-profile .balance').innerText() !== '2,000') break
       // A split pot leaves both players funded. The button rotates on the next deal.
       await button(page, '下一手').click()
@@ -656,6 +657,27 @@ test('practice results return home and leave the previous online room available 
   await expect(page.locator('.lobby')).toHaveCount(0)
   await button(page, '重返房间 ' + code).click()
   await expect(page.locator('.room-heading b')).toHaveText(code)
+})
+test('busted all-in hides rebuy during runout and uses only the configured interval after rebuy', async ({ page }) => {
+  await setPracticeDeck(page, ['As', '7d', 'Ah', '2c', '5c', 'Ad', '8d', '9c', '6c', 'Kd', '3c', 'Ac'])
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/')
+  await login(page)
+  await button(page, '单人练习').click()
+  await button(page, '减少人数').click()
+  await button(page, '减少人数').click()
+  await button(page, '开始练习').click()
+  await button(page, '加注').click()
+  await button(page, '全下').click()
+  await button(page, '全下 2,000').click()
+  await page.locator('.game[data-settling]').waitFor({ state: 'visible' })
+  await expect(page.locator('.actions.waiting')).toHaveText('已全下')
+  await expect(button(page, '补码')).toHaveCount(0)
+  await expect(page.locator('.next-hand')).toHaveCount(0)
+  await expect(button(page, '补码')).toBeVisible({ timeout: 12000 })
+  await button(page, '补码').click()
+  await expect(page.locator('.next-hand')).toContainText(/^[1-3] 秒后开始下一手$/)
+  await expect(page.locator('.street')).toContainText('第 2 手', { timeout: 6000 })
 })
 
 test('practice session, settings and keyboard dismissal', async ({ page }) => {
@@ -1536,13 +1558,14 @@ test('an all-in reveals the board before settling and shows each pot', async ({ 
     await page.locator('.game[data-settling]').waitFor({ state: 'visible' })
     const early = await page.locator('.game').evaluate((game) => ({
       result: Boolean(game.querySelector('.pot-results, .best-card, .won, .reveal')),
+      nextHand: Boolean(game.querySelector('.next-hand')),
       payout: Boolean(game.querySelector('.flying-chip[data-transfer="award"]')),
       burning: game.querySelectorAll('.joker-heat[data-heat="allin"]').length,
       water: game.querySelectorAll('.joker-water').length,
       music: document.documentElement.dataset.allInMusicState,
       felt: document.querySelector<HTMLElement>('.felt')?.dataset.rank,
     }))
-    expect(early).toEqual({ result: false, payout: false, burning: 3, water: 0, music: 'playing', felt: 'all-in' })
+    expect(early).toEqual({ result: false, nextHand: false, payout: false, burning: 3, water: 0, music: 'playing', felt: 'all-in' })
     await expect(page.locator('.joker-paint[data-fire]:visible')).toHaveCount(3)
     await expect(page.locator('.river-slot .face')).toBeHidden()
     await expect(second.locator('.river-slot .face')).toBeVisible()
@@ -1584,6 +1607,7 @@ test('an all-in reveals the board before settling and shows each pot', async ({ 
       expect(Math.abs(starts[i] - seconds)).toBeLessThan(0.75)
     }
     expect(stages.some(s => s.startsWith('FBB') || s.startsWith('FFB'))).toBe(true)
+    await expect(page.locator('.next-hand')).toContainText(/^[1-3] 秒后开始下一手$/)
     for (const p of [page, second]) {
       const pots = p.getByRole('group', { name: '底池结算' })
       await expect(pots.locator('.pot-result').first()).toContainText('主池 2,700')

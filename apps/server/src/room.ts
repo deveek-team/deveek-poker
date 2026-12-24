@@ -41,6 +41,8 @@ export function roomClass(storage: Archive) {
     private handover?: ReturnType<typeof setTimeout>
     private deadline = 0
     private scheduled = -1
+    private resultTurn = -1
+    private resultAt = 0
     private archived = 0
     private owner = -1
     private giftId = 0
@@ -234,7 +236,16 @@ export function roomClass(storage: Archive) {
           request.status = 'credited'
         }
       }
-      const nextHand = t.nextHandDelayMs
+      if (t.phase === 'result') {
+        if (this.resultTurn !== t.turn) {
+          this.resultTurn = t.turn
+          this.resultAt = Date.now()
+        }
+      } else {
+        this.resultTurn = -1
+        this.resultAt = 0
+      }
+      const nextHand = t.nextHandDelay(this.resultAt ? Date.now() - this.resultAt : 0)
       // Rebuys, disconnects and returning to the lobby can change readiness without advancing the turn.
       const scheduled = t.idle && !nextHand ? -1 : t.turn
       if (this.scheduled !== scheduled) {

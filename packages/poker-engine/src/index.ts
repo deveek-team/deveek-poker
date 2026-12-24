@@ -122,13 +122,17 @@ export class Table {
   get revealDelayMs() {
     return boardRevealMs(this.boardBeforeAction, this.board.length)
   }
-  get nextHandDelayMs() {
+  get settleDelayMs() {
+    return this.phase === 'result' ? this.revealDelayMs + TABLE_TIMING_MS.gap : 0
+  }
+  nextHandDelay(elapsedMs = 0) {
     if (this.phase !== 'result' || !this.rules.nextHandSeconds) return 0
     const ready = this.players.filter(eligible)
     if (ready.length < 2 || !ready.some((p) => !p.bot)) return 0
-    const reveal = this.revealDelayMs
-    const presentation = reveal + TABLE_TIMING_MS.gap + TABLE_TIMING_MS.settlement
-    return Math.max(this.rules.nextHandSeconds * 1000, presentation)
+    return Math.max(0, this.settleDelayMs - elapsedMs) + this.rules.nextHandSeconds * 1000
+  }
+  get nextHandDelayMs() {
+    return this.nextHandDelay()
   }
   get active() {
     return this.players.filter((p) => p.cards.length)

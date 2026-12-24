@@ -15,8 +15,8 @@ function play(t: Table, ...moves: (Move['type'] | number)[]) {
     t.move(t.actor, typeof move === 'number' ? { type: 'raise', to: move } : ({ type: move } as Move))
 }
 describe('rules', () => {
-  it.each([[0, 11500], [3, 9000], [4, 6500], [5, 3500]])(
-    'allows time for the remaining streets and payout after %i board cards', (count, ms) => {
+  it.each([[0, 9000, 12000], [3, 6500, 9500], [4, 4000, 7000], [5, 1000, 4000]])(
+    'waits for remaining board runout plus the configured interval after %i board cards', (count, settleMs, ms) => {
       const t = table(2000, 2000)
       if (count) play(t, 'call', 'check')
       if (count >= 4) play(t, 'check', 'check')
@@ -27,7 +27,14 @@ describe('rules', () => {
       play(t, 'call')
       // Both seats must be funded for an automatic deal.
       for (const p of t.players) if (!p.chips) t.rebuy(p)
+      expect(t.settleDelayMs).toBe(settleMs)
       expect(t.nextHandDelayMs).toBe(ms)
+      expect(t.nextHandDelay(settleMs / 2)).toBe(settleMs / 2 + 3000)
+      expect(t.nextHandDelay(settleMs)).toBe(3000)
+      expect(t.nextHandDelay(settleMs + 5000)).toBe(3000)
+      t.rules = { ...t.rules, nextHandSeconds: 10 }
+      expect(t.nextHandDelayMs).toBe(settleMs + 10000)
+      expect(t.nextHandDelay(settleMs)).toBe(10000)
     },
   )
   it('locks throws across players and turns without changing the hand', () => {
@@ -92,14 +99,14 @@ describe('rules', () => {
     t.add({ name: '丙', joker: 'classic' }, true)
     t.start()
     play(t, 'fold', 'fold')
-    expect(t.nextHandDelayMs).toBe(3500)
+    expect(t.nextHandDelayMs).toBe(4000)
     host.online = false
     expect(t.nextHandDelayMs).toBe(0)
     host.online = true
     host.chips = 0
     expect(t.nextHandDelayMs).toBe(0)
     t.rebuy(host)
-    expect(t.nextHandDelayMs).toBe(3500)
+    expect(t.nextHandDelayMs).toBe(4000)
     t.lobby()
     expect(t.nextHandDelayMs).toBe(0)
   })

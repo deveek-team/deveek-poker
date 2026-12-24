@@ -12,6 +12,9 @@ export function openPractice(profile:Profile,seats:number,publish:(s:Snapshot)=>
   const botProfiles=practiceBotOrder()
   let rebuy:RebuyRequest|undefined
   let scheduled=-1
+  let resultTurn=-1
+  let settleAt=0
+  let settlePending=0
   let deadline=0
   let pending=0
   let timer:number|undefined
@@ -37,7 +40,19 @@ export function openPractice(profile:Profile,seats:number,publish:(s:Snapshot)=>
       table.rebuy(me)
       rebuy={...rebuy,status:'credited'}
     }
-    const nextHand=table.nextHandDelayMs
+    if(table.phase==='result'){
+      if(resultTurn!==table.turn){
+        resultTurn=table.turn
+        settlePending=table.settleDelayMs
+        settleAt=paused?0:Date.now()+settlePending
+      }
+    }else{
+      resultTurn=-1
+      settlePending=0
+      settleAt=0
+    }
+    const remainingSettle=paused?settlePending:Math.max(0,settleAt-Date.now())
+    const nextHand=table.nextHandDelay(table.settleDelayMs-remainingSettle)
     const turn=table.idle&&!nextHand?-1:table.turn
     if(scheduled!==turn){
       clearTimeout(timer)
@@ -55,10 +70,13 @@ export function openPractice(profile:Profile,seats:number,publish:(s:Snapshot)=>
     paused=hidden
     clearTimeout(timer)
     if(paused){
+      if(settleAt>0)settlePending=Math.max(0,settleAt-Date.now())
+      settleAt=0
       if(deadline>0)pending=Math.max(0,deadline-Date.now())
       deadline=0
       update()
     }else{
+      if(resultTurn===table.turn&&settlePending>0)settleAt=Date.now()+settlePending
       schedule()
       update()
     }
