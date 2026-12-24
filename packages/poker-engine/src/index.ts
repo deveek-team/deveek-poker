@@ -112,6 +112,7 @@ export class Table {
   private challenge?: { from: Player; to?: Player; type: 'call' | 'dare' | 'taunt'; bet?: number }
   private jokerNotice?: string
   private itemThrow?: ItemThrow
+  private solvedCache = new Map<string, { rank: string; best: Card[] }>()
   constructor(public rules: Rules) {}
 
   get idle() {
@@ -290,6 +291,7 @@ export class Table {
     this.pendingSkill = undefined
     this.streetFrozen = false
     this.swapped = false
+    this.solvedCache.clear()
   }
 
   start(deck = shuffled()) {
@@ -955,17 +957,29 @@ export class Table {
     })
     this.history.length = Math.min(this.history.length, HISTORY_LIMIT)
   }
+  private solvedHand(cards: Card[]): { rank: string; best: Card[] } {
+    const key = cards.join('') + '|' + this.board.join('')
+    let cached = this.solvedCache.get(key)
+    if (!cached) {
+      const hand = solve([...cards, ...this.board])
+      cached = {
+        rank: label(hand),
+        best: hand.cards.slice(0, 5).map(({ value, suit }) => (value === '1' ? 'A' : value) + suit),
+      }
+      this.solvedCache.set(key, cached)
+    }
+    return cached
+  }
   view(me: number): Omit<Snapshot, 'code' | 'host' | 'now' | 'deadline'> {
     let ownBestCards: Card[] | undefined
     const players = this.players.map((p): PlayerView => {
       const own = p.seat === me
       const visible = own || (this.showdown && live(p))
       const cards = (visible ? p.cards : p.shown).slice()
-      const hand = visible && cards.length && this.board.length >= 3 && !p.folded
-        ? solve([...cards, ...this.board])
+      const solved = visible && cards.length && this.board.length >= 3 && !p.folded
+        ? this.solvedHand(cards)
         : undefined
-      const best = hand?.cards.slice(0, 5).map(({ value, suit }) => (value === '1' ? 'A' : value) + suit)
-      if (own) ownBestCards = best
+      if (own) ownBestCards = solved?.best
       return {
         id: p.id,
         handsPlayed: p.handsPlayed,
@@ -987,8 +1001,8 @@ export class Table {
         jokerWait: this.rules.mode === 'skills' && p.joker !== DEFAULT_JOKER ? p.jokerWait : undefined,
         won: p.won,
         net: this.phase === 'result' ? p.won - p.invested : 0,
-        rank: hand && label(hand),
-        bestCards: this.phase === 'result' && this.showdown && p.won ? best : undefined,
+        rank: solved?.rank,
+        bestCards: this.phase === 'result' && this.showdown && p.won ? solved?.best : undefined,
       }
     })
     const viewer = this.players.find((p) => p.seat === me)

@@ -12,8 +12,7 @@ import {
   WifiOff,
 } from 'lucide-react'
 import type { Profile, Session } from '@deveek/protocol'
-import '@fontsource/fusion-pixel-12px-monospaced-sc'
-import '@fontsource/press-start-2p'
+import './fonts.css'
 import './theme.css'
 import './table.css'
 import { Changelog, Home, HomeDialog, PracticeDialog, type HomePage } from './Home'
@@ -59,18 +58,20 @@ function Root() {
   }, [wide, prefs.sound, prefs.volume, prefs.effectsVolume])
   useEffect(listenForControls, [])
   const [handMusic, setHandMusic] = useState<TableMusic>()
+  const [inRoom, setInRoom] = useState(false)
   useBackgroundMusic(wide && prefs.sound && (prefs.music ?? true), musicPack(prefs.musicPack),
-    handMusic, prefs.musicVolume)
+    handMusic, prefs.musicVolume, inRoom)
   return (
     <AccountGate prefs={prefs} change={change}>{(session, logout) => (
-      <App session={session} logout={logout} setHandMusic={setHandMusic} prefs={prefs} change={change} />
+      <App session={session} logout={logout} setHandMusic={setHandMusic} setInRoom={setInRoom} prefs={prefs} change={change} />
     )}</AccountGate>
   )
 }
-function App({ session, logout, setHandMusic, prefs, change }: {
+function App({ session, logout, setHandMusic, setInRoom, prefs, change }: {
   session: Session
   logout: () => void
   setHandMusic: (music?: TableMusic) => void
+  setInRoom: (active: boolean) => void
   prefs: Preferences
   change: (prefs: Preferences) => void
 }) {
@@ -101,6 +102,10 @@ function App({ session, logout, setHandMusic, prefs, change }: {
   useEffect(() => {
     if (v) close()
   }, [v?.code])
+  useEffect(() => {
+    setInRoom(Boolean(v))
+    return () => setInRoom(false)
+  }, [Boolean(v), setInRoom])
   useEffect(() => {
     if (v?.actor === v?.me && v) open((p) => (p === 'history' || p === 'rules' || p === 'rebuy' ? undefined : p))
   }, [v?.actor, v?.turn])

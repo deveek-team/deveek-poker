@@ -1357,14 +1357,30 @@ dialog .turn-fuse {
   width: min(100%, 220px);
   align-self: center;
 }
+.fuse-clip {
+  position: absolute;
+  inset: 0 0 -2px 0;
+  padding-bottom: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
 .fuse-fill {
   display: block;
   position: relative;
+  width: 100%;
   height: 100%;
   background: linear-gradient(to left, #fffad0 0 4px, var(--flare) 4px 12px, var(--fuse-color) 34px);
   box-shadow: 0 1px #733c28, 0 2px #11182799;
+  will-change: transform;
 }
-.fuse-fill[hidden] {
+.fuse-tip {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+.fuse-fill[hidden],
+.fuse-tip[hidden] {
   display: none;
 }
 .fuse-pixels {

@@ -109,7 +109,12 @@ export const RulesSchema = z.object({
 export type Rules = z.infer<typeof RulesSchema>
 export const DEFAULT_RULES = RulesSchema.parse({ limit: MAX_SEATS, stack: 1000, big: 20, seconds: 30, mode: 'classic' })
 
-export const JoinSchema = z.object({ profile: ProfileSchema, token: SessionSchema.shape.token, rules: RulesSchema.optional() })
+export const JoinSchema = z.object({
+  profile: ProfileSchema,
+  token: SessionSchema.shape.token,
+  rules: RulesSchema.optional(),
+  compact: z.boolean().optional(),
+})
 export type JoinOptions = z.infer<typeof JoinSchema>
 
 export const RANKS = '23456789TJQKA'

@@ -1,10 +1,56 @@
 import { Server } from '@colyseus/core'
 import { WebSocketTransport } from '@colyseus/ws-transport'
 import express from 'express'
-import { basename, resolve } from 'node:path'
+import { readFileSync, statSync } from 'node:fs'
+import { basename, extname, resolve, sep } from 'node:path'
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib'
 import { archive } from './archive'
 import { roomClass } from './room'
 import { LoginSchema, SessionProfileSchema, SessionSchema } from '@deveek/protocol'
+
+const distRoot = resolve('apps/client/dist')
+const noStoreFiles = new Set(['index.html', 'sw.js', 'version.json'])
+const compressibleTypes: Record<string, string> = {
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.svg': 'image/svg+xml; charset=utf-8',
+}
+
+interface CompressedAsset {
+  mtimeMs: number
+  size: number
+  br: Buffer
+  gzip: Buffer
+  etag: string
+}
+const compressedCache = new Map<string, CompressedAsset>()
+
+function getCompressed(filePath: string): CompressedAsset | undefined {
+  try {
+    const stat = statSync(filePath)
+    if (!stat.isFile() || stat.size < 512) return undefined
+    const cached = compressedCache.get(filePath)
+    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached
+    const raw = readFileSync(filePath)
+    const entry: CompressedAsset = {
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      br: brotliCompressSync(raw, {
+        params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 },
+      }),
+      gzip: gzipSync(raw, { level: 6 }),
+      etag: `W/"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`,
+    }
+    compressedCache.set(filePath, entry)
+    return entry
+  } catch {
+    return undefined
+  }
+}
 
 const storage = await archive()
 const server = new Server({
@@ -52,9 +98,54 @@ const server = new Server({
       await storage.logout(input.data)
       res.sendStatus(204)
     })
-    app.use(express.static(resolve('apps/client/dist'), {
+    app.use((req, res, next) => {
+      if ((req.method !== 'GET' && req.method !== 'HEAD') || req.headers.range) return next()
+      const accept = String(req.headers['accept-encoding'] ?? '')
+      const encoding = accept.includes('br') ? 'br' : accept.includes('gzip') ? 'gzip' : undefined
+      if (!encoding) return next()
+      let pathname: string
+      try {
+        pathname = decodeURIComponent(req.path)
+      } catch {
+        return next()
+      }
+      if (pathname === '/') pathname = '/index.html'
+      const contentType = compressibleTypes[extname(pathname)]
+      if (!contentType) return next()
+      const fullPath = resolve(distRoot, '.' + pathname)
+      if (!fullPath.startsWith(distRoot + sep)) return next()
+      const asset = getCompressed(fullPath)
+      if (!asset) return next()
+      const file = basename(fullPath)
+      res.setHeader('Content-Type', contentType)
+      res.setHeader('Vary', 'Accept-Encoding')
+      if (noStoreFiles.has(file)) {
+        res.setHeader('Cache-Control', 'no-store')
+      } else if (pathname.startsWith('/assets/')) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+        res.setHeader('ETag', asset.etag)
+        if (req.headers['if-none-match'] === asset.etag) return void res.sendStatus(304)
+      } else {
+        res.setHeader('Cache-Control', 'public, max-age=300')
+        res.setHeader('ETag', asset.etag)
+        if (req.headers['if-none-match'] === asset.etag) return void res.sendStatus(304)
+      }
+      const body = encoding === 'br' ? asset.br : asset.gzip
+      res.setHeader('Content-Encoding', encoding)
+      res.setHeader('Content-Length', String(body.length))
+      if (req.method === 'HEAD') res.end()
+      else res.end(body)
+    })
+    app.use(express.static(distRoot, {
       setHeaders(res, path) {
-        if (['index.html', 'sw.js', 'version.json'].includes(basename(path))) res.setHeader('Cache-Control', 'no-store')
+        const file = basename(path)
+        if (noStoreFiles.has(file)) {
+          res.setHeader('Cache-Control', 'no-store')
+        } else if (path.startsWith(distRoot + sep + 'assets' + sep)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+        } else {
+          res.setHeader('Cache-Control', 'public, max-age=300')
+        }
       },
     }))
   },

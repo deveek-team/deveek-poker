@@ -19,7 +19,7 @@ import type { ClientSnapshot } from './network'
 import type { FeltTheme } from './Felt'
 import { play } from './sound'
 import { handEffects, madeCards, useMadeHand, type MadeHand } from './hand-effects'
-import { chipBalance, flyChips, showChipDelta, useGiftEffects } from './chip-effects'
+import { chipAnchorRect, chipBalance, flyChips, showChipDeltas, useGiftEffects, type ChipDeltaItem } from './chip-effects'
 import './joker-actions.css'
 import { JokerAction } from './JokerAction'
 
@@ -434,10 +434,12 @@ export function Table({ v, send, motion, openRebuy, leavePractice, onMusicChange
     const root = rail.current!
     if (!motion) {
       if (award) {
+        const items: ChipDeltaItem[] = []
         for (const p of v.players) {
           const balance = chipBalance(root, p.id)
-          if (balance) showChipDelta(root, balance, p.net, false)
+          if (balance) items.push({ balance, amount: p.net })
         }
+        showChipDeltas(root, items, false)
       }
       return
     }
@@ -446,20 +448,37 @@ export function Table({ v, send, motion, openRebuy, leavePractice, onMusicChange
       // Street bets reset on the deal. Hand contributions also capture
       // uncalled refunds and the last call in a settlement snapshot.
       const sameHand = prev?.hand === v.hand
+      const wagers: { balance: HTMLElement; change: number; stamp: boolean }[] = []
       if (sameHand || (v.phase === 'preflop' && v.players.every(p => !p.lastMove))) {
         for (const p of v.players) {
           const before = sameHand ? prev.players.find(q => q.id === p.id)?.invested : 0
           if (before === undefined || before === p.invested) continue
           const balance = chipBalance(root, p.id)
           if (!balance) continue
-          const change = p.invested - before
-          const stamp = p.lastMove?.kind === 'bet' || p.lastMove?.kind === 'raise'
-          const duration = change > 0
-            ? flyChips(root, balance, pot, 'wager', change, stamp ? 0.425 : 0)
-            : flyChips(root, pot, balance, 'refund', -change)
-          collectedAt.current = Math.max(collectedAt.current, gsap.ticker.time + duration)
+          wagers.push({
+            balance,
+            change: p.invested - before,
+            stamp: p.lastMove?.kind === 'bet' || p.lastMove?.kind === 'raise',
+          })
         }
       }
+      const awardBalances = award
+        ? v.players.map((q) => ({ q, balance: chipBalance(root, q.id) })).filter((item): item is { q: PlayerView; balance: HTMLElement } => Boolean(item.balance))
+        : []
+
+      // Read all DOM rects upfront before inserting flying chips or delta spans.
+      const needsRects = wagers.length > 0 || awardBalances.some(({ q }) => q.won > 0)
+      const origin = needsRects ? root.getBoundingClientRect() : undefined
+      const potRect = needsRects ? chipAnchorRect(pot) : undefined
+      const wagerRects = wagers.map(({ balance }) => chipAnchorRect(balance))
+      const awardRects = awardBalances.map(({ q, balance }) => (q.won ? chipAnchorRect(balance) : undefined))
+
+      wagers.forEach(({ change, stamp }, i) => {
+        const duration = change > 0
+          ? flyChips(root, wagerRects[i], potRect!, 'wager', change, stamp ? 0.425 : 0, origin)
+          : flyChips(root, potRect!, wagerRects[i], 'refund', -change, 0, origin)
+        collectedAt.current = Math.max(collectedAt.current, gsap.ticker.time + duration)
+      })
       if (!award) return
       const winning = root.querySelectorAll<HTMLElement>('.best-card')
       if (winning.length) {
@@ -477,12 +496,12 @@ export function Table({ v, send, motion, openRebuy, leavePractice, onMusicChange
       const pause = winning.length ? 0.85 : 0.325
       const delay = Math.max(pause, collectedAt.current - gsap.ticker.time)
       gsap.delayedCall(delay, () => play(payout))
-      for (const q of v.players) {
-        const balance = chipBalance(root, q.id)
-        if (!balance) continue
-        if (q.won) flyChips(root, pot, balance, 'award', q.won, delay)
-        showChipDelta(root, balance, q.net, true)
-      }
+      const deltaItems: ChipDeltaItem[] = []
+      awardBalances.forEach(({ q, balance }, i) => {
+        if (q.won && awardRects[i]) flyChips(root, potRect!, awardRects[i]!, 'award', q.won, delay, origin)
+        deltaItems.push({ balance, amount: q.net })
+      })
+      showChipDeltas(root, deltaItems, true)
     })
   }, [motion, v, self.net, settled, quenched.length])
   useLayoutEffect(() => {

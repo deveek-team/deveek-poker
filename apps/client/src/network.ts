@@ -1,6 +1,6 @@
 import type { Room } from '@colyseus/sdk'
 import { Capacitor } from '@capacitor/core'
-import { THROW_MS, usernameKey, type ChipGift, type Command, type Profile, type Session, type Rules, type Snapshot } from '@deveek/protocol'
+import { HISTORY_LIMIT, THROW_MS, usernameKey, type ChipGift, type Command, type Profile, type Session, type Rules, type Snapshot, type Summary } from '@deveek/protocol'
 import { useEffect, useRef, useState } from 'react'
 import type { openPractice } from './practice'
 
@@ -32,6 +32,8 @@ export function messageOf(e: unknown) {
   return '无法连接牌桌，请检查网络和服务器地址'
 }
 
+type WireSnapshot = Omit<Snapshot, 'history'> & { history?: Summary[]; historyDelta?: Summary }
+
 export type ClientSnapshot = Snapshot & { localDeadline: number; chipGifts?: ChipGift[]; localThrowStart?: number }
 
 export function usePoker(notify: (msg: string) => void, session: Session, logout: () => void) {
@@ -44,15 +46,23 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
   const busy = useRef(false)
   const generation = useRef(0)
   const healthRequest = useRef(0)
-  function publish(snapshot: Snapshot) {
+  function publish(snapshot: WireSnapshot) {
     const now = performance.now()
     const localDeadline = now + Math.max(0, snapshot.deadline - snapshot.now)
     setView((previous) => {
-      const recent = previous?.code === snapshot.code && previous.turn === snapshot.turn
+      const sameRoom = previous?.code === snapshot.code
+      const recent = sameRoom && previous.turn === snapshot.turn
         ? previous.chipGifts
         : undefined
+      const prevHistory = sameRoom ? previous.history : []
+      const history = snapshot.history
+        ?? (snapshot.historyDelta
+          ? [snapshot.historyDelta, ...prevHistory.filter((h) => h.hand !== snapshot.historyDelta!.hand)].slice(0, HISTORY_LIMIT)
+          : prevHistory)
+      const { historyDelta: _delta, ...rest } = snapshot
       return {
-        ...snapshot,
+        ...rest,
+        history,
         localDeadline,
         // Keep the same animation clock across turns and resume mid-flight on reconnect.
         localThrowStart: snapshot.itemThrow && (previous?.itemThrow?.startedAt === snapshot.itemThrow.startedAt
@@ -73,7 +83,7 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
   }, [start, item])
   const isActive = () => Boolean(room.current || local.current) || busy.current
   async function health() {
-    if (isActive()) return
+    if (isActive() || document.hidden) return
     const serial=++healthRequest.current
     if(!endpoint()){setStatus('offline');return}
     try {
@@ -129,8 +139,8 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
         'ticket' in options
           ? await client.reconnect(options.ticket)
           : options.code
-            ? await client.joinById(options.code, { profile: options.profile, token: session.token })
-            : await client.create('poker', { profile: options.profile, token: session.token, rules: options.rules })
+            ? await client.joinById(options.code, { profile: options.profile, token: session.token, compact: true })
+            : await client.create('poker', { profile: options.profile, token: session.token, rules: options.rules, compact: true })
       if (generation.current !== op) {
         void r.leave()
         return false
@@ -140,7 +150,7 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
       if ('profile' in options) localStorage.setItem(recentKey(options.profile.name), r.roomId)
       const save = () => sessionStorage.setItem(ticketKey, r.reconnectionToken)
       save()
-      r.onMessage('snapshot', (s: Snapshot) => {
+      r.onMessage('snapshot', (s: WireSnapshot) => {
         if (r !== room.current) return
         publish(s)
         setStatus('playing')

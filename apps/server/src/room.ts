@@ -34,6 +34,8 @@ export function roomClass(storage: Archive) {
     private seats = new Map<string, Player>()
     private members = new Map<string, Player>()
     private dropped = new Map<Player, () => void>()
+    private compactClients = new Set<string>()
+    private sentHistoryHand = new Map<string, number>()
     private expiry?: ReturnType<typeof setTimeout>
     private timer?: ReturnType<typeof setTimeout>
     private handover?: ReturnType<typeof setTimeout>
@@ -62,7 +64,7 @@ export function roomClass(storage: Archive) {
         }
         try {
           if (input.data.op === 'sync') {
-            this.sync(client, p)
+            this.sync(client, p, undefined, true)
             return
           }
           if (input.data.op === 'rebuy' || input.data.op === 'reviewRebuy') {
@@ -98,11 +100,13 @@ export function roomClass(storage: Archive) {
     async onAuth(_client: Client, raw: unknown) {
       const parsed = JoinSchema.safeParse(raw)
       if (!parsed.success) throw new ServerError(4200, '请检查用户名与房间设置')
-      const { profile, token } = parsed.data
+      const { profile, token, compact } = parsed.data
       if (!await storage.verify({ name: profile.name, token })) throw new ServerError(4202, '请重新登录')
-      return profile
+      return { profile, compact: Boolean(compact) }
     }
-    onJoin(client: Client, _raw: unknown, profile: Profile) {
+    onJoin(client: Client, _raw: unknown, auth: { profile: Profile; compact: boolean }) {
+      const { profile, compact } = auth
+      if (compact) this.compactClients.add(client.sessionId)
       const key = usernameKey(profile.name)
       let p = this.members.get(key)
       if (p?.online) throw new ServerError(4203, '该用户已在房间内')
@@ -132,9 +136,11 @@ export function roomClass(storage: Archive) {
       const p = this.seats.get(client.sessionId)
       if (!p) return
       p.online = false
+      this.sentHistoryHand.delete(client.sessionId)
       const pending = this.allowReconnection(client, 90)
       this.dropped.set(p, () => {
         this.seats.delete(client.sessionId)
+        this.compactClients.delete(client.sessionId)
         pending.reject(false)
       })
       if (this.owner === p.seat) {
@@ -153,6 +159,7 @@ export function roomClass(storage: Archive) {
       const p = this.seats.get(client.sessionId)
       if (!p) return
       this.dropped.delete(p)
+      this.sentHistoryHand.delete(client.sessionId)
       p.online = true
       if (![...this.seats.values()].some((q) => q.seat === this.owner && q.online)) this.owner = p.seat
       this.updated()
@@ -161,6 +168,8 @@ export function roomClass(storage: Archive) {
       const p = this.seats.get(client.sessionId)
       if (!p) return
       this.seats.delete(client.sessionId)
+      this.compactClients.delete(client.sessionId)
+      this.sentHistoryHand.delete(client.sessionId)
       this.dropped.delete(p)
       if (this.rebuys.get(p)?.status !== 'approved') this.rebuys.delete(p)
       this.table.leave(p)
@@ -181,9 +190,11 @@ export function roomClass(storage: Archive) {
       liveCodes.delete(this.roomId)
     }
 
-    private sync(client: Client, p: Player, chipGift?: ChipGift) {
-      const state: Snapshot = {
-        ...this.table.view(p.seat),
+    private sync(client: Client, p: Player, chipGift?: ChipGift, full = false) {
+      const view = this.table.view(p.seat)
+      const latestHand = view.history[0]?.hand ?? 0
+      const base = {
+        ...view,
         code: this.roomId,
         host: this.owner,
         now: Date.now(),
@@ -194,7 +205,24 @@ export function roomClass(storage: Archive) {
           ? [...this.rebuys.values()].filter((r) => r.status === 'pending').sort((a, b) => a.id - b.id)
           : undefined,
       }
-      client.send('snapshot', state)
+      if (!full && this.compactClients.has(client.sessionId)) {
+        const previousHand = this.sentHistoryHand.get(client.sessionId)
+        if (previousHand !== undefined) {
+          if (latestHand === previousHand) {
+            const { history: _omit, ...delta } = base
+            client.send('snapshot', delta)
+            return
+          }
+          if (latestHand === previousHand + 1 && view.history.length > 0) {
+            this.sentHistoryHand.set(client.sessionId, latestHand)
+            const { history: _omit, ...delta } = base
+            client.send('snapshot', { ...delta, historyDelta: view.history[0] })
+            return
+          }
+        }
+      }
+      this.sentHistoryHand.set(client.sessionId, latestHand)
+      client.send('snapshot', base as Snapshot)
     }
     private updated(chipGift?: ChipGift) {
       const t = this.table

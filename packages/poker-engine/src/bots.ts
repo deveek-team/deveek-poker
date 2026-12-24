@@ -1,8 +1,11 @@
 import { RANKS, type Card, type JokerId, type Move } from '@deveek/protocol'
 import { chooseMove } from './bot-strategy'
 import { BOT_PROFILES } from './bot-styles'
-import { solve } from './cards'
+import { scoreCards } from './cards'
 import type { Table } from './index'
+
+// Match pokersolver's 1-based hand rank (1=High Card .. 9=Straight/Royal Flush).
+const handRank = (score: number) => (score >>> 20) + 1
 
 export const BOT_THINK_MS = 1375
 
@@ -76,12 +79,12 @@ function decideHeart(cards: Card[], drawn: Card): '0' | '1' | 'skip' {
 }
 
 function decideMoon(cards: Card[], board: Card[], nextCard: Card): 'keep' | 'burn' {
-  const now = solve([...cards, ...board])
-  const after = solve([...cards, ...board, nextCard])
-  if (after.rank > now.rank) return 'keep'
+  const nowRank = handRank(scoreCards([...cards, ...board]))
+  const afterRank = handRank(scoreCards([...cards, ...board, nextCard]))
+  if (afterRank > nowRank) return 'keep'
   const scareFlush = flushThreat(cards, board, nextCard) && !flushThreat(cards, board)
-  if (scareFlush && now.rank < 6) return 'burn'
-  if (now.rank === 1) {
+  if (scareFlush && nowRank < 6) return 'burn'
+  if (nowRank === 1) {
     // On Turn -> River, burn a brick to get a fresh shot; on Flop keep if it gives a draw or big overcard
     if (board.length === 4) return 'burn'
     return hasAnyDraw(cards, [...board, nextCard]) ? 'keep' : 'burn'
@@ -90,18 +93,18 @@ function decideMoon(cards: Card[], board: Card[], nextCard: Card): 'keep' | 'bur
 }
 
 function decideSakura(cards: Card[], board: Card[], offered: Card): '0' | '1' | 'skip' {
-  const current = solve([...cards, ...board])
-  const opt0 = solve([offered, cards[1], ...board])
-  const opt1 = solve([cards[0], offered, ...board])
-  const upgrades = (opt: ReturnType<typeof solve>, nextCards: Card[]) =>
-    opt.rank > current.rank ||
-    (current.rank === 1 && board.length < 5 && hasAnyDraw(nextCards, board) && !hasAnyDraw(cards, board))
-  const ok0 = upgrades(opt0, [offered, cards[1]])
-  const ok1 = upgrades(opt1, [cards[0], offered])
+  const currentRank = handRank(scoreCards([...cards, ...board]))
+  const score0 = scoreCards([offered, cards[1], ...board])
+  const score1 = scoreCards([cards[0], offered, ...board])
+  const upgrades = (optRank: number, nextCards: Card[]) =>
+    optRank > currentRank ||
+    (currentRank === 1 && board.length < 5 && hasAnyDraw(nextCards, board) && !hasAnyDraw(cards, board))
+  const ok0 = upgrades(handRank(score0), [offered, cards[1]])
+  const ok1 = upgrades(handRank(score1), [cards[0], offered])
   if (!ok0 && !ok1) return 'skip'
   if (ok0 && !ok1) return '0'
   if (ok1 && !ok0) return '1'
-  return opt0.compare(opt1) <= 0 ? '0' : '1'
+  return score0 >= score1 ? '0' : '1'
 }
 
 function diamondChoice(board: Card[]) {
@@ -125,7 +128,7 @@ function shouldActivate(
   if (id === 'heart') {
     return { fire: preflopValue(cards) < 0.52 }
   }
-  const hand = board.length >= 3 ? solve([...cards, ...board]) : undefined
+  const rank = board.length >= 3 ? handRank(scoreCards([...cards, ...board])) : 0
   const pocketPair = cards[0][0] === cards[1][0]
   const draw = board.length >= 3 && hasAnyDraw(cards, board)
   const keep0 = cardKeepScore(cards[0], cards[1], board)
@@ -138,56 +141,56 @@ function shouldActivate(
     case 'scarlet':
       return {
         fire: Boolean(
-          hand &&
+          rank &&
             !pocketPair &&
             !draw &&
-            (hand.rank === 1 ||
-              (hand.rank === 2 && rankIdx(cards[weakIdx]) <= 7 && !board.some((b) => b[0] === cards[weakIdx][0]))),
+            (rank === 1 ||
+              (rank === 2 && rankIdx(cards[weakIdx]) <= 7 && !board.some((b) => b[0] === cards[weakIdx][0]))),
         ),
         choice: String(weakIdx),
       }
     case 'arcade':
       return {
         fire: Boolean(
-          hand &&
+          rank &&
             !pocketPair &&
             !draw &&
-            (hand.rank === 1 || (hand.rank === 2 && phase === 'river' && call >= 2 * big)),
+            (rank === 1 || (rank === 2 && phase === 'river' && call >= 2 * big)),
         ),
         choice: String(strongIdx),
       }
     case 'pond':
       return {
-        fire: Boolean(hand && hand.rank === 1 && !draw),
+        fire: Boolean(rank === 1 && !draw),
       }
     case 'clock': {
-      if (!hand) return { fire: false }
+      if (!rank) return { fire: false }
       const last = board[board.length - 1]
       const scary = board.length >= 4 && flushThreat(cards, board) && !flushThreat(cards, board.slice(0, -1))
       const boardPaired = board.slice(0, -1).some((b) => b[0] === last[0])
-      const over = hand.rank === 2 && rankIdx(last) >= 10 && !cards.some((c) => c[0] === last[0])
+      const over = rank === 2 && rankIdx(last) >= 10 && !cards.some((c) => c[0] === last[0])
       return {
         fire:
-          (hand.rank === 1 && !draw) ||
-          (hand.rank === 2 && (scary || over || (board.length >= 4 && boardPaired))) ||
-          (hand.rank < 6 && scary),
+          (rank === 1 && !draw) ||
+          (rank === 2 && (scary || over || (board.length >= 4 && boardPaired))) ||
+          (rank < 6 && scary),
       }
     }
     case 'sakura':
-      return { fire: Boolean(hand && hand.rank <= 2) }
+      return { fire: Boolean(rank && rank <= 2) }
     case 'moon':
       return { fire: pressure || phase === 'turn' || Math.random() < 0.72 }
     case 'honey': {
       const topBoard = Math.max(...board.map(rankIdx))
       const strongPair =
-        hand?.rank === 2 &&
+        rank === 2 &&
         (pocketPair ? rankIdx(cards[0]) >= topBoard : cards.some((c) => rankIdx(c) === topBoard))
-      return { fire: Boolean(hand && (hand.rank >= 3 || strongPair || Math.random() < 0.22)) }
+      return { fire: Boolean(rank && (rank >= 3 || strongPair || Math.random() < 0.22)) }
     }
     case 'mask':
       return { fire: call > 0 || (pot >= 3 * big && Math.random() < 0.8) }
     case 'sundae':
-      return { fire: Boolean(hand && hand.rank === 1 && !draw) }
+      return { fire: Boolean(rank === 1 && !draw) }
     case 'negative':
       return { fire: Math.random() < 0.85 }
     case 'gold':
@@ -197,8 +200,8 @@ function shouldActivate(
     case 'blaze':
       return {
         fire: Boolean(
-          hand &&
-            hand.rank < 5 &&
+          rank &&
+            rank < 5 &&
             (draw || (phase === 'turn' && call >= 2 * big) || call >= 3 * big),
         ),
         choice: String(weakIdx),
@@ -256,7 +259,7 @@ export function playBot(table: Table, rolls?: Uint32Array<ArrayBuffer>) {
   const keep0 = view.board.length >= 3 ? cardKeepScore(p.cards[0], p.cards[1], view.board) : rankIdx(p.cards[0])
   const keep1 = view.board.length >= 3 ? cardKeepScore(p.cards[1], p.cards[0], view.board) : rankIdx(p.cards[1])
   const show = keep0 <= keep1 ? 0 : 1
-  const hand = view.board.length >= 3 ? solve([...p.cards, ...view.board]) : undefined
+  const rank = view.board.length >= 3 ? handRank(scoreCards([...p.cards, ...view.board])) : 0
   const draw = view.board.length >= 3 && hasAnyDraw(p.cards, view.board)
   const liveCount = view.players.filter((q) => q.status === 'playing' || q.status === 'allin').length
   const liveSkill = view.skill
@@ -264,28 +267,28 @@ export function playBot(table: Table, rolls?: Uint32Array<ArrayBuffer>) {
   let move: Move | undefined
 
   // Targeted +EV proactive triggers for move-coupled skills (never blasting pure air into 4 players!)
-  if (liveSkill && hand) {
+  if (liveSkill && rank) {
     const size = (frac: number, cap: number) =>
       Math.min(cap, Math.max(choices.minTo, Math.round(view.amount * frac)))
     if (liveSkill.dareBetMax) {
       // Polarized Raise-or-Fold: trap with Two Pair+, or semi-bluff/bluff in heads-up!
-      if ((hand.rank >= 3 && Math.random() < 0.7) || ((draw || liveCount === 2) && hand.rank === 1 && Math.random() < 0.35)) {
-        move = { type: 'raise', to: size(hand.rank >= 3 ? 0.45 : 0.6, liveSkill.dareBetMax), joker: true }
+      if ((rank >= 3 && Math.random() < 0.7) || ((draw || liveCount === 2) && rank === 1 && Math.random() < 0.35)) {
+        move = { type: 'raise', to: size(rank >= 3 ? 0.45 : 0.6, liveSkill.dareBetMax), joker: true }
       }
     } else if (liveSkill.freezeBet) {
       // Compact block-bet with draws or decent pair (avoid spewing OOP with weak bottom pair into 4 players)
       const topBoard = Math.max(...view.board.map(rankIdx))
-      const topPair = hand.rank === 2 && (p.cards[0][0] === p.cards[1][0] ? rankIdx(p.cards[0]) >= topBoard : p.cards.some((c) => rankIdx(c) === topBoard))
+      const topPair = rank === 2 && (p.cards[0][0] === p.cards[1][0] ? rankIdx(p.cards[0]) >= topBoard : p.cards.some((c) => rankIdx(c) === topBoard))
       if ((draw && Math.random() < 0.55) || (topPair && Math.random() < 0.45)) {
         move = { type: 'raise', to: size(0.4, choices.maxTo), joker: true }
       }
     } else if (liveSkill.betMax) {
-      if (hand.rank >= 3 && Math.random() < 0.5) {
+      if (rank >= 3 && Math.random() < 0.5) {
         move = { type: 'raise', to: size(0.55, liveSkill.betMax), show }
       }
     } else if (liveSkill.check) {
       // Check-Roar trap ONLY with real monsters (for Check-Raise!) — otherwise let solver pick check naturally
-      if (hand.rank >= 3 && Math.random() < 0.55) {
+      if (rank >= 3 && Math.random() < 0.55) {
         move = { type: 'check', joker: true }
       }
     }
@@ -295,10 +298,10 @@ export function playBot(table: Table, rolls?: Uint32Array<ArrayBuffer>) {
     move = chooseMove(table.botPosition(), profile, rolls)
     if (view.showOnCall && move.type === 'call') move = { ...move, show }
     if (liveSkill?.betMax && move.type === 'raise' && move.to <= liveSkill.betMax) move = { ...move, show }
-    if (liveSkill?.dareBetMax && move.type === 'raise' && move.to <= liveSkill.dareBetMax && (!hand || hand.rank !== 2)) {
+    if (liveSkill?.dareBetMax && move.type === 'raise' && move.to <= liveSkill.dareBetMax && (!rank || rank !== 2)) {
       move = { ...move, joker: true }
     }
-    if (liveSkill?.freezeBet && move.type === 'raise' && hand && hand.rank <= 2) {
+    if (liveSkill?.freezeBet && move.type === 'raise' && rank && rank <= 2) {
       const cap = Math.max(choices.minTo, Math.min(move.to, Math.round(view.amount * 0.6)))
       move = { type: 'raise', to: cap, joker: true }
     }

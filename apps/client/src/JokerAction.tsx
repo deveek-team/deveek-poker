@@ -16,6 +16,16 @@ function noise(seed: number) {
 const gold = ['#ef7037', '#ffb82e', '#ffde66', '#ffffdf']
 const ash = ['#29434e', '#59838b', '#92b4af', '#f0ecd8']
 const fire = ['#e73844', '#ff6a2c', '#ffce39', '#fff5a1']
+const fireBytes: readonly [number, number, number][] = [
+  [0xe7, 0x38, 0x44],
+  [0xff, 0x6a, 0x2c],
+  [0xff, 0xce, 0x39],
+  [0xff, 0xf5, 0xa1],
+]
+const littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1
+const fire32 = Uint32Array.from(fireBytes, ([r, g, b]) =>
+  littleEndian ? (0xff000000 | (b << 16) | (g << 8) | r) >>> 0 : ((r << 24) | (g << 16) | (b << 8) | 0xff) >>> 0,
+)
 
 // Read the current portrait once. Keep the artwork's alpha and shade at native pixel resolution.
 function material(image: HTMLImageElement, action: Action) {
@@ -113,7 +123,24 @@ function renderer(canvas: HTMLCanvasElement, image: HTMLImageElement, action: Ac
       else rect(x - r, y - r, r * 2, r * 2, palette[i % 4])
     }
   }
+  let flameCanvas: HTMLCanvasElement | undefined
+  let flameCtx: CanvasRenderingContext2D | null = null
+  let flameImg: ImageData | undefined
+  let flamePixels: Uint32Array | undefined
   function flames(t: number, front: boolean, power: number) {
+    if (!flameCanvas) {
+      flameCanvas = document.createElement('canvas')
+      flameCanvas.width = 161
+      flameCanvas.height = 157
+      flameCtx = flameCanvas.getContext('2d')
+      if (flameCtx) {
+        flameImg = flameCtx.createImageData(161, 157)
+        flamePixels = new Uint32Array(flameImg.data.buffer)
+      }
+    }
+    if (!flameCtx || !flameImg || !flamePixels) return
+    flamePixels.fill(0)
+    const baseY = front ? 129 : 131
     for (let x = -50; x <= 50; x += 2) {
       const side = abs(x)
       if (front && side > 37) continue
@@ -127,9 +154,25 @@ function renderer(canvas: HTMLCanvasElement, image: HTMLImageElement, action: Ac
       for (let y = 0; y < tip; y += 2) {
         const drift = sin(y * 0.13 + t * 19 + x * 0.08) * y * 0.065
         const v = y / tip + noise(x + y) * 0.1
-        rect(x + drift, (front ? 49 : 51) - y, 3, 2, fire[v < 0.26 ? 3 : v < 0.55 ? 2 : v < 0.8 ? 1 : 0])
+        const col = fire32[v < 0.26 ? 3 : v < 0.55 ? 2 : v < 0.8 ? 1 : 0]
+        const px = round(x + drift) + 80
+        const py = round(baseY - y)
+        if (py >= 0 && py < 157) {
+          const row0 = py * 161
+          if (px >= 0 && px < 161) flamePixels[row0 + px] = col
+          if (px + 1 >= 0 && px + 1 < 161) flamePixels[row0 + px + 1] = col
+          if (px + 2 >= 0 && px + 2 < 161) flamePixels[row0 + px + 2] = col
+        }
+        if (py + 1 >= 0 && py + 1 < 157) {
+          const row1 = (py + 1) * 161
+          if (px >= 0 && px < 161) flamePixels[row1 + px] = col
+          if (px + 1 >= 0 && px + 1 < 161) flamePixels[row1 + px + 1] = col
+          if (px + 2 >= 0 && px + 2 < 161) flamePixels[row1 + px + 2] = col
+        }
       }
     }
+    flameCtx.putImageData(flameImg, 0, 0)
+    ctx.drawImage(flameCanvas, -80, -80)
   }
   function quench(t: number) {
     const water = ['#2465c7', '#329df9', '#72daff', '#ebffff']
@@ -249,6 +292,8 @@ function PaintedAction({ action, fire }: { action: Action; fire?: FirePhase }) {
       const continuous = fire === 'burn' || fire === 'ignite'
       let last = -Infinity
       const tick = (now: number) => {
+        frame = 0
+        if (document.hidden) return
         const t = clamp((now - began) / duration)
         if (!continuous && t >= 1) {
           canvas.hidden = true
@@ -261,11 +306,23 @@ function PaintedAction({ action, fire }: { action: Action; fire?: FirePhase }) {
         }
         frame = requestAnimationFrame(tick)
       }
+      const onVisibility = () => {
+        if (document.hidden) {
+          cancelAnimationFrame(frame)
+          frame = 0
+        } else if (!frame) {
+          tick(performance.now())
+        }
+      }
+      document.addEventListener('visibilitychange', onVisibility)
+      cleanupVisibility = () => document.removeEventListener('visibilitychange', onVisibility)
       tick(began)
     }
+    let cleanupVisibility: (() => void) | undefined
     if (image.naturalWidth) start()
     else image.addEventListener('load', start, { once: true })
     return () => {
+      cleanupVisibility?.()
       image.removeEventListener('load', start)
       cancelAnimationFrame(frame)
     }

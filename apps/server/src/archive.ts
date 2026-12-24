@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { accounts, isTestUser } from './accounts'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -15,6 +15,7 @@ export interface Archive extends ReturnType<typeof accounts> {
 function leaderboard() {
   const legacyBots = new Set(BOT_PROFILES.map((p) => p.name))
   const totals = new Map<string, Omit<Ranking, 'rank'>>()
+  let sortedCache: { key: string; row: Omit<Ranking, 'rank'> }[] | undefined
   function count({ players }: Summary) {
     if (players.some(({ bot, name }) => bot ?? legacyBots.has(name))) return
     for (const { name, net } of players) {
@@ -24,16 +25,24 @@ function leaderboard() {
       total.net += net
       totals.set(key, total)
     }
+    sortedCache = undefined
   }
   function rankings(testUsers: Set<string>) {
-    const sorted = [...totals.values()]
-      .filter(({ name }) => !testUsers.has(usernameKey(name)) && !isTestUser(usernameKey(name)))
-      .sort((a, b) => b.net - a.net || a.name.localeCompare(b.name, 'zh'))
+    if (!sortedCache) {
+      sortedCache = [...totals.entries()]
+        .filter(([key]) => !isTestUser(key))
+        .map(([key, row]) => ({ key, row }))
+        .sort((a, b) => b.row.net - a.row.net || a.row.name.localeCompare(b.row.name, 'zh'))
+    }
+    const result: Ranking[] = []
     let rank = 0
-    return sorted.map((row, i) => {
-      if (row.net !== sorted[i - 1]?.net) rank = i + 1
-      return { ...row, rank }
-    })
+    for (let i = 0; i < sortedCache.length; i++) {
+      const { key, row } = sortedCache[i]
+      if (testUsers.has(key)) continue
+      if (!result.length || row.net !== result[result.length - 1].net) rank = result.length + 1
+      result.push({ ...row, rank })
+    }
+    return result
   }
   return { count, rankings }
 }
@@ -82,8 +91,11 @@ export async function archive(
       close: () => pool.end(),
     }
   }
-  mkdirSync(dirname(path), { recursive: true })
+  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
   const db = new DatabaseSync(path)
+  if (path !== ':memory:') {
+    db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;')
+  }
   db.exec(ddl)
   if (!db.prepare('PRAGMA table_info(poker_users)').all().some(row => row.name === 'is_test'))
     db.exec('ALTER TABLE poker_users ADD COLUMN is_test BOOLEAN NOT NULL DEFAULT FALSE')
@@ -93,11 +105,20 @@ export async function archive(
   const tests = db.prepare('SELECT username FROM poker_users WHERE is_test')
   for (const { summary } of db.prepare('SELECT summary FROM hands').iterate()) count(JSON.parse(String(summary)))
   const insert = db.prepare('INSERT INTO hands VALUES (?,?,?,?)')
+  const prepared = new Map<string, StatementSync>()
+  const getStmt = (sql: string) => {
+    let stmt = prepared.get(sql)
+    if (!stmt) {
+      stmt = db.prepare(sql)
+      prepared.set(sql, stmt)
+    }
+    return stmt
+  }
   return {
     async rankings() {
       return rankings(new Set(tests.all().map(row => String(row.username))))
     },
-    ...accounts(async (sql, ...args) => db.prepare(sql).get(...args)),
+    ...accounts(async (sql, ...args) => getStmt(sql).get(...args)),
     async write(id, h) {
       insert.run(...row(id, h))
       count(h)

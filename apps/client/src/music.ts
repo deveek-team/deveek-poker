@@ -5,6 +5,18 @@ import { musicTrackSrc, tableTheme, type MusicPack, type TableMusic } from './mu
 type TrackName = typeof tableTheme | TableMusic
 type TrackKey = typeof tableTheme | `${MusicPack}:${TableMusic}`
 const allInTheme = 'all-in-music'
+const tablePreloadOrder: readonly TableMusic[] = [
+  allInTheme,
+  'rank-music-1',
+  'rank-music-2',
+  'rank-music-3',
+  'rank-music-4',
+  'rank-music-5',
+  'rank-music-6',
+  'rank-music-7',
+  'rank-music-8',
+  'rank-music-9',
+]
 
 function trackKey(name: TrackName, pack: MusicPack): TrackKey {
   return name === tableTheme ? tableTheme : `${pack}:${name}`
@@ -17,6 +29,7 @@ function createTrack(name: TrackName, pack: MusicPack, level: number) {
     restart: name !== tableTheme,
     id: undefined as number | undefined,
     fadeTimer: undefined as number | undefined,
+    disposeOnPause: false,
   }
 }
 
@@ -28,20 +41,34 @@ function fade(track: Track, id: number, target: number, duration: number) {
   else track.sound.volume(target, id)
 }
 
-function pause(track: Track, leaving = false) {
+function unloadTrack(tracks: Map<TrackKey, Track>, key: TrackKey, track: Track) {
   clearTimeout(track.fadeTimer)
   track.fadeTimer = undefined
-  if (track.id === undefined) return
+  track.id = undefined
+  track.sound.unload()
+  tracks.delete(key)
+}
+
+function pause(track: Track, leaving = false, onDone?: () => void) {
+  clearTimeout(track.fadeTimer)
+  track.fadeTimer = undefined
+  if (track.id === undefined) {
+    onDone?.()
+    return
+  }
   if (leaving && track.restart) {
     track.sound.stop(track.id)
     track.id = undefined
+    onDone?.()
     return
   }
   if (track.sound.playing(track.id)) track.sound.pause(track.id)
   track.sound.volume(0, track.id)
+  onDone?.()
 }
 
 function bringIn(track: Track, duration: number, gain: number) {
+  track.disposeOnPause = false
   const playing = track.id !== undefined && track.sound.playing(track.id)
   if (playing && track.fadeTimer === undefined) return
   clearTimeout(track.fadeTimer)
@@ -52,18 +79,30 @@ function bringIn(track: Track, duration: number, gain: number) {
   fade(track, id, track.level * gain, duration)
 }
 
-function fadeOut(track: Track, duration: number) {
+function fadeOut(tracks: Map<TrackKey, Track>, key: TrackKey, track: Track, duration: number) {
   const id = track.id
   if (id === undefined || track.fadeTimer !== undefined) return
   if (!track.sound.playing(id)) {
-    if (track.restart) pause(track, true)
+    if (track.restart) {
+      pause(track, true)
+      if (track.disposeOnPause) unloadTrack(tracks, key, track)
+    }
     return
   }
   fade(track, id, 0, duration)
-  track.fadeTimer = window.setTimeout(() => pause(track, true), duration)
+  track.fadeTimer = window.setTimeout(() => {
+    pause(track, true)
+    if (track.disposeOnPause) unloadTrack(tracks, key, track)
+  }, duration)
 }
 
-export function useBackgroundMusic(enabled: boolean, pack: MusicPack, override?: TableMusic, volume = 100) {
+export function useBackgroundMusic(
+  enabled: boolean,
+  pack: MusicPack,
+  override?: TableMusic,
+  volume = 100,
+  preloadPack = false,
+) {
   const music = useRef(new Map<TrackKey, Track>())
   const gain = useRef(volume / 100)
 
@@ -91,7 +130,10 @@ export function useBackgroundMusic(enabled: boolean, pack: MusicPack, override?:
   useLayoutEffect(() => {
     const tracks = music.current
     if (!enabled) {
-      for (const track of tracks.values()) pause(track)
+      for (const [key, track] of [...tracks]) {
+        pause(track)
+        if (!preloadPack && key !== tableTheme) unloadTrack(tracks, key, track)
+      }
       return
     }
     const get = (name: TrackName) => {
@@ -111,6 +153,47 @@ export function useBackgroundMusic(enabled: boolean, pack: MusicPack, override?:
     const active = get(name)
     const context = Howler.ctx
     const transition = override ? 18 : 160
+    const keepPrefix = `${pack}:`
+
+    // Mark tracks from inactive packs (or table tracks after leaving a room) for cleanup.
+    for (const [key, track] of [...tracks]) {
+      if (key === tableTheme || key === activeKey) {
+        track.disposeOnPause = false
+        continue
+      }
+      const stale = !preloadPack || !key.startsWith(keepPrefix)
+      if (!stale) {
+        track.disposeOnPause = false
+        continue
+      }
+      const playing = track.id !== undefined && track.sound.playing(track.id)
+      if (playing) track.disposeOnPause = true
+      else unloadTrack(tracks, key, track)
+    }
+
+    let cancelled = false
+    let preloadPumpStarted = false
+    const startPackPreload = () => {
+      if (!preloadPack || preloadPumpStarted || cancelled) return
+      preloadPumpStarted = true
+      const queue = tablePreloadOrder.map((trackName) => get(trackName))
+      let cursor = 0
+      const concurrency = 2
+      const next = () => {
+        if (cancelled) return
+        while (cursor < queue.length) {
+          const track = queue[cursor++]
+          const state = track.sound.state()
+          if (state === 'loaded') continue
+          if (state === 'unloaded') track.sound.load()
+          track.sound.once('load', next)
+          track.sound.once('loaderror', next)
+          return
+        }
+      }
+      for (let i = 0; i < concurrency; i++) next()
+    }
+
     const sync = () => {
       if (document.hidden) {
         for (const track of tracks.values()) pause(track)
@@ -118,17 +201,16 @@ export function useBackgroundMusic(enabled: boolean, pack: MusicPack, override?:
       }
       if (active.sound.state() === 'unloaded') active.sound.load()
       if (active.sound.state() !== 'loaded') return
-      // Decode the selected pack after the primary track, even while waiting for the first gesture.
-      const preload = (track: Track) => {
-        if (track.sound.state() === 'unloaded') track.sound.load()
+      // Only decode table/hand tracks once the player enters a room, keeping Login/Home lean.
+      if (preloadPack) {
+        const theme = get(tableTheme)
+        if (theme.sound.state() === 'unloaded') theme.sound.load()
+        startPackPreload()
       }
-      preload(get(allInTheme))
-      preload(get(tableTheme))
-      for (let rank = 1; rank <= 9; rank++) preload(get(`rank-music-${rank}`))
       if (context && context.state !== 'running') return
       bringIn(active, transition, gain.current)
-      for (const [key, track] of tracks) {
-        if (key !== activeKey) fadeOut(track, transition)
+      for (const [key, track] of [...tracks]) {
+        if (key !== activeKey) fadeOut(tracks, key, track, transition)
       }
     }
     function resume() {
@@ -146,11 +228,12 @@ export function useBackgroundMusic(enabled: boolean, pack: MusicPack, override?:
     resume()
     sync()
     return () => {
+      cancelled = true
       for (const gesture of gestures) document.removeEventListener(gesture, unlock, true)
       context?.removeEventListener('statechange', sync)
       active.sound.off('load', sync)
       document.removeEventListener('visibilitychange', sync)
       document.removeEventListener('visibilitychange', resume)
     }
-  }, [enabled, override, pack])
+  }, [enabled, override, pack, preloadPack])
 }

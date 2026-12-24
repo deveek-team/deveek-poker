@@ -6,7 +6,7 @@ import {
   type SkillJoker,
   type Snapshot,
 } from '@deveek/protocol'
-import { label, solve } from './cards'
+import { cardIndexOf, scoreIndices, scoreLabel } from './cards'
 
 export const cardText = (card: Card) => rankLabel(card) + SUIT_GLYPH[card[1]]
 const ranks = [...RANKS].map((value) => ({ value, label: rankLabel(value) }))
@@ -143,14 +143,22 @@ export function cardKnownRead(viewer: number, target: number, card: Card): Read 
 }
 
 export function handTierRead(target: number, cards: Card[], board: Card[]): { tier: string; read: Read } {
-  const snap = board.slice()
-  const tier = label(solve([...cards, ...snap]))
+  const n = board.length
+  const buf = new Int32Array(n + 2)
+  for (let i = 0; i < n; i++) buf[i] = cardIndexOf(board[i])
+  buf[n] = cardIndexOf(cards[0])
+  buf[n + 1] = cardIndexOf(cards[1])
+  const tier = scoreLabel(scoreIndices(buf, n + 2))
   return {
     tier,
     read: {
       target,
       boardDependent: true,
-      matches: (hand) => label(solve([...hand, ...snap])) === tier,
+      matches: (hand) => {
+        buf[n] = cardIndexOf(hand[0])
+        buf[n + 1] = cardIndexOf(hand[1])
+        return scoreLabel(scoreIndices(buf, n + 2)) === tier
+      },
     },
   }
 }
@@ -183,10 +191,17 @@ export function handCompareReads(
   other: { seat: number; cards: Card[] },
   board: Card[],
 ): { cmp: number; reads: Read[] } {
-  const snap = board.slice()
-  const mine = solve([...p.cards, ...snap])
-  const theirs = solve([...other.cards, ...snap])
-  const cmp = Math.sign(mine.compare(theirs))
+  const n = board.length
+  const buf = new Int32Array(n + 2)
+  for (let i = 0; i < n; i++) buf[i] = cardIndexOf(board[i])
+  buf[n] = cardIndexOf(p.cards[0])
+  buf[n + 1] = cardIndexOf(p.cards[1])
+  const mine = scoreIndices(buf, n + 2)
+  buf[n] = cardIndexOf(other.cards[0])
+  buf[n + 1] = cardIndexOf(other.cards[1])
+  const theirs = scoreIndices(buf, n + 2)
+  // Match pokersolver's compare sign: < 0 when mine > theirs, > 0 when mine < theirs.
+  const cmp = Math.sign(theirs - mine)
   return {
     cmp,
     reads: [
@@ -195,7 +210,11 @@ export function handCompareReads(
         target: other.seat,
         dependsOn: p.seat,
         boardDependent: true,
-        matches: (hand) => Math.sign(mine.compare(solve([...hand, ...snap]))) === cmp,
+        matches: (hand) => {
+          buf[n] = cardIndexOf(hand[0])
+          buf[n + 1] = cardIndexOf(hand[1])
+          return Math.sign(scoreIndices(buf, n + 2) - mine) === cmp
+        },
       },
     ],
   }

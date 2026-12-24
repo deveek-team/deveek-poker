@@ -26,7 +26,7 @@ interface Round {
 interface Decision {
   state: Round
   moves: Move[]
-  information: Map<number, InformationSet>
+  information: (InformationSet | undefined)[]
   children: Node[]
 }
 
@@ -136,7 +136,7 @@ function decision(state: Round): Decision {
   const { players, actor, bet, lastRaise, big, sizing, raises, frozen, forbidCall, mustBetSeat } = state
   const preflop = sizing === 'preflop'
   const p = players[actor]
-  if (p.left) return { state, moves: [{ type: 'fold' }], information: new Map(), children: [] }
+  if (p.left) return { state, moves: [{ type: 'fold' }], information: new Array(21), children: [] }
   const opponents = players.filter((q) => q !== p && canAct(q))
   const choices = bettingChoices(p, bet, lastRaise, opponents.length > 0)
   const { call, minTo, maxTo } = choices
@@ -171,7 +171,7 @@ function decision(state: Round): Decision {
     for (const to of new Set(sizes.map((size) => Math.min(cap, Math.max(minTo, Math.round(size))))))
       moves.push({ type: 'raise', to })
   }
-  return { state, moves, information: new Map(), children: [] }
+  return { state, moves, information: new Array(21), children: [] }
 }
 
 function afterMove(node: Decision, move: Move): Node {
@@ -228,23 +228,35 @@ function afterMove(node: Decision, move: Move): Node {
 
 function payoff(node: Settlement, deal: DealSample, seat: number) {
   let value = -node.committed[seat]
-  for (const { amount, eligible } of node.pots) {
-    if (!eligible.includes(seat)) continue
+  const pots = node.pots
+  let ranks: Uint8Array | undefined
+  for (let p = 0; p < pots.length; p++) {
+    const { amount, eligible } = pots[p]
+    let inPot = false
+    for (let e = 0; e < eligible.length; e++) {
+      if (eligible[e] === seat) {
+        inPot = true
+        break
+      }
+    }
+    if (!inPot) continue
     if (eligible.length === 1) {
       value += amount
       continue
     }
-    const ranks = deal.ranks()
+    if (!ranks) ranks = deal.ranks()
     const rank = ranks[seat]
     let ties = 0
     let before = 0
     let beaten = false
-    for (const rival of eligible) {
-      if (ranks[rival] < rank) {
+    for (let e = 0; e < eligible.length; e++) {
+      const rival = eligible[e]
+      const r = ranks[rival]
+      if (r < rank) {
         beaten = true
         break
       }
-      if (ranks[rival] === rank) {
+      if (r === rank) {
         ties++
         if (rival < seat) before++
       }
@@ -255,25 +267,28 @@ function payoff(node: Settlement, deal: DealSample, seat: number) {
 }
 
 function informationAt(node: Decision, bucket: number) {
-  let information = node.information.get(bucket)
+  let information = node.information[bucket]
   if (!information) {
     const size = node.moves.length
     information = {
       regrets: new Float64Array(size),
       strategy: new Float64Array(size).fill(1 / size),
     }
-    node.information.set(bucket, information)
+    node.information[bucket] = information
   }
   return information
 }
 
 function updateStrategy({ regrets, strategy }: InformationSet) {
-  const total = regrets.reduce((sum, regret) => sum + Math.max(0, regret), 0)
+  let total = 0
+  for (let i = 0; i < regrets.length; i++) {
+    if (regrets[i] > 0) total += regrets[i]
+  }
   if (!total) {
     strategy.fill(1 / strategy.length)
     return
   }
-  for (let i = 0; i < strategy.length; i++) strategy[i] = Math.max(0, regrets[i]) / total
+  for (let i = 0; i < strategy.length; i++) strategy[i] = regrets[i] > 0 ? regrets[i] / total : 0
 }
 
 function drawIndex(probabilities: Float64Array, roll: number) {
@@ -303,17 +318,40 @@ function opponentMove(node: Decision, strategy: Float64Array, random: () => numb
   return drawIndex(strategy, random())
 }
 
-function visit(node: Node, deal: DealSample, seat: number, random: () => number): number {
+const visitValues: Float64Array[] = []
+function scratchValues(depth: number, size: number) {
+  let buf = visitValues[depth]
+  if (!buf || buf.length < size) {
+    buf = new Float64Array(Math.max(size, 8))
+    visitValues[depth] = buf
+  }
+  return buf
+}
+
+function visit(node: Node, deal: DealSample, seat: number, random: () => number, depth = 0): number {
   if ('pots' in node) return payoff(node, deal, seat)
   const { actor } = node.state
-  const step = (i: number) => visit((node.children[i] ??= afterMove(node, node.moves[i])), deal, seat, random)
-  if (node.moves.length === 1) return step(0)
+  const moveCount = node.moves.length
+  if (moveCount === 1) {
+    const child = (node.children[0] ??= afterMove(node, node.moves[0]))
+    return visit(child, deal, seat, random, depth + 1)
+  }
   const information = informationAt(node, deal.buckets[actor])
   const { regrets, strategy } = information
-  if (actor !== seat) return step(opponentMove(node, strategy, random))
-  const values = strategy.map((_, i) => step(i))
-  const expected = strategy.reduce((sum, probability, i) => sum + probability * values[i], 0)
-  for (let i = 0; i < regrets.length; i++) regrets[i] += values[i] - expected
+  if (actor !== seat) {
+    const i = opponentMove(node, strategy, random)
+    const child = (node.children[i] ??= afterMove(node, node.moves[i]))
+    return visit(child, deal, seat, random, depth + 1)
+  }
+  const values = scratchValues(depth, moveCount)
+  let expected = 0
+  for (let i = 0; i < moveCount; i++) {
+    const child = (node.children[i] ??= afterMove(node, node.moves[i]))
+    const v = visit(child, deal, seat, random, depth + 1)
+    values[i] = v
+    expected += strategy[i] * v
+  }
+  for (let i = 0; i < moveCount; i++) regrets[i] += values[i] - expected
   updateStrategy(information)
   return expected
 }

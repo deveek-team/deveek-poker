@@ -16,13 +16,6 @@ export function Fan({ id, motion, edit }: { id: Profile['joker']; motion: boolea
     const ctx = gsap.context(() => {
       gsap.from('.leaf', { rotation: 0, duration: 0.75, y: 34, ease: 'back.out(1.6)', stagger: 0.045 })
       gsap.from('.wordmark', { scale: 0.85, ease: 'elastic.out(1,.5)', duration: 1, delay: 0.15 })
-      gsap.to('.leaf > .card, .leaf > .avatar', {
-        y: -7,
-        ease: 'sine.inOut',
-        repeat: -1,
-        yoyo: true,
-        duration: 2.6,
-      })
     }, ref)
     return () => ctx.revert()
   }, [motion])

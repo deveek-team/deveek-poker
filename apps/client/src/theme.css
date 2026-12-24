@@ -149,8 +149,7 @@ strong {
   inset: 0;
   z-index: 30;
   pointer-events: none;
-  background: repeating-linear-gradient(transparent 0px, transparent 2px, #0b041422 2px, #0b041422 3px);
-  mix-blend-mode: multiply;
+  background: repeating-linear-gradient(transparent 0px, transparent 2px, #04020a24 2px, #04020a24 3px);
 }
 .still *,
 .still *:before,
@@ -444,6 +443,15 @@ footer .suits {
 .main-joker {
   transform: rotate(-3deg);
   width: 27.5%;
+}
+.fan .leaf > .card,
+.fan .leaf > .avatar {
+  animation: fan-float 5.2s ease-in-out infinite;
+}
+@keyframes fan-float {
+  50% {
+    transform: translateY(-7px);
+  }
 }
 .card,
 .vacant {

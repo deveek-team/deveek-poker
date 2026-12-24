@@ -12,21 +12,24 @@ export function clearChipEffects(root: HTMLElement) {
   })
 }
 
+export function chipAnchorRect(el: HTMLElement) {
+  return (el.querySelector('.chip-stack:not([data-amount="0"])') ?? el).getBoundingClientRect()
+}
+
 export function flyChips(
   root: HTMLElement,
-  from: HTMLElement,
-  to: HTMLElement,
+  from: HTMLElement | DOMRect,
+  to: HTMLElement | DOMRect,
   kind: 'wager' | 'refund' | 'award' | 'gift',
   amount: number,
   delay = 0,
+  originRect?: DOMRect,
 ) {
   const pieces = chipPieces(amount)
   if (!pieces.length) return delay
-  const origin = root.getBoundingClientRect()
-  const anchor = (el: HTMLElement) =>
-    (el.querySelector('.chip-stack:not([data-amount="0"])') ?? el).getBoundingClientRect()
-  const start = anchor(from)
-  const end = anchor(to)
+  const origin = originRect ?? root.getBoundingClientRect()
+  const start = from instanceof DOMRect ? from : chipAnchorRect(from)
+  const end = to instanceof DOMRect ? to : chipAnchorRect(to)
   const x = start.left + start.width / 2 - origin.left
   const y = start.top + start.height / 2 - origin.top
   const targetX = end.left + end.width / 2 - origin.left
@@ -34,7 +37,9 @@ export function flyChips(
   const flight = { wager: 0.625, refund: 0.675, award: 0.825, gift: 0.39 }[kind]
   const stagger = Math.min(0.06, 0.28 / Math.max(1, pieces.length - 1)) * (kind === 'gift' ? 1 : 1.25)
   const lift = Math.min(45, Math.hypot(targetX - x, targetY - y) * 0.14, (start.top + end.top) / 2 - 16)
-  pieces.forEach(({ src, value }, i) => {
+  const fragment = document.createDocumentFragment()
+  const chips: HTMLImageElement[] = []
+  pieces.forEach(({ src, value }) => {
     const chip = new Image()
     chip.alt = ''
     chip.src = src
@@ -42,7 +47,11 @@ export function flyChips(
     chip.dataset.transfer = kind
     chip.className = 'flying-chip'
     chip.style.visibility = 'hidden'
-    root.appendChild(chip)
+    fragment.appendChild(chip)
+    chips.push(chip)
+  })
+  root.appendChild(fragment)
+  chips.forEach((chip, i) => {
     const lane = [0, -1, 1][i % 3]
     gsap.to(chip, {
       duration: flight,
@@ -62,45 +71,73 @@ export function flyChips(
   return delay + flight + (pieces.length - 1) * stagger
 }
 
+export interface ChipDeltaItem {
+  balance: HTMLElement
+  amount: number
+  delay?: number
+}
+
+// Batch DOM writes and layout reads so multi-player payouts trigger only one reflow.
+export function showChipDeltas(root: HTMLElement, items: ChipDeltaItem[], motion: boolean) {
+  const entries: { label: HTMLSpanElement; balance: HTMLElement; delay: number }[] = []
+  const fragment = document.createDocumentFragment()
+  for (const { balance, amount, delay = 0 } of items) {
+    if (!amount) continue
+    const player = balance.closest<HTMLElement>('[data-player-id]')!.dataset.playerId!
+    const previous = root.querySelector(`.chip-delta[data-player-id="${player}"]`)
+    if (previous) {
+      gsap.killTweensOf(previous)
+      previous.remove()
+    }
+    const label = document.createElement('span')
+    label.className = 'chip-delta ' + (amount > 0 ? 'up' : 'down')
+    label.dataset.playerId = player
+    label.textContent = delta(amount).replace(/^-/, '−')
+    label.setAttribute('aria-hidden', 'true')
+    label.style.opacity = '0'
+    fragment.appendChild(label)
+    entries.push({ label, balance, delay })
+  }
+  if (!entries.length) return
+  root.appendChild(fragment)
+
+  // Single read phase after appending all labels.
+  const origin = root.getBoundingClientRect()
+  const viewportWidth = document.documentElement.clientWidth
+  const measurements = entries.map(({ label, balance, delay }) => ({
+    label,
+    delay,
+    anchor: balance.getBoundingClientRect(),
+    width: label.offsetWidth,
+    height: label.offsetHeight,
+    holeCards: balance.closest('.hero-seat')?.querySelector('.inhand')?.getBoundingClientRect(),
+  }))
+
+  // Single write phase to position and animate all labels.
+  for (const { label, delay, anchor, width, height, holeCards } of measurements) {
+    const right = anchor.right + 6
+    const maxLeft = viewportWidth - width - 6
+    const below = holeCards && right + width > holeCards.left
+    const left = Math.min(maxLeft, Math.max(6, below ? anchor.right - width : right <= maxLeft ? right : anchor.left - width - 6))
+    const top = below ? anchor.bottom + 4 : anchor.top + (anchor.height - height) / 2
+    label.style.left = `${left - origin.left}px`
+    label.style.top = `${top - origin.top}px`
+    gsap.set(label, { opacity: 1, delay })
+    gsap.to(label, {
+      opacity: 0,
+      y: motion ? (below ? -6 : -13) : 0,
+      duration: motion ? 1 : 0,
+      delay: delay + 1.5,
+      ease: 'power2.in',
+      onComplete: () => label.remove(),
+    })
+  }
+}
+
 export function showChipDelta(
   root: HTMLElement, balance: HTMLElement, amount: number, motion: boolean, delay = 0,
 ) {
-  if (!amount) return
-  // A new change replaces the label already rising from this balance.
-  const player = balance.closest<HTMLElement>('[data-player-id]')!.dataset.playerId!
-  const previous = root.querySelector(`.chip-delta[data-player-id="${player}"]`)
-  if (previous) {
-    gsap.killTweensOf(previous)
-    previous.remove()
-  }
-  const label = document.createElement('span')
-  label.className = 'chip-delta ' + (amount > 0 ? 'up' : 'down')
-  label.dataset.playerId = player
-  label.textContent = delta(amount).replace(/^-/, '−')
-  label.setAttribute('aria-hidden', 'true')
-  label.style.opacity = '0'
-  root.appendChild(label)
-  const origin = root.getBoundingClientRect()
-  const anchor = balance.getBoundingClientRect()
-  const width = label.offsetWidth
-  const height = label.offsetHeight
-  const right = anchor.right + 6
-  const maxLeft = document.documentElement.clientWidth - width - 6
-  const holeCards = balance.closest('.hero-seat')?.querySelector('.inhand')?.getBoundingClientRect()
-  const below = holeCards && right + width > holeCards.left
-  const left = Math.min(maxLeft, Math.max(6, below ? anchor.right - width : right <= maxLeft ? right : anchor.left - width - 6))
-  const top = below ? anchor.bottom + 4 : anchor.top + (anchor.height - height) / 2
-  label.style.left = `${left - origin.left}px`
-  label.style.top = `${top - origin.top}px`
-  gsap.set(label, { opacity: 1, delay })
-  gsap.to(label, {
-    opacity: 0,
-    y: motion ? (below ? -6 : -13) : 0,
-    duration: motion ? 1 : 0,
-    delay: delay + 1.5,
-    ease: 'power2.in',
-    onComplete: () => label.remove(),
-  })
+  showChipDeltas(root, [{ balance, amount, delay }], motion)
 }
 
 export function chipBalance(root: HTMLElement, id: number) {
@@ -115,6 +152,8 @@ export function useGiftEffects(root: RefObject<HTMLElement | null>, v: ClientSna
   }, [root, v.code, v.hand, motion])
   useLayoutEffect(() => {
     const stage = root.current!
+    const deltas: ChipDeltaItem[] = []
+    let origin: DOMRect | undefined
     for (const gift of v.chipGifts ?? []) {
       if (gift.id <= seen.current) continue
       seen.current = gift.id
@@ -122,9 +161,10 @@ export function useGiftEffects(root: RefObject<HTMLElement | null>, v: ClientSna
       const to = chipBalance(stage, gift.to)
       if (!from || !to) continue
       play('chip')
-      const arrival = motion ? flyChips(stage, from, to, 'gift', gift.amount) : 0
-      showChipDelta(stage, from, -gift.amount, motion)
-      showChipDelta(stage, to, gift.amount, motion, arrival)
+      origin ??= stage.getBoundingClientRect()
+      const arrival = motion ? flyChips(stage, from, to, 'gift', gift.amount, 0, origin) : 0
+      deltas.push({ balance: from, amount: -gift.amount }, { balance: to, amount: gift.amount, delay: arrival })
     }
+    if (deltas.length) showChipDeltas(stage, deltas, motion)
   }, [root, v.chipGifts, motion])
 }

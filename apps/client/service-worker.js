@@ -1,18 +1,72 @@
-// VERSION and FILES are injected by the production build.
+// VERSION, FILES and MANIFEST are injected by the production build.
 const prefix = 'deveek-static-'
 const key = prefix + VERSION
 const paths = new Set(FILES)
 const previousChunks = 'deveek-previous-chunks'
+const manifestCache = 'deveek-manifest'
 const isChunk = path => path.startsWith('/assets/') && path.endsWith('.js')
+
+async function findReusableCache() {
+  const names = await caches.keys()
+  const oldName = names.find(name => name.startsWith(prefix) && name !== key)
+  if (!oldName) return null
+  const store = await caches.open(manifestCache)
+  const record = await store.match('/' + oldName)
+  if (!record) return null
+  try {
+    const oldManifest = await record.json()
+    return { cache: await caches.open(oldName), manifest: oldManifest }
+  } catch {
+    return null
+  }
+}
+
 self.addEventListener('install', event => {
   event.waitUntil((async()=>{
     const cache = await caches.open(key)
     try {
-      await cache.addAll(FILES.map(path => new Request(path, { cache:'reload' })))
-      const index = await cache.match('/index.html')
-      if (!(await index.text()).includes('data-build="' + VERSION + '"')) {
+      // Validate index.html first so a mismatched replica fails fast without pulling assets.
+      const indexReq = new Request('/index.html', { cache: 'reload' })
+      const indexRes = await fetch(indexReq)
+      if (!indexRes.ok) throw new Error('Failed to fetch /index.html')
+      const indexText = await indexRes.clone().text()
+      if (!indexText.includes('data-build="' + VERSION + '"')) {
         throw new Error('Mismatched index.html and sw.js')
       }
+      await cache.put('/index.html', indexRes)
+
+      const reusable = await findReusableCache()
+      const toFetch = []
+      for (const path of FILES) {
+        if (path === '/index.html') continue
+        if (reusable && reusable.manifest[path] && reusable.manifest[path] === MANIFEST[path]) {
+          const hit = await reusable.cache.match(path)
+          if (hit) {
+            await cache.put(path, hit)
+            continue
+          }
+        }
+        // On updates, bypass HTTP cache for files whose hash changed; on first install reuse HTTP cache.
+        const mode = reusable && reusable.manifest[path] !== MANIFEST[path] ? 'reload' : 'default'
+        toFetch.push([path, mode])
+      }
+
+      // Throttle parallel fetches so SW install does not starve active game traffic.
+      let cursor = 0
+      const workers = Array.from({ length: Math.min(4, toFetch.length) }, async () => {
+        while (cursor < toFetch.length) {
+          const [path, mode] = toFetch[cursor++]
+          const res = await fetch(new Request(path, { cache: mode }))
+          if (!res.ok) throw new Error('Failed to precache ' + path)
+          await cache.put(path, res)
+        }
+      })
+      await Promise.all(workers)
+
+      const store = await caches.open(manifestCache)
+      await store.put('/' + key, new Response(JSON.stringify(MANIFEST), {
+        headers: { 'content-type': 'application/json' },
+      }))
     } catch (error) {
       await caches.delete(key)
       throw error
@@ -27,6 +81,7 @@ self.addEventListener('activate', event => {
   event.waitUntil((async()=>{
     // A tab with an open dialog can still import the previous build's lazy chunks.
     await caches.delete(previousChunks)
+    const store = await caches.open(manifestCache)
     for (const name of await caches.keys()) {
       if (!name.startsWith(prefix) || name === key) continue
       const old = await caches.open(name)
@@ -38,6 +93,7 @@ self.addEventListener('activate', event => {
         }
       }
       await caches.delete(name)
+      await store.delete('/' + name)
     }
     await self.clients.claim()
   })())
