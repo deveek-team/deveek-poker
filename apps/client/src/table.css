@@ -1376,7 +1376,11 @@
     font-size: 16px;
   }
   .room-settings {
-    font-size: 15px;
+    font-size: 13px;
+    gap: 4px 10px;
+  }
+  .room-settings select {
+    padding: 1px 4px;
   }
   .lobby-actions .block {
     font-size: var(--button-font);
@@ -1605,7 +1609,7 @@
   }
 }
 @media (max-height: 380px) {
-  .rail:has(.north .reveal) {
+  .game:not([data-settling]) .rail:has(.north .reveal) {
     --head: 30%;
   }
 }

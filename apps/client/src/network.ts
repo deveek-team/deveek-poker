@@ -12,6 +12,7 @@ import {
   type Command,
   type Profile,
   type Session,
+  type SevenTwoBounty,
   type Rules,
   type Snapshot,
   type Summary,
@@ -63,7 +64,8 @@ type WireSnapshot = Omit<Snapshot, 'history' | 'chat'> & {
 export type ClientSnapshot = Snapshot & {
   localDeadline: number
   chipGifts?: ChipGift[]
-  localThrowStart?: number
+  localThrowStarts?: Record<number, number>
+  localLastThrowAt?: number
   localEmoteStarts?: Record<number, number>
   localChatStarts?: Record<number, number>
 }
@@ -142,6 +144,34 @@ function describePending(cmd: Command, prev?: WireSnapshot): PendingDescriptor |
         scope: 'showHand',
         target: 'showHand',
         isResolved: (next) => next.hand !== cmd.hand || !next.canShowHand,
+      }
+    case 'rabbitHunt':
+      return {
+        scope: 'rabbitHunt',
+        target: 'rabbitHunt',
+        isResolved: (next) => next.hand !== cmd.hand || !next.canRabbitHunt,
+      }
+    case 'requestPeek':
+      return {
+        scope: 'requestPeek:' + cmd.to,
+        target: String(cmd.to),
+        isResolved: (next) =>
+          next.hand !== cmd.hand ||
+          next.players.find((p) => p.id === cmd.to)?.peekState !== 'canRequest',
+      }
+    case 'respondPeek':
+      return {
+        scope: 'respondPeek:' + cmd.id,
+        target: cmd.decision,
+        isResolved: (next) => !(next.peekRequests ?? []).some((r) => r.id === cmd.id),
+      }
+    case 'setSevenTwoBounty':
+      return {
+        scope: 'sevenTwoBounty',
+        target: String(cmd.bounty),
+        value: cmd.bounty,
+        replace: true,
+        isResolved: (next) => next.rules.sevenTwoBounty === cmd.bounty || next.phase !== 'waiting',
       }
     case 'start': {
       const prevPhase = prev?.phase
@@ -292,30 +322,60 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
           ;(localChatStarts ??= {})[p.id] = prevStart ?? (now - (snapshot.now - p.chat.startedAt))
         }
       }
+      let localThrowStarts: Record<number, number> | undefined
+      let localLastThrowAt = sameRoom ? previous?.localLastThrowAt : undefined
+      const selfId = snapshot.players.find((p) => p.seat === snapshot.me)?.id
+      for (const ev of snapshot.itemThrows ?? []) {
+        const prevStart = sameRoom ? previous?.localThrowStarts?.[ev.id] : undefined
+        const startAt = prevStart ?? (now - (snapshot.now - ev.startedAt))
+        ;(localThrowStarts ??= {})[ev.id] = startAt
+        if (ev.from === selfId) {
+          localLastThrowAt = Math.max(localLastThrowAt ?? -Infinity, startAt)
+        }
+      }
       return {
         ...rest,
         history,
         chat,
         localDeadline,
-        // Keep the same animation clock across turns and resume mid-flight on reconnect.
-        localThrowStart: snapshot.itemThrow && (previous?.itemThrow?.startedAt === snapshot.itemThrow.startedAt
-          ? previous.localThrowStart
-          : now - (snapshot.now - snapshot.itemThrow.startedAt)),
+        // Keep the same animation clock per throw across turns and resume mid-flight on reconnect.
+        localThrowStarts,
+        localLastThrowAt,
         localEmoteStarts,
         localChatStarts,
         chipGifts: snapshot.chipGift ? [...(recent ?? []), snapshot.chipGift].slice(-12) : recent,
       }
     })
   }
-  const start = view?.localThrowStart
-  const item = view?.itemThrow?.item
+  const throwStarts = view?.localThrowStarts
+  const activeThrows = view?.itemThrows
   useEffect(() => {
-    if (start === undefined || !item) return
+    if (!throwStarts || !activeThrows?.length) return
+    const soonest = Math.min(
+      ...activeThrows.map((ev) => (throwStarts[ev.id] ?? performance.now()) + THROW_MS[ev.item]),
+    )
+    const delay = Math.max(0, Math.ceil(soonest - performance.now()) + 4)
     const timer = setTimeout(() => {
-      setView(v => v?.localThrowStart === start ? { ...v, itemThrow: undefined, localThrowStart: undefined } : v)
-    }, Math.ceil(start + THROW_MS[item] - performance.now()))
+      const cutoff = performance.now()
+      setView((v) => {
+        if (!v?.itemThrows?.length || !v.localThrowStarts) return v
+        const nextStarts: Record<number, number> = {}
+        const nextThrows = v.itemThrows.filter((ev) => {
+          const at = v.localThrowStarts?.[ev.id]
+          if (at === undefined || cutoff + 2 >= at + THROW_MS[ev.item]) return false
+          nextStarts[ev.id] = at
+          return true
+        })
+        if (nextThrows.length === v.itemThrows.length) return v
+        return {
+          ...v,
+          itemThrows: nextThrows.length ? nextThrows : undefined,
+          localThrowStarts: Object.keys(nextStarts).length ? nextStarts : undefined,
+        }
+      })
+    }, delay)
     return () => clearTimeout(timer)
-  }, [start, item])
+  }, [throwStarts, activeThrows])
   const emoteStarts = view?.localEmoteStarts
   useEffect(() => {
     if (!emoteStarts) return
@@ -446,7 +506,9 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
     void r?.leave()
   }
   async function connect(
-    options: { profile: Profile; rules?: Rules; code?: string; practiceSeats?: number } | { ticket: string },
+    options:
+      | { profile: Profile; rules?: Rules; code?: string; practiceSeats?: number; practiceBounty?: SevenTwoBounty }
+      | { ticket: string },
   ) {
     if (isActive()) return false
     if (!endpoint() && !('practiceSeats' in options && options.practiceSeats !== undefined)) {
@@ -460,7 +522,7 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
       if('practiceSeats' in options && options.practiceSeats !== undefined){
         const {openPractice}=await import('./practice')
         if(generation.current!==op)return false
-        local.current=openPractice(options.profile,options.practiceSeats,publish,notify)
+        local.current=openPractice(options.profile,options.practiceSeats,publish,notify,options.practiceBounty)
         setStatus('playing')
         return true
       }

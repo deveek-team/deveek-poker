@@ -170,7 +170,7 @@ function hexToRgba(hex, alpha = 255) {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255, alpha]
 }
 
-class PixelCanvas {
+export class PixelCanvas {
   constructor(w = W, h = H) {
     this.w = w
     this.h = h
@@ -200,6 +200,13 @@ class PixelCanvas {
   rect(x, y, w, h, hex, alpha = 255) {
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.px(x + i, y + j, hex, alpha)
   }
+  line(x0, y0, x1, y1, hex, alpha = 255) {
+    x0 = Math.round(x0); y0 = Math.round(y0); x1 = Math.round(x1); y1 = Math.round(y1)
+    const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1)
+    for (let i = 0; i <= steps; i++) {
+      this.px(x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps, hex, alpha)
+    }
+  }
   circle(cx, cy, r, hex, alpha = 255) {
     for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++) {
       for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) {
@@ -222,11 +229,11 @@ class PixelCanvas {
       }
     }
   }
-  composite(other, ox = 0, oy = 0) {
+  composite(other, ox = 0, oy = 0, opacity = 1) {
     for (let y = 0; y < other.h; y++) {
       for (let x = 0; x < other.w; x++) {
         const so = (y * other.w + x) * 4
-        const sa = other.buf[so + 3]
+        const sa = Math.round(other.buf[so + 3] * opacity)
         if (!sa) continue
         const tx = Math.round(ox + x)
         const ty = Math.round(oy + y)
@@ -268,7 +275,7 @@ class PixelCanvas {
   }
 }
 
-const PAL = {
+export const PAL = {
   x: '#171329',
   k: '#2b2745',
   m: '#4e497a',
@@ -288,7 +295,16 @@ const PAL = {
   s: '#dce6f2',
 }
 
-function drawStardewChicken(target, ox, oy, opts = {}) {
+const CHICKEN_THEMES = {
+  white: { hi: '#fffef7', body: '#fff1ce', shade: '#e3be8c', deep: '#bd8e5c', combHi: '#ff8090', comb: '#ee3647' },
+  blue: { hi: '#dff9ff', body: '#73d0ff', shade: '#3696e8', deep: '#1e5fb3', combHi: '#ff8090', comb: '#ee3647' },
+  void: { hi: '#5a5078', body: '#342c4c', shade: '#221c36', deep: '#171329', combHi: '#c87cff', comb: '#8638d4' },
+  gold: { hi: '#fffef7', body: '#ffe85c', shade: '#f7b52c', deep: '#cf7415', combHi: '#ff8090', comb: '#ee3647' },
+  rage: { hi: '#ff9ba3', body: '#ff5263', shade: '#d4263b', deep: '#91162a', combHi: '#ffe85c', comb: '#ff9624' },
+  pale: { hi: '#eef8ff', body: '#d3e9f5', shade: '#9dbbd1', deep: '#718fa8', combHi: '#e6a3b5', comb: '#bf6b80' },
+}
+
+export function drawStardewChicken(target, ox, oy, opts = {}) {
   const {
     mask = false,
     eye = 'normal',
@@ -297,7 +313,10 @@ function drawStardewChicken(target, ox, oy, opts = {}) {
     wing = 'tucked',
     squish = 0,
     blush = false,
+    theme = 'white',
+    comb = true,
   } = opts
+  const th = CHICKEN_THEMES[theme] ?? CHICKEN_THEMES.white
   const layer = new PixelCanvas()
   const fy = oy + 14 + squish
   if (feet === 'stand') {
@@ -326,38 +345,47 @@ function drawStardewChicken(target, ox, oy, opts = {}) {
   } else if (feet === 'tucked') {
     layer.rect(ox + 6, fy - 1, 2, 1, '#cf5b15')
     layer.rect(ox + 11, fy - 1, 2, 1, '#cf5b15')
+  } else if (feet === 'none') {
+    // Hidden behind prop or seated in tub/pot
   }
 
-  layer.rect(ox + 1, oy + 8 + squish, 4, 4, '#fffef7')
-  layer.px(ox + 0, oy + 9 + squish, '#fffef7')
-  layer.rect(ox + 2, oy + 10 + squish, 3, 2, '#fff1ce')
+  layer.rect(ox + 1, oy + 8 + squish, 4, 4, th.hi)
+  layer.px(ox + 0, oy + 9 + squish, th.hi)
+  layer.rect(ox + 2, oy + 10 + squish, 3, 2, th.body)
 
-  layer.ellipse(ox + 9, oy + 11 + squish, 6.2 + squish * 0.4, 4.4 - squish * 0.4, '#fff1ce')
-  layer.ellipse(ox + 8.5, oy + 9.5 + squish, 5, 2.8, '#fffef7')
-  layer.ellipse(ox + 9.5, oy + 13 + squish, 5.2, 2.2, '#e3be8c')
-  layer.rect(ox + 7, oy + 14 + squish, 5, 1, '#bd8e5c')
-  layer.ellipse(ox + 11, oy + 6 + squish, 4.4, 3.8, '#fffef7')
-  layer.rect(ox + 8, oy + 7 + squish, 7, 3, '#fff1ce')
+  layer.ellipse(ox + 9, oy + 11 + squish, 6.2 + squish * 0.45, Math.max(2.6, 4.4 - squish * 0.45), th.body)
+  layer.ellipse(ox + 8.5, oy + 9.5 + squish, 5, Math.max(1.8, 2.8 - squish * 0.25), th.hi)
+  layer.ellipse(ox + 9.5, oy + 13 + squish, 5.2, Math.max(1.4, 2.2 - squish * 0.2), th.shade)
+  layer.rect(ox + 7, oy + 14 + squish, 5, 1, th.deep)
+  layer.ellipse(ox + 11, oy + 6 + squish, 4.4, Math.max(2.6, 3.8 - squish * 0.25), th.hi)
+  layer.rect(ox + 8, oy + 7 + squish, 7, 3, th.body)
 
-  layer.rect(ox + 9, oy + 0 + squish, 2, 2, '#ff8090')
-  layer.rect(ox + 12, oy + 0 + squish, 2, 2, '#ff8090')
-  layer.rect(ox + 9, oy + 1 + squish, 5, 2, '#ee3647')
-  layer.px(ox + 11, oy + 0 + squish, '#ee3647')
+  if (comb) {
+    layer.rect(ox + 9, oy + 0 + squish, 2, 2, th.combHi)
+    layer.rect(ox + 12, oy + 0 + squish, 2, 2, th.combHi)
+    layer.rect(ox + 9, oy + 1 + squish, 5, 2, th.comb)
+    layer.px(ox + 11, oy + 0 + squish, th.comb)
+  }
 
   if (wing === 'tucked') {
-    layer.ellipse(ox + 7.5, oy + 11 + squish, 3, 1.8, '#e3be8c')
-    layer.rect(ox + 6, oy + 10 + squish, 3, 1, '#fffef7')
-    layer.rect(ox + 6, oy + 12 + squish, 4, 1, '#bd8e5c')
+    layer.ellipse(ox + 7.5, oy + 11 + squish, 3, 1.8, th.shade)
+    layer.rect(ox + 6, oy + 10 + squish, 3, 1, th.hi)
+    layer.rect(ox + 6, oy + 12 + squish, 4, 1, th.deep)
   } else if (wing === 'up') {
-    layer.rect(ox + 2, oy + 5 + squish, 4, 3, '#fffef7')
-    layer.rect(ox + 3, oy + 7 + squish, 4, 2, '#e3be8c')
-    layer.px(ox + 1, oy + 5 + squish, '#fffef7')
+    layer.rect(ox + 2, oy + 5 + squish, 4, 3, th.hi)
+    layer.rect(ox + 3, oy + 7 + squish, 4, 2, th.shade)
+    layer.px(ox + 1, oy + 5 + squish, th.hi)
   } else if (wing === 'down') {
-    layer.rect(ox + 3, oy + 12 + squish, 4, 3, '#e3be8c')
-    layer.rect(ox + 4, oy + 11 + squish, 3, 2, '#fffef7')
+    layer.rect(ox + 3, oy + 12 + squish, 4, 3, th.shade)
+    layer.rect(ox + 4, oy + 11 + squish, 3, 2, th.hi)
   } else if (wing === 'clap') {
-    layer.rect(ox + 11, oy + 10 + squish, 4, 3, '#fffef7')
-    layer.rect(ox + 11, oy + 12 + squish, 4, 1, '#e3be8c')
+    layer.rect(ox + 11, oy + 10 + squish, 4, 3, th.hi)
+    layer.rect(ox + 11, oy + 12 + squish, 4, 1, th.shade)
+  } else if (wing === 'shy') {
+    layer.rect(ox + 7, oy + 7 + squish, 3, 4, th.hi)
+    layer.rect(ox + 12, oy + 7 + squish, 3, 4, th.hi)
+    layer.rect(ox + 8, oy + 10 + squish, 2, 1, th.shade)
+    layer.rect(ox + 12, oy + 10 + squish, 2, 1, th.shade)
   }
 
   if (mask) {
@@ -378,23 +406,40 @@ function drawStardewChicken(target, ox, oy, opts = {}) {
     layer.rect(ox + 9, ey, 1, 2, '#171329'); layer.rect(ox + 10, ey, 1, 2, '#fffef7')
     layer.rect(ox + 13, ey, 1, 2, '#171329'); layer.rect(ox + 14, ey, 1, 2, '#fffef7')
   } else if (eye === 'happy') {
-    // Joyful ^ ^ curved squint eyes
     layer.px(ox + 8, ey + 1, '#171329'); layer.px(ox + 9, ey, '#171329'); layer.px(ox + 10, ey + 1, '#171329')
     layer.px(ox + 12, ey + 1, '#171329'); layer.px(ox + 13, ey, '#171329'); layer.px(ox + 14, ey + 1, '#171329')
   } else if (eye === 'sleep') {
-    // Cozy u u sleeping closed eyes
     layer.px(ox + 8, ey, '#171329'); layer.px(ox + 9, ey + 1, '#171329'); layer.px(ox + 10, ey, '#171329')
     layer.px(ox + 12, ey, '#171329'); layer.px(ox + 13, ey + 1, '#171329'); layer.px(ox + 14, ey, '#171329')
   } else if (eye === 'cry') {
-    // Glossy brimming tear eyes
     layer.rect(ox + 8, ey, 3, 2, '#171329'); layer.px(ox + 9, ey, '#dff9ff'); layer.px(ox + 10, ey + 1, '#47b6f5')
     layer.rect(ox + 12, ey, 3, 2, '#171329'); layer.px(ox + 13, ey, '#dff9ff'); layer.px(ox + 14, ey + 1, '#47b6f5')
   } else if (eye === 'fire') {
-    // Hyped glowing golden-star eyes
     layer.rect(ox + 8, ey, 3, 2, '#171329'); layer.px(ox + 9, ey, '#ffe85c')
     layer.rect(ox + 12, ey, 3, 2, '#171329'); layer.px(ox + 13, ey, '#ffe85c')
+  } else if (eye === 'angry') {
+    layer.rect(ox + 8, ey, 3, 2, '#fffef7'); layer.px(ox + 9, ey + 1, '#171329'); layer.px(ox + 8, ey - 1, '#171329'); layer.px(ox + 9, ey, '#171329')
+    layer.rect(ox + 12, ey, 3, 2, '#fffef7'); layer.px(ox + 13, ey + 1, '#171329'); layer.px(ox + 14, ey - 1, '#171329'); layer.px(ox + 13, ey, '#171329')
+  } else if (eye === 'wink') {
+    layer.px(ox + 8, ey, '#171329'); layer.px(ox + 9, ey + 1, '#171329'); layer.px(ox + 8, ey + 2, '#171329')
+    layer.rect(ox + 13, ey, 2, 2, '#171329'); layer.px(ox + 13, ey, '#fffef7')
+  } else if (eye === 'dizzy') {
+    layer.rect(ox + 8, ey - 1, 3, 3, '#fffef7'); layer.px(ox + 8, ey - 1, '#171329'); layer.px(ox + 10, ey, '#171329'); layer.px(ox + 9, ey + 1, '#171329')
+    layer.rect(ox + 12, ey - 1, 3, 3, '#fffef7'); layer.px(ox + 14, ey - 1, '#171329'); layer.px(ox + 12, ey, '#171329'); layer.px(ox + 13, ey + 1, '#171329')
+  } else if (eye === 'dead') {
+    layer.px(ox + 8, ey, '#171329'); layer.px(ox + 10, ey, '#171329'); layer.px(ox + 9, ey + 1, '#171329'); layer.px(ox + 8, ey + 2, '#171329'); layer.px(ox + 10, ey + 2, '#171329')
+    layer.px(ox + 12, ey, '#171329'); layer.px(ox + 14, ey, '#171329'); layer.px(ox + 13, ey + 1, '#171329'); layer.px(ox + 12, ey + 2, '#171329'); layer.px(ox + 14, ey + 2, '#171329')
+  } else if (eye === 'blank') {
+    layer.rect(ox + 8, ey + 1, 3, 1, '#171329')
+    layer.rect(ox + 12, ey + 1, 3, 1, '#171329')
+  } else if (eye === 'void') {
+    layer.rect(ox + 8, ey, 2, 2, '#ee3647'); layer.px(ox + 8, ey, '#ffe85c')
+    layer.rect(ox + 12, ey, 2, 2, '#ee3647'); layer.px(ox + 12, ey, '#ffe85c')
+  } else if (eye === 'star') {
+    layer.rect(ox + 8, ey, 3, 2, '#ffe85c'); layer.px(ox + 9, ey, '#fffef7')
+    layer.rect(ox + 12, ey, 3, 2, '#ffe85c'); layer.px(ox + 13, ey, '#fffef7')
   } else if (eye === 'none') {
-    // Covered by sunglasses
+    // Covered by accessory
   } else {
     layer.rect(ox + 9, ey, 1, 2, '#171329'); layer.rect(ox + 13, ey, 1, 2, '#171329')
   }
@@ -428,8 +473,8 @@ const FEATHERS = [
   ['.xx...', 'xwwx..', 'xwwcx.', '.xwwcx', '..xtx.'],
   ['..xxxx.', '.xwwwwx', 'xtccwwx', '.xxxxx.'],
 ]
-const drawFeather = (target, x, y, variant = 0) => target.stamp(FEATHERS[variant % 3], PAL, Math.round(x), Math.round(y))
-const CHIP = ['.xxx.', 'xabax', 'xbybx', 'xabax', '.xxx.']
+export const drawFeather = (target, x, y, variant = 0) => target.stamp(FEATHERS[variant % 3], PAL, Math.round(x), Math.round(y))
+export const CHIP = ['.xxx.', 'xabax', 'xbybx', 'xabax', '.xxx.']
 const GLOVE_OPEN = [
   '....xxxxxxxx....',
   '....xprrrrrx....',
@@ -457,7 +502,7 @@ const GLOVE_PINCH = [
   '...xxx....xxx...',
 ]
 
-function drawSparkle(target, cx, cy, big = true, color = '#ffe85c') {
+export function drawSparkle(target, cx, cy, big = true, color = '#ffe85c') {
   target.px(cx, cy, '#fffef7')
   target.px(cx - 1, cy, color)
   target.px(cx + 1, cy, color)
@@ -832,8 +877,8 @@ const sweatFrames = Array.from({ length: 16 }, (_, f) => {
 })
 
 // 「666」 (16 frames, 512x32): Pure serotonin rosy-cheeked happy chicken clapping wings with bouncing hearts & stars!
-const HEART_PAL = { ...PAL, h: '#ff5c8a', l: '#ffc2d4' }
-const MINI_HEART = [
+export const HEART_PAL = { ...PAL, h: '#ff5c8a', l: '#ffc2d4' }
+export const MINI_HEART = [
   '.x.x.',
   'xlhhx',
   'xhhhx',
@@ -935,7 +980,7 @@ const sleepFrames = Array.from({ length: 16 }, (_, f) => {
   return c
 })
 
-async function writeStrip(name, frames) {
+export async function writeStrip(name, frames) {
   const width = W * frames.length
   const pixels = Buffer.alloc(width * H * 4)
   for (let i = 0; i < frames.length; i++) {
@@ -945,7 +990,7 @@ async function writeStrip(name, frames) {
     }
   }
   await sharp(pixels, { raw: { width, height: H, channels: 4 } })
-    .png()
+    .png({ palette: true, compressionLevel: 9 })
     .toFile('apps/client/public/art/emote-' + name + '.png')
 }
 
@@ -957,3 +1002,16 @@ await writeStrip('cry', cryFrames)
 await writeStrip('sweat', sweatFrames)
 await writeStrip('gg', ggFrames)
 await writeStrip('sleep', sleepFrames)
+
+const { buildExtraEmotes } = await import('./emote-sprites-pack.mjs')
+await buildExtraEmotes({
+  PixelCanvas,
+  PAL,
+  HEART_PAL,
+  MINI_HEART,
+  CHIP,
+  drawStardewChicken,
+  drawFeather,
+  drawSparkle,
+  writeStrip,
+})

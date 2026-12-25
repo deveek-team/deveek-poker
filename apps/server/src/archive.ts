@@ -8,6 +8,7 @@ import { BOT_PROFILES } from '@deveek/poker-engine/command'
 
 export interface Archive extends ReturnType<typeof accounts> {
   write: (id: string, hand: Summary) => Promise<void>
+  update: (id: string, hand: Summary) => Promise<void>
   rankings: () => Promise<Ranking[]>
   close: () => Promise<void>
 }
@@ -15,17 +16,30 @@ export interface Archive extends ReturnType<typeof accounts> {
 function leaderboard() {
   const legacyBots = new Set(BOT_PROFILES.map((p) => p.name))
   const totals = new Map<string, Omit<Ranking, 'rank'>>()
+  const counted = new Map<string, Summary>()
   let sortedCache: { key: string; row: Omit<Ranking, 'rank'> }[] | undefined
-  function count({ players }: Summary) {
-    if (players.some(({ bot, name }) => bot ?? legacyBots.has(name))) return
-    for (const { name, net } of players) {
+  function apply(hand: Summary, sign: 1 | -1) {
+    if (hand.players.some(({ bot, name }) => bot ?? legacyBots.has(name))) return
+    for (const { name, net } of hand.players) {
       const key = usernameKey(name)
       const total = totals.get(key) ?? { name, net: 0, hands: 0 }
-      total.hands++
-      total.net += net
-      totals.set(key, total)
+      total.hands += sign
+      total.net += sign * net
+      if (total.hands <= 0) totals.delete(key)
+      else totals.set(key, total)
     }
     sortedCache = undefined
+  }
+  function count(hand: Summary, gameId?: string) {
+    apply(hand, 1)
+    if (gameId !== undefined) counted.set(`${gameId}:${hand.hand}`, hand)
+  }
+  function replace(gameId: string, hand: Summary) {
+    const key = `${gameId}:${hand.hand}`
+    const previous = counted.get(key)
+    if (previous) apply(previous, -1)
+    apply(hand, 1)
+    counted.set(key, hand)
   }
   function rankings(testUsers: Set<string>) {
     if (!sortedCache) {
@@ -44,7 +58,7 @@ function leaderboard() {
     }
     return result
   }
-  return { count, rankings }
+  return { count, replace, rankings }
 }
 
 // Store outcomes and identity hashes. No deck, private cards, or reconnection identifiers.
@@ -52,7 +66,7 @@ export async function archive(
   url = process.env.DATABASE_URL,
   path = process.env.POKER_DB || 'data/poker.sqlite',
 ): Promise<Archive> {
-  const { count, rankings } = leaderboard()
+  const { count, replace, rankings } = leaderboard()
   const ddl =
     'CREATE TABLE IF NOT EXISTS hands (game_id TEXT, hand_no INTEGER, ended_at TEXT NOT NULL, summary TEXT NOT NULL, PRIMARY KEY(game_id, hand_no));' +
     'CREATE TABLE IF NOT EXISTS poker_users (username TEXT PRIMARY KEY, key_hash TEXT NOT NULL, is_test BOOLEAN NOT NULL DEFAULT FALSE);' +
@@ -71,7 +85,7 @@ export async function archive(
         'SELECT game_id, hand_no, summary FROM hands WHERE (game_id, hand_no) > ($1,$2) ORDER BY game_id, hand_no LIMIT 500',
         after,
       )
-      for (const row of rows) count(JSON.parse(row.summary))
+      for (const row of rows) count(JSON.parse(row.summary), String(row.game_id))
       if (rows.length < 500) break
       after = [rows.at(-1).game_id, rows.at(-1).hand_no]
     }
@@ -86,7 +100,11 @@ export async function archive(
       }),
       async write(id, h) {
         await pool.query('INSERT INTO hands VALUES ($1,$2,$3,$4)', [...row(id, h)])
-        count(h)
+        count(h, id)
+      },
+      async update(id, h) {
+        await pool.query('UPDATE hands SET summary=$1 WHERE game_id=$2 AND hand_no=$3', [JSON.stringify(h), id, h.hand])
+        replace(id, h)
       },
       close: () => pool.end(),
     }
@@ -103,8 +121,11 @@ export async function archive(
     db.exec('ALTER TABLE poker_users ADD COLUMN joker TEXT')
   db.exec("UPDATE poker_users SET is_test=TRUE WHERE NOT is_test AND username GLOB 'test_[0-9][0-9][0-9][0-9]'")
   const tests = db.prepare('SELECT username FROM poker_users WHERE is_test')
-  for (const { summary } of db.prepare('SELECT summary FROM hands').iterate()) count(JSON.parse(String(summary)))
+  for (const { game_id, summary } of db.prepare('SELECT game_id, summary FROM hands').iterate()) {
+    count(JSON.parse(String(summary)), String(game_id))
+  }
   const insert = db.prepare('INSERT INTO hands VALUES (?,?,?,?)')
+  const updateHand = db.prepare('UPDATE hands SET summary=? WHERE game_id=? AND hand_no=?')
   const prepared = new Map<string, StatementSync>()
   const getStmt = (sql: string) => {
     let stmt = prepared.get(sql)
@@ -121,7 +142,11 @@ export async function archive(
     ...accounts(async (sql, ...args) => getStmt(sql).get(...args)),
     async write(id, h) {
       insert.run(...row(id, h))
-      count(h)
+      count(h, id)
+    },
+    async update(id, h) {
+      updateHand.run(JSON.stringify(h), id, h.hand)
+      replace(id, h)
     },
     async close() {
       db.close()

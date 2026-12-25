@@ -88,6 +88,8 @@ export const SessionProfileSchema = SessionSchema.extend({ joker: joker.optional
 export const EMPTY_ROOM_MINUTES = 30
 export const MAX_SEATS = 8
 export const NEXT_HAND_SECONDS = [3, 5, 10, 0] as const // 0 keeps manual dealing
+export const SEVEN_TWO_BOUNTIES = [0, 1, 2, 3, 5] as const // 0 disables 7-2 bounty game
+export type SevenTwoBounty = (typeof SEVEN_TWO_BOUNTIES)[number]
 export const TABLE_TIMING_MS = { gap: 1000, flop: 1500, turn: 1500, river: 2000, settlement: 2500 } as const
 
 // Include the pause before each street, never replay cards already on the table.
@@ -98,12 +100,14 @@ export function boardRevealMs(from: number, to: number) {
     + (from < 5 && to >= 5 ? gap + river : 0)
 }
 const nextHandSeconds = z.literal(NEXT_HAND_SECONDS)
+const sevenTwoBounty = z.literal(SEVEN_TWO_BOUNTIES)
 export const RulesSchema = z.object({
   limit: z.number().int().min(2).max(MAX_SEATS),
   stack: z.union([z.literal(1000), z.literal(2000), z.literal(5000), z.literal(10000)]),
   big: z.union([z.literal(10), z.literal(20), z.literal(50), z.literal(100)]),
   seconds: z.union([z.literal(15), z.literal(30), z.literal(60)]),
   nextHandSeconds: nextHandSeconds.default(3),
+  sevenTwoBounty: sevenTwoBounty.default(3),
   mode: z.enum(['classic', 'skills']).optional(),
 })
 export type Rules = z.infer<typeof RulesSchema>
@@ -122,6 +126,8 @@ export const SUITS = 'shdc'
 export const SUIT_GLYPH: Record<string, string> = { s: '♠', h: '♥', c: '♣', d: '♦' }
 export type Card = string
 export const rankLabel = (card: Card) => (card[0] === 'T' ? '10' : card[0])
+export const isSevenTwo = (cards: readonly Card[]) =>
+  cards.length === 2 && ((cards[0][0] === '7' && cards[1][0] === '2') || (cards[0][0] === '2' && cards[1][0] === '7'))
 export const HAND_NAMES = [
   '高牌',
   '一对',
@@ -153,17 +159,104 @@ export type Move = z.infer<typeof MoveSchema>
 const key = z.number().int().nonnegative()
 export const THROW_ITEMS = ['chip', 'bomb', 'poop', 'flower', 'snow', 'egg', 'tomato', 'heart'] as const
 export type ThrowItem = typeof THROW_ITEMS[number]
+export const THROW_COOLDOWN_MS = 450
+export const MAX_ACTIVE_THROWS = 12
 export const THROW_MS = {
   chip: 1450, bomb: 2900, poop: 2300, flower: 2200,
   snow: 2600, egg: 2200, tomato: 1950, heart: 2250,
 } satisfies Record<ThrowItem, number>
 export interface ItemThrow {
+  id: number
   from: number
   to: number
   item: ThrowItem
   startedAt: number
 }
-export const EMOTES = ['bluff', 'catch', 'spotlight', 'allin', 'rich', 'cry', 'sweat', 'gg', 'sleep'] as const
+export type PeekDecision = 'reject' | 'allow' | 'always'
+export type PeekState = 'canRequest' | 'pending' | 'approved' | 'always' | 'rejected'
+export interface PeekRequest {
+  id: number
+  hand: number
+  fromId: number
+  fromSeat: number
+  fromName: string
+  fromJoker: JokerId
+  toId: number
+  toSeat: number
+}
+export type PlayerAura = 'hot' | 'blazing' | 'tilt'
+export interface RunoutEquityStage {
+  boardCount: 0 | 3 | 4 | 5
+  equities: Record<number, number>
+  outs?: Record<number, number>
+}
+export interface RunoutEquity {
+  fromBoard: number
+  stages: RunoutEquityStage[]
+}
+export interface HandHighlight {
+  kind: 'riverKill' | 'cooler'
+  label: string
+  winnerSeat: number
+  winnerId: number
+  loserSeat?: number
+  loserId?: number
+  beforeEquity?: number
+  outs?: number
+  riverCard?: Card
+  detail: string
+}
+export interface BountyAward {
+  hand: number
+  winnerId: number
+  winnerSeat: number
+  winnerName: string
+  cards: Card[]
+  perPlayer: number
+  total: number
+  payers: { id: number; seat: number; amount: number }[]
+}
+export const EMOTES = [
+  'bluff',
+  'catch',
+  'spotlight',
+  'allin',
+  'rich',
+  'cry',
+  'sweat',
+  'gg',
+  'sleep',
+  'peek',
+  'flip',
+  'pray',
+  'cook',
+  'ghost',
+  'clown',
+  'bonk',
+  'rage',
+  'run',
+  'dead',
+  'frozen',
+  'shock',
+  'laugh',
+  'lucky',
+  'party',
+  'flex',
+  'king',
+  'kiss',
+  'popcorn',
+  'tea',
+  'question',
+  'dizzy',
+  'shy',
+  'cheers',
+  'blue',
+  'void',
+  'chick',
+  'ufo',
+  'magic',
+  'money',
+] as const
 export type Emote = (typeof EMOTES)[number]
 export const EMOTE_MS = 3200
 export const EMOTE_COOLDOWN_MS = 1500
@@ -200,11 +293,16 @@ export const CommandSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('removeBot'), seat: key }),
   z.object({ op: z.literal('start') }),
   z.object({ op: z.literal('setNextHandSeconds'), seconds: nextHandSeconds }),
+  z.object({ op: z.literal('setSevenTwoBounty'), bounty: sevenTwoBounty }),
   z.object({ op: z.literal('lobby') }),
   z.object({ op: z.literal('rebuy') }),
   z.object({ op: z.literal('reviewRebuy'), id: key, approve: z.boolean() }),
   z.object({ op: z.literal('giftChips'), to: key, amount: z.number().int().positive(), turn: key }),
   z.object({ op: z.literal('showHand'), hand: key }),
+  z.object({ op: z.literal('rabbitHunt'), hand: key }),
+  z.object({ op: z.literal('requestPeek'), hand: key, to: key }),
+  z.object({ op: z.literal('respondPeek'), id: key, decision: z.enum(['reject', 'allow', 'always']) }),
+  z.object({ op: z.literal('revokePeekAlways'), viewerId: key }),
   z.object({ op: z.literal('selectJoker'), turn: key, joker: z.enum(SKILL_JOKERS) }),
   z.object({ op: z.literal('skill'), hand: key, turn: key, choice: z.string().max(8).optional() }),
   z.object({ op: z.literal('sync') }),
@@ -234,15 +332,22 @@ export interface PlayerView extends Profile {
   bet: number
   invested: number
   heat?: 'burning' | 'allin'
+  aura?: PlayerAura
+  winStreak?: number
+  leader?: boolean
   last: string
   lastMove?: PokerAction
   emote?: PlayerEmote
   chat?: PlayerChat
   cards: Card[]
+  peeked?: boolean
+  peekState?: PeekState
+  peekAlwaysGranted?: boolean
   jokerWait?: number
   rank?: string
   bestCards?: Card[]
   won: number
+  bountyNet?: number
   net: number
 }
 export interface Pot {
@@ -256,8 +361,10 @@ export interface Summary {
   amount: number
   board: Card[]
   pots: Pot[]
-  players: { id: number; bot: boolean; name: string; seat: number; net: number; won: number }[]
+  players: { id: number; bot: boolean; name: string; seat: number; net: number; won: number; bountyNet?: number }[]
   log: string[]
+  bounty?: BountyAward
+  highlight?: HandHighlight
 }
 export interface Ranking {
   rank: number
@@ -301,8 +408,16 @@ export interface Snapshot {
   history: Summary[]
   chat: ChatMessage[]
   canShowHand?: boolean
+  canClaimSevenTwo?: boolean
+  canRabbitHunt?: boolean
+  rabbitBoard?: Card[]
+  rabbitBy?: string
+  bounty?: BountyAward
+  runoutEquity?: RunoutEquity
+  highlight?: HandHighlight
+  peekRequests?: PeekRequest[]
   chipGift?: ChipGift
-  itemThrow?: ItemThrow
+  itemThrows?: ItemThrow[]
   rebuy?: RebuyRequest
   pendingRebuys?: RebuyRequest[]
   draft?: { options: SkillJoker[]; remaining: number }

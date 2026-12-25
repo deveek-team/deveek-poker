@@ -1,8 +1,20 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync, preload } from 'react-dom'
-import { Bot, Eye, Gift, Sparkles, WifiOff } from 'lucide-react'
+import { Bot, Eye, Flame, Gift, Rabbit, Sparkles, WifiOff, Zap } from 'lucide-react'
 import { gsap } from 'gsap'
-import { DEFAULT_JOKER, HAND_NAMES, JOKER_SKILLS, STREETS, TABLE_TIMING_MS, jokerOf, type Card, type PlayerView, type PokerAction, type Snapshot } from '@deveek/protocol'
+import {
+  DEFAULT_JOKER,
+  HAND_NAMES,
+  JOKER_SKILLS,
+  STREETS,
+  TABLE_TIMING_MS,
+  jokerOf,
+  type Card,
+  type PeekRequest,
+  type PlayerView,
+  type PokerAction,
+  type Snapshot,
+} from '@deveek/protocol'
 import { Avatar, Face, fmt, delta, Modal } from './common'
 import { CardBack } from './PlayingCard'
 import { useCountdownWarning } from './countdown'
@@ -22,11 +34,12 @@ import { play } from './sound'
 import { handEffects, handRankOf, madeCards, preloadHandEffects, useMadeHand, type MadeHand } from './hand-effects'
 import { chipAnchorRect, chipBalance, flyChips, playChipTransferSound, showChipDeltas, useGiftEffects, type ChipDeltaItem } from './chip-effects'
 import './joker-actions.css'
+import './table-fun.css'
 import { JokerAction } from './JokerAction'
 
 function settleBoardDom(board: HTMLElement | null, from = 0) {
   if (!board) return
-  const cards = Array.from(board.querySelectorAll<HTMLElement>('.board-card')).slice(from)
+  const cards = Array.from(board.querySelectorAll<HTMLElement>('.board-card:not(.rabbit-card)')).slice(from)
   for (const card of cards) {
     gsap.killTweensOf(card)
     gsap.set(card, { clearProps: 'transform' })
@@ -45,8 +58,13 @@ function settleBoardDom(board: HTMLElement | null, from = 0) {
 
 const GAP_SECONDS = TABLE_TIMING_MS.gap / 1000
 // The five frames stay on the felt. Only the cards inside them move.
-function revealBoard(board: HTMLElement, from: number, cue?: { index: number; reveal: () => void }) {
-  const cards = Array.from(board.querySelectorAll<HTMLElement>('.board-card'))
+function revealBoard(
+  board: HTMLElement,
+  from: number,
+  cue?: { index: number; reveal: () => void },
+  onStreet?: (revealedCount: number) => void,
+) {
+  const cards = Array.from(board.querySelectorAll<HTMLElement>('.board-card:not(.rabbit-card)'))
   const sequence = gsap.timeline()
   const hidden = cards.slice(from).map(card => card.querySelector('.face')!)
   if (hidden.length) sequence.set(hidden, { visibility: 'hidden', immediateRender: true }, 0)
@@ -77,6 +95,9 @@ function revealBoard(board: HTMLElement, from: number, cue?: { index: number; re
         }, midpoint + i * stagger)
     })
     sequence.call(() => play(count === 3 ? 'deal' : 'flip'), [], midpoint)
+    if (onStreet) {
+      sequence.call(() => onStreet(first + count), [], midpoint + (count - 1) * stagger)
+    }
     if (cue && cue.index >= first && cue.index < first + count) {
       sequence.call(cue.reveal, [], midpoint + (cue.index - first) * stagger)
     }
@@ -96,6 +117,38 @@ function DealerSeal() {
     </svg>
   )
 }
+
+function CrownSeal() {
+  return (
+    <svg className="aura-crown" viewBox="0 0 18 14" role="img" aria-label="筹码领跑" shapeRendering="crispEdges">
+      <title>筹码王</title>
+      <path d="M1 3h2v2h2V2h2V1h4v1h2v3h2V3h2v9H1z" fill="#181224" />
+      <path d="M2 4h1v3h3V3h1V2h4v1h1v4h3V4h1v7H2z" fill="#ffd24a" />
+      <rect x="2" y="9" width="14" height="2" fill="#e59324" />
+      <rect x="8" y="4" width="2" height="2" fill="#fff7cc" />
+      <rect x="8" y="8" width="2" height="2" fill="#ff4757" />
+    </svg>
+  )
+}
+
+function TiltCloud({ shifted }: { shifted?: boolean }) {
+  return (
+    <svg
+      className={'aura-tilt' + (shifted ? ' shifted' : '')}
+      viewBox="0 0 22 18"
+      role="img"
+      aria-label="上头中"
+      shapeRendering="crispEdges"
+    >
+      <title>刚遭重创 · 上头中</title>
+      <path d="M4 4h4V2h6v2h3v2h3v4h-2v2H3v-2H1V6h3z" fill="#171b2e" />
+      <path d="M5 5h3V3h5v2h3v2h2v3H4V7h1z" fill="#5e7299" />
+      <rect x="6" y="4" width="5" height="2" fill="#89a2cf" />
+      <path className="tilt-bolt" d="M10 11h4l-2 3h2l-4 4 1-3H9z" fill="#ffd84a" />
+    </svg>
+  )
+}
+
 function JokerHeat({ heat }: { heat: NonNullable<PlayerView['heat']> }) {
   return (
     <div className="joker-heat" data-heat={heat} aria-hidden="true">
@@ -106,8 +159,87 @@ function JokerHeat({ heat }: { heat: NonNullable<PlayerView['heat']> }) {
     </div>
   )
 }
+
+function RunoutEquityBadge({ pct, outs }: { pct: number; outs?: number }) {
+  const tone = pct >= 55 ? 'ahead' : pct <= 25 ? 'underdog' : 'even'
+  return (
+    <div className="runout-equity" data-tone={tone} role="status" aria-label={`胜率 ${pct}%`}>
+      <span className="runout-equity-text">
+        <b>{pct}%</b>
+        {outs !== undefined && outs > 0 && <small>{outs}张</small>}
+      </span>
+      <span className="runout-equity-bar" aria-hidden="true">
+        <i style={{ width: `${Math.max(4, pct)}%` }} />
+      </span>
+    </div>
+  )
+}
+
+function PeekRequestDock({
+  requests,
+  send,
+  pending,
+}: {
+  requests: PeekRequest[]
+  send: Send
+  pending: PendingTracker
+}) {
+  const heard = useRef(0)
+  const latest = requests.at(-1)
+  useEffect(() => {
+    if (latest && latest.id > heard.current) {
+      heard.current = latest.id
+      play('chat')
+    }
+  }, [latest?.id])
+  if (!requests.length) return null
+  return (
+    <div className="peek-dock" role="region" aria-label="看牌申请">
+      {requests.map((req) => {
+        const busy = pending.has('respondPeek:' + req.id)
+        return (
+          <div className="peek-toast" key={req.id}>
+            <div className="peek-toast-head">
+              <Avatar id={req.fromJoker} />
+              <span>
+                <strong>{req.fromName}</strong> 申请查看你的手牌
+              </span>
+            </div>
+            <div className="peek-toast-actions">
+              <button
+                type="button"
+                className="block"
+                disabled={busy}
+                onClick={() => send({ op: 'respondPeek', id: req.id, decision: 'reject' })}
+              >
+                拒绝
+              </button>
+              <button
+                type="button"
+                className="block blue"
+                disabled={busy}
+                onClick={() => send({ op: 'respondPeek', id: req.id, decision: 'allow' })}
+              >
+                同意
+              </button>
+              <button
+                type="button"
+                className="block green"
+                disabled={busy}
+                onClick={() => send({ op: 'respondPeek', id: req.id, decision: 'always' })}
+              >
+                以后都同意
+              </button>
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 function Seat({
-  p, v, send, openRebuy, motion, settling, fireEnding, bestCards, hit,
+  p, v, send, openRebuy, motion, settling, fireEnding, bestCards, hit, runoutEquity,
 }: {
   p: PlayerView
   v: ClientSnapshot
@@ -118,6 +250,7 @@ function Seat({
   fireEnding?: 'quench' | 'fade'
   bestCards?: Card[]
   hit?: MadeHand
+  runoutEquity?: { pct: number; outs?: number }
 }) {
   const own = p.seat === v.me
   const canTarget = !own && p.online && !settling
@@ -152,18 +285,26 @@ function Seat({
   const postedBlind = p.last.startsWith('小盲 ') || p.last.startsWith('大盲 ')
   const showdown = done && p.rank !== undefined && p.status !== 'folded'
   const revealed = !own && p.cards.length > 0
-  const badge = (!done || p.away) && !own && !acting && status && status !== '弃牌' && (
+  const showHotAura = (p.aura === 'hot' || p.aura === 'blazing') && heat !== 'allin'
+  const badge = !runoutEquity && (!done || p.away) && !own && !acting && status && status !== '弃牌' && (
     <span className={'last' + (revealed ? ' reveal-action' : '')}>
       {status}
     </span>
   )
+  const auraSummary = [
+    p.leader && '筹码领跑',
+    p.winStreak && p.winStreak >= 2 && `${p.winStreak} 连胜手热`,
+    p.aura === 'tilt' && '刚遭重创 · 上头中',
+  ].filter(Boolean).join(' · ')
   const profile = {
     type: 'button' as const,
     'aria-label': '查看 ' + p.name,
     'aria-description': [
-      canTarget && (v.itemThrow ? '道具动画中' : '可丢道具'),
+      canTarget && '可丢道具',
+      p.peekState === 'canRequest' && '可申请查看手牌',
       dealer && '庄家',
       acting && '当前行动',
+      auraSummary,
       !done && (status || (!acting && !postedBlind && p.last)),
       done ? p.won > 0 && '本手赢得 ' + fmt(p.won) : '本轮已押 ' + fmt(p.bet),
       '剩余筹码 ' + fmt(p.chips),
@@ -187,24 +328,49 @@ function Seat({
         ].join(' ')}
         data-seat={p.seat}
         data-player-id={p.id}
+        data-aura={p.aura}
+        data-leader={p.leader ? 'true' : undefined}
       >
         <Hand className="seat-hand" {...(own && profile)}>
           <div className="portrait">
-            {heat && <JokerHeat key={v.hand} heat={heat} />}
-            <div className="joker-art" data-action={effect?.kind} key={effect?.turn ?? 'idle'}>
+            {showHotAura && (
+              <div className="joker-aura" data-aura={p.aura} aria-hidden="true">
+                <i /><i /><i /><i />
+              </div>
+            )}
+            {heat && <JokerHeat key={'heat-' + v.hand} heat={heat} />}
+            <div className="joker-art" data-action={effect?.kind} key={'art-' + (effect?.turn ?? 'idle')}>
               <Avatar id={p.joker} />
               {fire ? <JokerAction kind="allin" fire={fire} /> :
                 effect && effect.kind !== 'allin' && <JokerAction kind={effect.kind} />}
             </div>
             {!revealed && badge}
+            {runoutEquity && <RunoutEquityBadge pct={runoutEquity.pct} outs={runoutEquity.outs} />}
+            {p.leader && <CrownSeal />}
+            {p.aura === 'tilt' && <TiltCloud shifted={p.leader} />}
+            {p.winStreak !== undefined && p.winStreak >= 2 && !runoutEquity && (
+              <span className="streak-pip" data-blazing={p.winStreak >= 3 || undefined} aria-label={`${p.winStreak} 连胜`}>
+                {p.winStreak}连
+              </span>
+            )}
             {dealer && <DealerSeal />}
             <PlayerSpeechBubble p={p} v={v} motion={motion} />
           </div>
           {revealed && (
-            <div className="reveal" role="group" aria-label={showdown ? '摊牌' : '已亮底牌'}>
+            <div
+              className={'reveal' + (p.peeked ? ' is-peeked' : '') + (runoutEquity ? ' runout-reveal' : '')}
+              role="group"
+              aria-label={p.peeked ? '已获准观牌' : showdown ? '摊牌' : '已亮底牌'}
+            >
               {p.cards.map((c) => (
                 <Face key={c} card={c} best={bestCards?.includes(c)} hit={hit} />
               ))}
+              {p.peeked && (
+                <span className="peek-tag" aria-hidden="true">
+                  <Eye />
+                  观牌
+                </span>
+              )}
             </div>
           )}
           {!own && acting && (
@@ -230,6 +396,45 @@ function Seat({
         <Modal title={p.name} close={() => setInspect(false)} small>
           {canTarget && <ThrowMenu v={v} to={p.id} send={send} close={() => setInspect(false)} />}
           {own && !v.draft && <EmoteMenu v={v} send={send} close={() => setInspect(false)} />}
+          {p.peekState && (
+            <div className="peek-modal-control">
+              {p.peekState === 'canRequest' ? (
+                <button
+                  type="button"
+                  className="block blue"
+                  onClick={() => {
+                    setInspect(false)
+                    send({ op: 'requestPeek', hand: v.hand, to: p.id })
+                  }}
+                >
+                  <Eye /> 申请查看手牌
+                </button>
+              ) : (
+                <span className={'peek-modal-note is-' + p.peekState}>
+                  <Eye aria-hidden="true" />
+                  {p.peekState === 'pending'
+                    ? '已发送看牌申请，等待对方同意…'
+                    : p.peekState === 'rejected'
+                      ? '对方本手已拒绝看牌申请'
+                      : p.peekState === 'always'
+                        ? '对方已默认允许你看牌'
+                        : '已获准查看对方本手手牌'}
+                </span>
+              )}
+            </div>
+          )}
+          {p.peekAlwaysGranted && (
+            <div className="field-row peek-always-row">
+              <span>已默认允许对方看牌</span>
+              <button
+                type="button"
+                className="peek-revoke"
+                onClick={() => send({ op: 'revokePeekAlways', viewerId: p.id })}
+              >
+                取消默认
+              </button>
+            </div>
+          )}
           <div className="seat-detail">
             <div className="seat-detail-art">
               <Avatar id={p.joker} />
@@ -237,6 +442,12 @@ function Seat({
             </div>
             <span>{jokerOf(p.joker).name}</span>
           </div>
+          {auraSummary && (
+            <div className="field-row">
+              <span>牌桌气场</span>
+              <b className="aura-modal-tag">{auraSummary}</b>
+            </div>
+          )}
           {v.rules.mode === 'skills' && p.joker !== DEFAULT_JOKER && (
             <div className="joker-detail">
               <strong>{JOKER_SKILLS[p.joker].name} · {p.jokerWait ? `${p.jokerWait} 手后恢复` : '已就绪'}</strong>
@@ -291,6 +502,7 @@ function Seat({
     </>
   )
 }
+
 function PotResults({
   v, selection, select,
 }: {
@@ -323,6 +535,7 @@ function PotResults({
     </div>
   )
 }
+
 export function Table({ v, send, pending = emptyPending, motion, openRebuy, leavePractice, coach, onMusicChange, onRankChange }: {
   v: ClientSnapshot
   send: Send
@@ -337,9 +550,11 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
   const done = v.phase === 'result'
   const turnPending = pending.has('turn')
   const showHandPending = pending.has('showHand')
+  const rabbitPending = pending.has('rabbitHunt')
   useCountdownWarning(v.turn, v.actor === v.me && v.deadline > 0 && !turnPending ? v.localDeadline : undefined)
   const [seen, setSeen] = useState(v)
   const [runout, setRunout] = useState<Snapshot>()
+  const [runoutBoard, setRunoutBoard] = useState(0)
   const [beforeReveal, setBeforeReveal] = useState<Snapshot>()
   const hasAllIn = v.players.some((p) => p.heat === 'allin' || p.status === 'allin')
   const [selection, setSelection] = useState<{ hand: number; pot: number; seat: number }>()
@@ -356,6 +571,7 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
       if (runout) setRunout(undefined)
     } else if (motion && seen.phase !== 'result') {
       setRunout(seen)
+      setRunoutBoard(seen.board.length)
     }
   }
   const pendingRunout = motion ? runout : undefined
@@ -368,6 +584,9 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
     const effect = rank && handEffects[HAND_NAMES.indexOf(rank)]
     if (effect) preload('/art/effects/' + effect + '.png', { as: 'image' })
   }
+  const activeEquityStage = settling && v.runoutEquity
+    ? v.runoutEquity.stages.find((s) => s.boardCount === runoutBoard) ?? v.runoutEquity.stages[0]
+    : undefined
   const quenched = settled
     ? v.players.filter((p) => p.heat === 'allin' && p.status !== 'folded' && p.won === 0)
     : []
@@ -414,33 +633,49 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
   const left = rest.slice(0, side).reverse()
   const top = rest.slice(side, count - side)
   const right = rest.slice(count - side)
-  const seat = (p: PlayerView) => (
-    <Seat
-      p={pendingRunout ? {
-        ...p,
-        cards: pendingRunout.players.find((q) => q.id === p.id)?.cards ?? [],
-        chips: p.chips - p.won,
-        won: 0,
-        rank: undefined,
-      } : p}
-      v={v}
-      send={send}
-      openRebuy={openRebuy}
-      motion={motion}
-      settling={settling}
-      fireEnding={motion && settled && v.hand !== enteredOnResult && p.heat === 'allin'
-        ? quenched.includes(p) ? 'quench' : 'fade'
-        : undefined}
-      bestCards={p.seat === winner.seat ? bestCards : undefined}
-      hit={p.seat === winner.seat ? hit : undefined}
-      key={p.id}
-    />
-  )
+  const seat = (p: PlayerView) => {
+    const stagePct = activeEquityStage?.equities[p.seat]
+    const seatRunoutEquity = stagePct !== undefined
+      ? { pct: stagePct, outs: activeEquityStage?.outs?.[p.seat] }
+      : undefined
+    const runoutContender = Boolean(pendingRunout && activeEquityStage && stagePct !== undefined && p.cards.length === 2)
+    const prevSeat = pendingRunout?.players.find((q) => q.id === p.id)
+    return (
+      <Seat
+        p={pendingRunout ? {
+          ...p,
+          cards: runoutContender ? p.cards : (prevSeat?.cards ?? []),
+          chips: p.chips - p.won - (p.bountyNet ?? 0),
+          won: 0,
+          bountyNet: undefined,
+          rank: undefined,
+          leader: prevSeat?.leader,
+          aura: prevSeat?.aura,
+          winStreak: prevSeat?.winStreak,
+        } : p}
+        v={v}
+        send={send}
+        openRebuy={openRebuy}
+        motion={motion}
+        settling={settling}
+        fireEnding={motion && settled && v.hand !== enteredOnResult && p.heat === 'allin'
+          ? quenched.includes(p) ? 'quench' : 'fade'
+          : undefined}
+        bestCards={p.seat === winner.seat ? bestCards : undefined}
+        hit={p.seat === winner.seat ? hit : undefined}
+        runoutEquity={seatRunoutEquity}
+        key={p.id}
+      />
+    )
+  }
   const board = useRef<HTMLDivElement>(null)
   const rail = useRef<HTMLDivElement>(null)
   useGiftEffects(rail, v, motion)
   const effects = useRef<gsap.Context | undefined>(undefined)
   const paidHand = useRef(done ? v.hand : -1)
+  const paidBountyHand = useRef(done && v.bounty ? v.hand : -1)
+  const highlightedHand = useRef(done && v.highlight ? v.hand : -1)
+  const rabbitSoundHand = useRef(done && v.rabbitBoard?.length ? v.hand : -1)
   const previousTable = useRef<ClientSnapshot | undefined>(undefined)
   const collectedAt = useRef(0)
   useLayoutEffect(() => {
@@ -453,6 +688,55 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
       effects.current = undefined
     }
   }, [motion, v.hand])
+  useLayoutEffect(() => {
+    if (settled && v.rabbitBoard?.length && rabbitSoundHand.current !== v.hand) {
+      rabbitSoundHand.current = v.hand
+      play('flip')
+    }
+  }, [settled, v.hand, v.rabbitBoard?.length])
+  useLayoutEffect(() => {
+    if (settled && v.highlight && highlightedHand.current !== v.hand) {
+      highlightedHand.current = v.hand
+      if (v.highlight.kind === 'riverKill') play('boom', 1.08, 0.58)
+      else play('raise', 0.92, 0.72)
+    }
+  }, [settled, v.hand, v.highlight])
+  useLayoutEffect(() => {
+    if (!settled || !v.bounty || paidBountyHand.current === v.hand) return
+    paidBountyHand.current = v.hand
+    const root = rail.current
+    if (!root) return
+    const winnerBal = chipBalance(root, v.bounty.winnerId)
+    if (!winnerBal) return
+    const deltaItems: ChipDeltaItem[] = []
+    if (!motion) {
+      playChipTransferSound()
+      play('win')
+      for (const payer of v.bounty.payers) {
+        const bal = chipBalance(root, payer.id)
+        if (bal) deltaItems.push({ balance: bal, amount: -payer.amount })
+      }
+      deltaItems.push({ balance: winnerBal, amount: v.bounty.total })
+      showChipDeltas(root, deltaItems, false)
+      return
+    }
+    const origin = root.getBoundingClientRect()
+    const winnerRect = chipAnchorRect(winnerBal)
+    let latestArrival = 0
+    for (const payer of v.bounty.payers) {
+      const bal = chipBalance(root, payer.id)
+      if (!bal) continue
+      const fromRect = chipAnchorRect(bal)
+      const arrival = flyChips(root, fromRect, winnerRect, 'gift', payer.amount, 0.08, origin)
+      latestArrival = Math.max(latestArrival, arrival)
+      deltaItems.push({ balance: bal, amount: -payer.amount, delay: 0.08 })
+    }
+    deltaItems.push({ balance: winnerBal, amount: v.bounty.total, delay: latestArrival })
+    effects.current?.add(() => {
+      gsap.delayedCall(latestArrival, () => play('win'))
+    })
+    showChipDeltas(root, deltaItems, true)
+  }, [settled, v.hand, v.bounty, motion])
   useLayoutEffect(() => {
     const prev = previousTable.current
     previousTable.current = v
@@ -547,7 +831,9 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
       return
     }
     settleBoardDom(board.current, 0)
-    const sequence = revealBoard(board.current!, runout.board.length)
+    const sequence = revealBoard(board.current!, runout.board.length, undefined, (count) => {
+      setRunoutBoard(count)
+    })
     sequence.to({}, { duration: GAP_SECONDS })
     sequence.eventCallback('onComplete', () => {
       settleBoardDom(board.current)
@@ -620,12 +906,14 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
       coach={coach}
     />
   )
+  const activeHighlight = settled && v.hand !== enteredOnResult ? v.highlight : settled ? v.highlight : undefined
   return (
     <main
       className={[
         'game', count <= 2 && 'few', count >= 7 && 'many', bestCards?.length && 'showdown',
       ].filter(Boolean).join(' ')}
       data-settling={settling || undefined}
+      data-highlight={settled && v.hand !== enteredOnResult ? v.highlight?.kind : undefined}
     >
       <div className="rail" ref={rail}>
         <div className="north">{top.map(seat)}</div>
@@ -635,7 +923,12 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
           <div className="table-score">
             <div className="street">
               {phase && <strong>{phase}</strong>}
-              <span>第 {v.hand} 手 · {v.rules.big / 2}/{v.rules.big}</span>
+              <span>
+                第 {v.hand} 手 · {v.rules.big / 2}/{v.rules.big}
+                {v.rules.sevenTwoBounty > 0 && (
+                  <span className="street-bounty"> · 7-2 赏 {v.rules.sevenTwoBounty}BB</span>
+                )}
+              </span>
             </div>
             <div className="pot">
               <span role="img" aria-label="底池"><ChipStack amount={v.amount} /></span>
@@ -645,6 +938,7 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
           <div className="board" ref={board}>
             {Array.from({ length: 5 }, (_, i) => {
               const card = v.board[i]
+              const rabbitCard = !card && settled && v.rabbitBoard ? v.rabbitBoard[i - v.board.length] : undefined
               return (
                 <div className={i === 4 ? 'board-slot river-slot' : 'board-slot'} key={i}>
                   <div className="vacant" aria-hidden="true" />
@@ -652,6 +946,12 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
                     <div className="board-card" key={v.hand + '-' + card}>
                       <Face card={card} best={bestCards?.includes(card)} handRank={rankOf(card)} hit={hit} />
                       <CardBack className="back" />
+                    </div>
+                  )}
+                  {rabbitCard && (
+                    <div className="board-card rabbit-card" key={v.hand + '-rabbit-' + rabbitCard}>
+                      <Face card={rabbitCard} />
+                      <span className="rabbit-badge" aria-hidden="true">余牌</span>
                     </div>
                   )}
                 </div>
@@ -662,6 +962,58 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
             <div className="information" inert={settling} style={settling ? { visibility: 'hidden' } : undefined}>
               {v.bet > 0 && <span>当前注额 {fmt(v.bet)}</span>}
               <RoundBets key={settling ? 'runout' : 'live'} v={pendingRunout ?? v} />
+            </div>
+          )}
+          {settled && (v.canRabbitHunt || v.rabbitBoard?.length) && (
+            <div className="information rabbit-bar">
+              {v.bounty && (
+                <div className="table-callout inline-callout" data-kind="bounty" role="status" key={'bounty-' + v.hand}>
+                  <Sparkles aria-hidden="true" />
+                  <strong>7-2 赏金</strong>
+                  <span>{v.bounty.winnerName} +{fmt(v.bounty.total)}</span>
+                </div>
+              )}
+              {v.canRabbitHunt ? (
+                <button
+                  type="button"
+                  className="rabbit-btn"
+                  data-sound="flip"
+                  disabled={rabbitPending}
+                  data-pending={rabbitPending || undefined}
+                  onClick={() => send({ op: 'rabbitHunt', hand: v.hand })}
+                >
+                  <Rabbit aria-hidden="true" />
+                  偷看余牌
+                </button>
+              ) : (
+                <span className="rabbit-tag">
+                  <Rabbit aria-hidden="true" />
+                  {v.rabbitBy} 偷看了余牌
+                </span>
+              )}
+            </div>
+          )}
+          {settled && !(v.canRabbitHunt || v.rabbitBoard?.length) && (activeHighlight || v.bounty) && (
+            <div className="table-banners" aria-live="polite">
+              {v.bounty && (
+                <div className="table-callout" data-kind="bounty" role="status" key={'bounty-' + v.hand}>
+                  <Sparkles aria-hidden="true" />
+                  <strong>7-2 赏金</strong>
+                  <span>{v.bounty.winnerName} +{fmt(v.bounty.total)}</span>
+                </div>
+              )}
+              {activeHighlight && (
+                <div
+                  className="table-callout"
+                  data-kind={activeHighlight.kind}
+                  role="status"
+                  key={'hl-' + v.hand}
+                >
+                  {activeHighlight.kind === 'riverKill' ? <Zap aria-hidden="true" /> : <Flame aria-hidden="true" />}
+                  <strong>{activeHighlight.label}</strong>
+                  <span>{activeHighlight.detail}</span>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -694,22 +1046,31 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
               {v.canShowHand !== undefined && (
                 <button
                   type="button"
-                  className="show-hand"
+                  className={'show-hand' + (settled && v.canClaimSevenTwo ? ' seven-two-claim' : '')}
                   data-sound="flip"
                   disabled={!v.canShowHand || showHandPending}
                   data-pending={showHandPending || undefined}
                   data-slow={pending.slow('showHand') || undefined}
-                  title={v.canShowHand ? '向全桌公开两张底牌，本手内无法收回' : '两张底牌已向全桌公开'}
+                  title={
+                    settled && v.canClaimSevenTwo
+                      ? `亮出 7-2，向每位参与本手的玩家领取 ${v.rules.sevenTwoBounty} BB 赏金`
+                      : v.canShowHand
+                        ? '向全桌公开两张底牌，本手内无法收回'
+                        : '两张底牌已向全桌公开'
+                  }
                   onClick={() => send({ op: 'showHand', hand: v.hand })}
                 >
-                  <Eye aria-hidden="true" />
-                  {v.canShowHand ? '亮牌' : '已亮牌'}
+                  {settled && v.canClaimSevenTwo ? <Sparkles aria-hidden="true" /> : <Eye aria-hidden="true" />}
+                  {settled && v.canClaimSevenTwo ? '亮 7-2 领赏' : v.canShowHand ? '亮牌' : '已亮牌'}
                 </button>
               )}
             </div>
           )}
         </div>
       </div>
+      {v.peekRequests && v.peekRequests.length > 0 && (
+        <PeekRequestDock requests={v.peekRequests} send={send} pending={pending} />
+      )}
       {(v.jokerNotice || v.jokerPrivate) && (
         <div
           className="joker-feedback"

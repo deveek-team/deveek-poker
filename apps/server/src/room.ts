@@ -16,6 +16,15 @@ import { Table, RuleError, ensure, type Player } from '@deveek/poker-engine'
 import { execute } from '@deveek/poker-engine/command'
 import type { Archive } from './archive'
 import { BOT_THINK_MS, playBot } from '@deveek/poker-engine/bots'
+import {
+  applyBotSocialAction,
+  planAllInReaction,
+  planPeekResponse,
+  planResultReactions,
+  planSlowTurnNudge,
+  planThrowReaction,
+  type BotSocialAction,
+} from '@deveek/poker-engine/social'
 
 const liveCodes = new Set<string>()
 const generateCode = () => {
@@ -36,19 +45,33 @@ export function roomClass(storage: Archive) {
     private dropped = new Map<Player, () => void>()
     private compactClients = new Set<string>()
     private sentHistoryHand = new Map<string, number>()
+    private sentHistoryBounty = new Map<string, number>()
     private sentChatId = new Map<string, number>()
     private expiry?: ReturnType<typeof setTimeout>
     private timer?: ReturnType<typeof setTimeout>
+    private nudgeTimer?: ReturnType<typeof setTimeout>
+    private socialTimers = new Set<ReturnType<typeof setTimeout>>()
     private handover?: ReturnType<typeof setTimeout>
     private deadline = 0
     private scheduled = -1
     private resultTurn = -1
     private resultAt = 0
     private archived = 0
+    private archivedBounty = 0
+    private reactedResultHand = 0
     private owner = -1
     private giftId = 0
     private rebuyId = 0
     private rebuys = new Map<Player, RebuyRequest>()
+    private scheduleSocial(actions: BotSocialAction[]) {
+      for (const action of actions) {
+        const handle = setTimeout(() => {
+          this.socialTimers.delete(handle)
+          if (applyBotSocialAction(this.table, action)) this.updated()
+        }, action.delayMs)
+        this.socialTimers.add(handle)
+      }
+    }
     onCreate(options: unknown) {
       const input = JoinSchema.safeParse(options)
       if (!input.success) throw new ServerError(4200, '请检查用户名与房间设置')
@@ -85,7 +108,21 @@ export function roomClass(storage: Archive) {
             this.updated()
             return
           }
-          const gift = execute(this.table, p, this.owner, this.deadline, input.data)
+          const cmd = input.data
+          const beforeThrows = this.table.view(p.seat).itemThrows?.length ?? 0
+          const prevHeat = p.heat
+          const gift = execute(this.table, p, this.owner, this.deadline, cmd)
+          if (cmd.op === 'throwItem') {
+            const throws = this.table.view(p.seat).itemThrows
+            const latest = throws && throws.length >= beforeThrows ? throws.at(-1) : undefined
+            if (latest && latest.from === p.id) this.scheduleSocial(planThrowReaction(this.table, latest))
+          } else if (cmd.op === 'requestPeek') {
+            const target = this.table.players.find((q) => q.id === cmd.to)
+            const pendingReq = target?.bot ? this.table.view(target.seat).peekRequests?.find((r) => r.fromId === p.id) : undefined
+            if (pendingReq) this.scheduleSocial(planPeekResponse(this.table, pendingReq))
+          } else if (cmd.op === 'move' && prevHeat !== 'allin' && p.heat === 'allin') {
+            this.scheduleSocial(planAllInReaction(this.table, p))
+          }
           this.updated(gift && {
             id: ++this.giftId,
             from: p.id,
@@ -140,6 +177,7 @@ export function roomClass(storage: Archive) {
       if (!p) return
       p.online = false
       this.sentHistoryHand.delete(client.sessionId)
+      this.sentHistoryBounty.delete(client.sessionId)
       this.sentChatId.delete(client.sessionId)
       const pending = this.allowReconnection(client, 90)
       this.dropped.set(p, () => {
@@ -164,6 +202,7 @@ export function roomClass(storage: Archive) {
       if (!p) return
       this.dropped.delete(p)
       this.sentHistoryHand.delete(client.sessionId)
+      this.sentHistoryBounty.delete(client.sessionId)
       this.sentChatId.delete(client.sessionId)
       p.online = true
       if (![...this.seats.values()].some((q) => q.seat === this.owner && q.online)) this.owner = p.seat
@@ -175,6 +214,7 @@ export function roomClass(storage: Archive) {
       this.seats.delete(client.sessionId)
       this.compactClients.delete(client.sessionId)
       this.sentHistoryHand.delete(client.sessionId)
+      this.sentHistoryBounty.delete(client.sessionId)
       this.sentChatId.delete(client.sessionId)
       this.dropped.delete(p)
       if (this.rebuys.get(p)?.status !== 'approved') this.rebuys.delete(p)
@@ -192,6 +232,9 @@ export function roomClass(storage: Archive) {
     onDispose() {
       clearTimeout(this.expiry)
       clearTimeout(this.timer)
+      clearTimeout(this.nudgeTimer)
+      for (const handle of this.socialTimers) clearTimeout(handle)
+      this.socialTimers.clear()
       clearTimeout(this.handover)
       liveCodes.delete(this.roomId)
     }
@@ -199,6 +242,7 @@ export function roomClass(storage: Archive) {
     private sync(client: Client, p: Player, chipGift?: ChipGift, full = false) {
       const view = this.table.view(p.seat)
       const latestHand = view.history[0]?.hand ?? 0
+      const latestBountyHand = view.history[0]?.bounty ? latestHand : 0
       const latestChatId = view.chat.at(-1)?.id ?? 0
       const base = {
         ...view,
@@ -214,15 +258,18 @@ export function roomClass(storage: Archive) {
       }
       if (!full && this.compactClients.has(client.sessionId)) {
         const previousHand = this.sentHistoryHand.get(client.sessionId)
+        const previousBounty = this.sentHistoryBounty.get(client.sessionId) ?? 0
         const previousChatId = this.sentChatId.get(client.sessionId)
         if (previousHand !== undefined && previousChatId !== undefined) {
           const sameHistory = latestHand === previousHand
           const oneNewHand = latestHand === previousHand + 1 && view.history.length > 0
+          const bountyUpdated = sameHistory && latestBountyHand > previousBounty && view.history.length > 0
           if (sameHistory || oneNewHand) {
             const { history: _omitHistory, chat: _omitChat, ...rest } = base
             const delta: Record<string, unknown> = { ...rest }
-            if (oneNewHand) {
+            if (oneNewHand || bountyUpdated) {
               this.sentHistoryHand.set(client.sessionId, latestHand)
+              this.sentHistoryBounty.set(client.sessionId, latestBountyHand)
               delta.historyDelta = view.history[0]
             }
             if (latestChatId > previousChatId) {
@@ -235,6 +282,7 @@ export function roomClass(storage: Archive) {
         }
       }
       this.sentHistoryHand.set(client.sessionId, latestHand)
+      this.sentHistoryBounty.set(client.sessionId, latestBountyHand)
       this.sentChatId.set(client.sessionId, latestChatId)
       client.send('snapshot', base as Snapshot)
     }
@@ -262,6 +310,7 @@ export function roomClass(storage: Archive) {
       const scheduled = t.idle && !nextHand ? -1 : t.turn
       if (this.scheduled !== scheduled) {
         clearTimeout(this.timer)
+        clearTimeout(this.nudgeTimer)
         this.scheduled = scheduled
         this.deadline = 0
         const p = t.current
@@ -283,15 +332,33 @@ export function roomClass(storage: Archive) {
           this.deadline = Date.now() + wait
           this.timer = setTimeout(() => {
             if (t.current !== p) return
+            const prevHeat = p.heat
             if (p.bot) playBot(t)
             else t.timeout()
+            if (prevHeat !== 'allin' && p.heat === 'allin') this.scheduleSocial(planAllInReaction(t, p))
             this.updated()
           }, wait)
+          if (!p.bot && t.players.some((q) => q.bot && q.online && !q.left)) {
+            const nudgeDelay = t.revealDelayMs + Math.max(8500, Math.round(t.rules.seconds * 550))
+            if (nudgeDelay < wait - 1500) {
+              this.nudgeTimer = setTimeout(() => {
+                if (t.current === p) this.scheduleSocial(planSlowTurnNudge(t, p))
+              }, nudgeDelay)
+            }
+          }
         }
+      }
+      if (t.phase === 'result' && this.reactedResultHand !== t.hand) {
+        this.reactedResultHand = t.hand
+        this.scheduleSocial(planResultReactions(t, t.settleDelayMs))
       }
       if (t.phase === 'result' && this.archived !== t.hand) {
         this.archived = t.hand
+        if (t.bounty) this.archivedBounty = t.hand
         storage.write(this.gameId, t.history[0]).catch((e) => console.error('存储战绩失败', e))
+      } else if (t.phase === 'result' && t.bounty && this.archived === t.hand && this.archivedBounty !== t.hand) {
+        this.archivedBounty = t.hand
+        storage.update(this.gameId, t.history[0]).catch((e) => console.error('更新 7-2 赏金战绩失败', e))
       }
       for (const c of this.clients) {
         const p = this.seats.get(c.sessionId)

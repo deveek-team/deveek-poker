@@ -119,3 +119,26 @@ it('removes test users before ranking, including legacy results after a restart'
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+it('updates archived hand and leaderboard totals when 7-2 bounty is claimed after fold', async () => {
+  const db = await archive('', ':memory:')
+  try {
+    const table = pair('甲', '乙')
+    // Dealer=0 -> order: seat 1 (乙), seat 0 (甲). Give seat 1 7s 2d and seat 0 folds preflop.
+    table.start(['7s', 'Kc', '2d', 'Qc', '3c', '4h', '5s', '6c', '8d', '9h', 'Ad', 'Ac'])
+    table.move(table.actor, { type: 'fold' })
+    await db.write('bounty-room', table.history[0])
+    expect(await db.rankings()).toEqual([
+      { name: '乙', net: 10, hands: 1, rank: 1 },
+      { name: '甲', net: -10, hands: 1, rank: 2 },
+    ])
+    table.showHand(table.players[1])
+    await db.update('bounty-room', table.history[0])
+    expect(await db.rankings()).toEqual([
+      { name: '乙', net: 70, hands: 1, rank: 1 },
+      { name: '甲', net: -70, hands: 1, rank: 2 },
+    ])
+  } finally {
+    await db.close()
+  }
+})

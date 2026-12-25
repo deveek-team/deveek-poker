@@ -69,7 +69,7 @@ test('live standings, hand review and home leaderboard agree', async ({ browser,
     await guest.close()
   }
 })
-test('avatar throws reach both screens and block only further throws until recovery', async ({ browser, page }) => {
+test('avatar throws unlock concurrent multi-player throws and trigger portrait hit reactions', async ({ browser, page }) => {
   const guest = await browser.newPage({ viewport: { width: 812, height: 375 } })
   try {
     const code = await create(page)
@@ -84,16 +84,16 @@ test('avatar throws reach both screens and block only further throws until recov
     await button(page, '炸弹').click()
     await expect(page.locator('.seat[data-charred]')).toBeVisible()
     await expect(guest.locator('.my-profile[data-charred]')).toBeVisible()
-    await button(page, '跟注 10').click()
-    await expect(button(guest, '过牌')).toBeVisible()
+    // Guest can IMMEDIATELY throw back while bomb is still active (unlocked single-throw lock!).
     await guest.locator('.seat .avatar').click()
-    await expect(guest.locator('.throw-strip button:disabled')).toHaveCount(8)
+    await expect(guest.locator('.throw-strip button:enabled')).toHaveCount(8)
     await button(guest, '下一组道具').click()
     await expect(button(guest, '爱心')).toBeInViewport()
-    await expect(guest.locator('.throw-strip button:enabled')).toHaveCount(8)
-    await expect(guest.locator('.my-profile .avatar')).toBeVisible()
     await button(guest, '雪球').click()
     await expect(page.locator('.throw-effect[data-item="snow"]')).toBeVisible()
+    await expect(page.locator('.my-profile[data-hit-item="snow"]')).toBeVisible()
+    await button(page, '跟注 10').click()
+    await expect(button(guest, '过牌')).toBeVisible()
     await expect(page.locator('.my-profile .chip-stack')).toHaveAttribute('data-amount', '980')
   } finally {
     await guest.close()
@@ -108,23 +108,15 @@ test('player emotes show pixel speech bubbles on joker cards across screens and 
     await expect(page.locator('.game')).toBeVisible()
     await expect(guest.locator('.game')).toBeVisible()
 
-    // Send "偷鸡" via the top-right emote button popover (all 9 pixel emotes + quick chat input).
+    // Send "偷鸡" via the top-right emote button popover (all 39 pixel emotes, category tabs + quick chat input).
     await button(page, '发送表情').click()
-    await expect(page.locator('.emote-popover .emote-grid button')).toHaveText([
-      '偷鸡', '抓鸡', '抓现行', '梭哈', '赢麻了', '破防了', '汗流浃背', '666', '等睡着',
-    ])
+    await expect(page.locator('.emote-popover .emote-grid button')).toHaveCount(39)
+    await expect(page.locator('.emote-popover .emote-tabs button')).toHaveText(['全部', '牌桌', '上头', '开心', '萌鸡'])
     await expect.poll(() => page.locator('.emote-popover img').evaluateAll(
       els => els.map(el => [(el as HTMLImageElement).naturalWidth, (el as HTMLImageElement).naturalHeight]),
     )).toEqual([
       [96, 24],
-      [512, 32],
-      [512, 32],
-      [512, 32],
-      [512, 32],
-      [512, 32],
-      [512, 32],
-      [512, 32],
-      [512, 32],
+      ...Array.from({ length: 38 }, () => [512, 32]),
     ])
     await expect.poll(() => page.locator('.emote-popover .emote-sprite').evaluateAll(
       els => els.every((el) => {
@@ -132,6 +124,11 @@ test('player emotes show pixel speech bubbles on joker cards across screens and 
         return b.width > 0 && Math.abs(b.width - b.height) < 0.5
       }),
     )).toBe(true)
+    // Category tab filtering works cleanly.
+    await page.locator('.emote-popover .emote-tabs').getByRole('tab', { name: '萌鸡' }).click()
+    await expect(page.locator('.emote-popover .emote-grid button')).toHaveCount(11)
+    await page.locator('.emote-popover .emote-tabs').getByRole('tab', { name: '全部' }).click()
+    await expect(page.locator('.emote-popover .emote-grid button')).toHaveCount(39)
     await page.locator('.emote-popover').getByRole('button', { name: '偷鸡' }).click()
     await expect(page.locator('.emote-popover')).toHaveCount(0)
     await expect(page.locator('.my-profile .emote-bubble[data-emote="bluff"]')).toBeVisible()
@@ -1702,7 +1699,8 @@ test('an all-in reveals the board before settling and shows each pot', async ({ 
     await button(third, '全下 1,980').click()
     await page.locator('.game[data-settling]').waitFor({ state: 'visible' })
     const early = await page.locator('.game').evaluate((game) => ({
-      result: Boolean(game.querySelector('.pot-results, .best-card, .won, .reveal')),
+      result: Boolean(game.querySelector('.pot-results, .best-card, .won')),
+      equities: game.querySelectorAll('.runout-equity').length,
       nextHand: Boolean(game.querySelector('.next-hand')),
       payout: Boolean(game.querySelector('.flying-chip[data-transfer="award"]')),
       burning: game.querySelectorAll('.joker-heat[data-heat="allin"]').length,
@@ -1710,7 +1708,7 @@ test('an all-in reveals the board before settling and shows each pot', async ({ 
       music: document.documentElement.dataset.allInMusicState,
       felt: document.querySelector<HTMLElement>('.felt')?.dataset.rank,
     }))
-    expect(early).toEqual({ result: false, nextHand: false, payout: false, burning: 3, water: 0, music: 'playing', felt: 'all-in' })
+    expect(early).toEqual({ result: false, equities: 3, nextHand: false, payout: false, burning: 3, water: 0, music: 'playing', felt: 'all-in' })
     await expect(page.locator('.joker-paint[data-fire]:visible')).toHaveCount(3)
     await expect(page.locator('.river-slot .face')).toBeHidden()
     await expect(second.locator('.river-slot .face')).toBeVisible()
@@ -1872,4 +1870,139 @@ test('practice GTO advisor shows preflop and postflop advice, pauses timer, and 
   await button(page, '开始游戏').click()
   await expect(button(page, '弃牌')).toBeVisible({ timeout: 10000 })
   await expect(gtoBtn).toHaveCount(0)
+})
+
+test('rabbit hunt, 7-2 bounty claim, river-kill highlight, and cross-hand auras render cleanly', async ({ page }) => {
+  // Hand 1 (2-player practice, hero seat 0 = BTN/SB, bot seat 1 = BB):
+  // Deal order: bot, hero, bot, hero, burn, flop(3), burn, turn, burn, river.
+  // Hand 1: Hero has 7s 2d, Bot has 3c 8h -> Hero raises big, Bot folds -> Hero clicks 亮 7-2 领赏 and 偷看余牌!
+  // Hand 2: All-in river kill: Hero gets Ks Kd, Bot gets As Ad, board 2c 5h 9d | 3s | Kh -> 绝境河杀!
+  await setPracticeDeck(page, [
+    '3c', '7s', '8h', '2d', '4d', 'Ah', 'Qh', 'Jh', '5c', 'Th', '6d', '9h',
+  ])
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/')
+  await login(page)
+
+  // Verify Practice dialog defaults 7-2 bounty to 3 BB.
+  await button(page, '单人练习').click()
+  await expect(dialog(page).getByRole('button', { name: '3 BB' })).toHaveAttribute('aria-pressed', 'true')
+  await button(page, '减少人数').click()
+  await button(page, '减少人数').click()
+  await button(page, '开始练习').click()
+
+  // Hero holds 7s 2d -> raise huge to force bot fold with 83o.
+  await button(page, '加注').click()
+  await button(page, '全下').click()
+  await button(page, '全下 2,000').click()
+
+  // Wait for fold settlement -> both 亮 7-2 领赏 and 偷看余牌 should be visible!
+  const claimBtn = page.getByRole('button', { name: '亮 7-2 领赏' })
+  await expect(claimBtn).toBeVisible({ timeout: 8000 })
+  const rabbitBtn = page.getByRole('button', { name: '偷看余牌' })
+  await expect(rabbitBtn).toBeVisible()
+
+  await claimBtn.click()
+  await expect(page.locator('.table-callout[data-kind="bounty"]')).toContainText('7-2 赏金')
+  await expect(page.locator('.table-callout[data-kind="bounty"]')).toContainText('+60')
+  // Hero is now chip leader -> golden crown appears on Hero's portrait!
+  await expect(page.locator('.my-profile .aura-crown')).toBeVisible()
+
+  await rabbitBtn.click()
+  await expect(page.locator('.board .rabbit-card')).toHaveCount(5)
+  await expect(page.locator('.rabbit-tag')).toContainText('偷看了余牌')
+})
+
+test('eliminated player peek requests support reject, allow, and always auto-reveal without leaking', async ({ browser, page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  const p2 = await browser.newPage({ viewport: { width: 844, height: 390 } })
+  const p3 = await browser.newPage({ viewport: { width: 844, height: 390 } })
+  try {
+    const code = await create(page)
+    // Verify Create Room defaults 7-2 bounty to 3 BB and Lobby lets host adjust it.
+    await expect(page.getByLabel('7-2 赏金')).toHaveValue('3')
+    await page.getByLabel('7-2 赏金').selectOption('0')
+    await expect(page.getByLabel('7-2 赏金')).toHaveValue('0')
+
+    await join(p2, code, '明月')
+    await join(p3, code, '清风')
+    await button(page, '开始游戏').click()
+
+    // Seat 0 (host / page) acts first preflop in 3-player hand -> folds immediately.
+    await button(page, '弃牌').click()
+    // Bottom waiting bar offers quick 1-tap peek requests for both live opponents!
+    const peekP2 = page.getByRole('button', { name: '看 明月', exact: true })
+    const peekP3 = page.getByRole('button', { name: '看 清风', exact: true })
+    await expect(peekP2).toBeVisible()
+    await expect(peekP3).toBeVisible()
+
+    await peekP2.click()
+    await peekP3.click()
+
+    // Both p2 and p3 receive floating non-blocking peek request cards with 3 options.
+    await expect(p2.locator('.peek-toast')).toContainText('申请查看你的手牌')
+    await expect(p3.locator('.peek-toast')).toContainText('申请查看你的手牌')
+    // p2 clicks 拒绝; p3 clicks 以后都同意.
+    await p2.locator('.peek-toast').getByRole('button', { name: '拒绝' }).click()
+    await p3.locator('.peek-toast').getByRole('button', { name: '以后都同意' }).click()
+
+    // Host sees 清风's 2 cards with private 观牌 badge, and 明月 stays rejected & hidden!
+    await expect(page.locator('.seat .reveal.is-peeked .face')).toHaveCount(2)
+    await expect(page.locator('.peek-pill.is-rejected')).toContainText('明月 已拒')
+    // Strict privacy: 明月 must NOT see 清风's cards!
+    await expect(p2.locator('.seat .reveal')).toHaveCount(0)
+
+    // End hand 1 (p2 folds -> p3 wins) and wait for hand 2.
+    await button(p2, '弃牌').click()
+    await expect(page.locator('.street')).toContainText('第 2 手', { timeout: 10000 })
+
+    // In hand 2, before host folds, 清风's cards are hidden again!
+    await expect(page.locator('.seat .reveal')).toHaveCount(0)
+    // Fold host's turn in hand 2 (act whoever is first until host can fold).
+    for (const actor of [p2, p3, page]) {
+      const callBtn = actor.getByRole('button', { name: /^(跟注 |过牌)/ })
+      if (actor !== page && await callBtn.isVisible({ timeout: 500 }).catch(() => false)) {
+        await callBtn.click()
+      }
+    }
+    await button(page, '弃牌').click()
+    // Because 清风 chose 以后都同意, host AUTOMATICALLY sees 清风's cards with ZERO re-application!
+    await expect(page.locator('.seat .reveal.is-peeked .face')).toHaveCount(2)
+    await expect(p3.locator('.peek-toast')).toHaveCount(0)
+    await expect(p2.locator('.seat .reveal')).toHaveCount(0)
+  } finally {
+    await Promise.all([p2.close(), p3.close()])
+  }
+})
+
+test('all-in river kill shows live equity updates, dramatic banner, and tilt/crown auras across viewports', async ({ page }) => {
+  // 2-player practice, hero seat 0 (BTN/SB) gets Ks Kd, bot seat 1 (BB) gets As Ad.
+  // Flop: 2c 5h 9d | Turn: 3s (KK has 2 outs!) | River: Kh -> 绝境河杀!
+  await setPracticeDeck(page, ['As', 'Ks', 'Ad', 'Kd', '4c', '2c', '5h', '9d', '6c', '3s', '7c', 'Kh'])
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/')
+  await login(page)
+
+  await button(page, '单人练习').click()
+  await button(page, '减少人数').click()
+  await button(page, '减少人数').click()
+  await button(page, '开始练习').click()
+
+  await button(page, '加注').click()
+  await button(page, '全下').click()
+  await button(page, '全下 2,000').click()
+
+  // Bot holds AA and calls all-in -> settling runout starts with live equity badges!
+  await page.locator('.game[data-settling]').waitFor({ state: 'visible', timeout: 8000 })
+  await expect(page.locator('.runout-equity')).toHaveCount(2)
+  // Crown and tilt aura must NOT spoil outcome during runout!
+  await expect(page.locator('.aura-crown')).toHaveCount(0)
+  await expect(page.locator('.aura-tilt')).toHaveCount(0)
+  // Wait for turn equity with 2 outs to appear mid-runout, then river-kill settlement!
+  await expect(page.locator('.my-profile .runout-equity')).toContainText('2张', { timeout: 9000 })
+  await expect(page.locator('.table-callout[data-kind="riverKill"]')).toContainText('绝境河杀', { timeout: 8000 })
+  await expect(page.locator('.my-profile .aura-crown')).toBeVisible()
+  await expect(page.locator('.seat .aura-tilt')).toBeVisible()
 })

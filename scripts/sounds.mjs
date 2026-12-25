@@ -231,6 +231,34 @@ wav('emote-sleep', 0.48, (t) =>
 wav('chat', 0.18, (t) =>
   0.62 * softTap(t, 392, 46)
   + 0.54 * softTap(t - 0.048, 523.25, 42), 2.1)
+wav('emote-laugh', 0.44, (t) =>
+  0.55 * cluck(t, 520, 740, 30)
+  + 0.58 * cluck(t - 0.095, 580, 820, 30)
+  + 0.62 * cluck(t - 0.19, 640, 900, 26)
+  + 0.5 * chime(t - 0.28, 1046.5), 2.3)
+wav('emote-bonk', 0.4, (t) =>
+  0.82 * knock(t, 195, 22)
+  + 0.52 * softTap(t - 0.02, 130, 24)
+  + 0.48 * cluck(t - 0.11, 780, 320, 18), 2.5)
+wav('emote-magic', 0.46, (t) =>
+  0.46 * chime(t, 659.25)
+  + 0.48 * chime(t - 0.06, 783.99)
+  + 0.52 * chime(t - 0.12, 987.77)
+  + 0.56 * chime(t - 0.18, 1318.51)
+  + 0.5 * chime(t - 0.25, 1567.98), 2.1)
+wav('emote-panic', 0.42, (t) =>
+  0.64 * cluck(t, 620, 1080, 26)
+  + 0.66 * cluck(t - 0.11, 700, 1180, 24)
+  + 0.48 * knock(t - 0.24, 340, 38), 2.3)
+wav('emote-love', 0.4, (t) =>
+  0.54 * chime(t, 587.33)
+  + 0.62 * chime(t - 0.1, 880)
+  + 0.45 * softTap(t - 0.2, 698.46, 32), 2.2)
+wav('emote-party', 0.46, (t) =>
+  0.54 * knock(t, 280, 36)
+  + 0.52 * cluck(t - 0.04, 440, 740, 18)
+  + 0.54 * chime(t - 0.16, 1046.5)
+  + 0.58 * chime(t - 0.24, 1318.51), 2.2)
 
 // High-definition 44.1 kHz studio DSP cues for chip transfer and table actions.
 // Each cue uses smooth dual-pole low-pass filtering (<= 4.4 kHz) to avoid harsh highs

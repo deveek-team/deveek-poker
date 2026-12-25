@@ -175,15 +175,61 @@ function impact(c: Brush, sprite: HTMLImageElement, item: ThrowItem, t: number) 
 const portrait = (id: number) =>
   document.querySelector<HTMLImageElement>(`[data-player-id="${id}"] .avatar`)
 
-export function animateThrow(canvas: HTMLCanvasElement, sprite: HTMLImageElement, from: number,
+const charredRefs = new WeakMap<HTMLElement, number>()
+const hitRefs = new WeakMap<HTMLElement, Map<number, ThrowItem>>()
+
+function acquireCharred(seat: HTMLElement) {
+  const n = (charredRefs.get(seat) ?? 0) + 1
+  charredRefs.set(seat, n)
+  seat.setAttribute('data-charred', '')
+}
+function releaseCharred(seat: HTMLElement) {
+  const n = (charredRefs.get(seat) ?? 1) - 1
+  if (n <= 0) {
+    charredRefs.delete(seat)
+    seat.removeAttribute('data-charred')
+  } else {
+    charredRefs.set(seat, n)
+  }
+}
+function acquireHit(seat: HTMLElement, id: number, item: ThrowItem) {
+  let map = hitRefs.get(seat)
+  if (!map) {
+    map = new Map()
+    hitRefs.set(seat, map)
+  }
+  map.set(id, item)
+  seat.setAttribute('data-hit-item', item)
+}
+function releaseHit(seat: HTMLElement, id: number) {
+  const map = hitRefs.get(seat)
+  if (!map) return
+  map.delete(id)
+  if (!map.size) {
+    hitRefs.delete(seat)
+    seat.removeAttribute('data-hit-item')
+  } else {
+    const latest = [...map.values()].at(-1)!
+    seat.setAttribute('data-hit-item', latest)
+  }
+}
+
+export function animateThrow(canvas: HTMLCanvasElement, sprite: HTMLImageElement, id: number, from: number,
   to: number, item: ThrowItem, start: number, motion: boolean) {
   const brush = canvas.getContext('2d')
   if (!brush) return
   let frame = 0
   let charred: HTMLElement | null = null
+  let hitSeat: HTMLElement | null = null
   function restore() {
-    charred?.removeAttribute('data-charred')
-    charred = null
+    if (charred) {
+      releaseCharred(charred)
+      charred = null
+    }
+    if (hitSeat) {
+      releaseHit(hitSeat, id)
+      hitSeat = null
+    }
   }
   const draw = (now: number) => {
     const ms = now - start
@@ -202,7 +248,13 @@ export function animateThrow(canvas: HTMLCanvasElement, sprite: HTMLImageElement
     const y = rect.top + rect.height / 2
     const size = Math.max(30, rect.width * 0.65)
     brush.imageSmoothingEnabled = false
+    const seat = avatar.closest<HTMLElement>('[data-player-id]')
     if (!motion) {
+      if (seat && hitSeat !== seat) {
+        if (hitSeat) releaseHit(hitSeat, id)
+        hitSeat = seat
+        acquireHit(seat, id, item)
+      }
       stamp(brush, sprite, x + rect.width * 0.35, y - rect.height * 0.22, size)
       return
     }
@@ -216,15 +268,25 @@ export function animateThrow(canvas: HTMLCanvasElement, sprite: HTMLImageElement
         Math.max(size / 2, top - arc * Math.min(100, top * 0.6)), size * (1 + arc * 0.4), t * 6.28)
       return
     }
+    const reactionWindow = item === 'bomb' ? 520 : Math.min(1350, THROW_MS[item] - flight - 180)
+    if (seat && ms - flight < reactionWindow) {
+      if (hitSeat !== seat) {
+        if (hitSeat) releaseHit(hitSeat, id)
+        hitSeat = seat
+        acquireHit(seat, id, item)
+      }
+    } else if (hitSeat) {
+      releaseHit(hitSeat, id)
+      hitSeat = null
+    }
     brush.save()
     brush.translate(x, y)
     brush.scale(rect.width / 71, rect.height / 95)
     if (item === 'bomb') {
-      const seat = avatar.closest<HTMLElement>('[data-player-id]')
       if (charred !== seat) {
-        restore()
+        if (charred) releaseCharred(charred)
         charred = seat
-        seat?.setAttribute('data-charred', '')
+        if (seat) acquireCharred(seat)
       }
       explode(brush, avatar, ms - flight)
     } else {

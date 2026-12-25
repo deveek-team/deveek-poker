@@ -8,11 +8,10 @@
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  width: 304px;
+  width: 356px;
   max-height: calc(100dvh - var(--top) - 70px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 12px;
+  overflow: hidden;
+  padding: 11px;
   border-radius: 7px;
   background: var(--bal-panel);
   border: 3px solid var(--bal-rim);
@@ -28,20 +27,50 @@
   }
 }
 .emote-menu {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
 }
 .emote-heading {
   display: flex;
   align-items: center;
-  font-size: 15px;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 14px;
   color: var(--gold);
   line-height: 1.1;
 }
+.emote-tabs {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.emote-tabs button {
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: var(--bal-tray);
+  color: #b9d2d2;
+  font-size: 12px;
+  line-height: 1.1;
+  transition: background 100ms ease, color 100ms ease;
+}
+.emote-tabs button:hover {
+  background: #2f464d;
+  color: #fffef7;
+}
+.emote-tabs button[aria-selected='true'] {
+  background: var(--bal-orange);
+  color: #fffef7;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.24);
+}
 .emote-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
+  max-height: 232px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1px 2px 3px 1px;
 }
 .emote-menu .block {
   --face: var(--bal-slate);
@@ -49,18 +78,21 @@
   --clip: var(--px-clip-sm);
   --drop: 3px;
   flex-direction: column;
-  padding: 6px 3px 7px;
-  gap: 4px;
-  font-size: 13px;
-  min-height: 68px;
+  padding: 6px 2px 6px;
+  gap: 3px;
+  font-size: 12px;
+  min-height: 64px;
 }
 .emote-menu .emote-sprite {
-  width: var(--picker-size, 40px);
-  height: var(--picker-size, 40px);
+  width: var(--picker-size, 36px);
+  height: var(--picker-size, 36px);
   filter: drop-shadow(0 2px #12162999);
 }
 .emote-menu .emote-sprite[data-emote='catch'] img,
-.emote-menu .emote-sprite[data-emote='spotlight'] img {
+.emote-menu .emote-sprite[data-emote='spotlight'] img,
+.emote-menu .emote-sprite[data-emote='clown'] img,
+.emote-menu .emote-sprite[data-emote='bonk'] img,
+.emote-menu .emote-sprite[data-emote='flip'] img {
   animation-delay: -520ms;
 }
 
@@ -255,39 +287,60 @@ dialog.chat-dialog {
   animation-duration: 1840ms;
 }
 .emote-sprite[data-emote='allin'] img,
-.emote-sprite[data-emote='gg'] img {
-  animation-duration: 1360ms;
+.emote-sprite[data-emote='gg'] img,
+.emote-sprite[data-emote='run'] img,
+.emote-sprite[data-emote='laugh'] img,
+.emote-sprite[data-emote='party'] img,
+.emote-sprite[data-emote='rage'] img {
+  animation-duration: 1320ms;
 }
 .emote-sprite[data-emote='cry'] img,
-.emote-sprite[data-emote='rich'] img {
+.emote-sprite[data-emote='rich'] img,
+.emote-sprite[data-emote='money'] img,
+.emote-sprite[data-emote='lucky'] img,
+.emote-sprite[data-emote='chick'] img {
   animation-duration: 1520ms;
 }
-.emote-sprite[data-emote='sleep'] img {
+.emote-sprite[data-emote='sleep'] img,
+.emote-sprite[data-emote='tea'] img,
+.emote-sprite[data-emote='ghost'] img,
+.emote-sprite[data-emote='ufo'] img {
   animation-duration: 2100ms;
 }
 /* In reduced-motion (.still), freeze directly on each emote's peak readable climax frame. */
-.still .emote-sprite[data-emote='catch'] img {
+.still .emote-sprite[data-emote='catch'] img,
+.still .emote-sprite[data-emote='sweat'] img,
+.still .emote-sprite[data-emote='peek'] img,
+.still .emote-sprite[data-emote='flip'] img,
+.still .emote-sprite[data-emote='kiss'] img,
+.still .emote-sprite[data-emote='cheers'] img,
+.still .emote-sprite[data-emote='magic'] img,
+.still .emote-sprite[data-emote='ufo'] img {
   transform: translateX(-37.5%);
 }
-.still .emote-sprite[data-emote='spotlight'] img {
+.still .emote-sprite[data-emote='spotlight'] img,
+.still .emote-sprite[data-emote='rich'] img,
+.still .emote-sprite[data-emote='cry'] img,
+.still .emote-sprite[data-emote='bonk'] img,
+.still .emote-sprite[data-emote='rage'] img,
+.still .emote-sprite[data-emote='shock'] img,
+.still .emote-sprite[data-emote='pray'] img,
+.still .emote-sprite[data-emote='lucky'] img {
   transform: translateX(-25%);
 }
-.still .emote-sprite[data-emote='allin'] img {
+.still .emote-sprite[data-emote='allin'] img,
+.still .emote-sprite[data-emote='chick'] img {
   transform: translateX(-18.75%);
 }
-.still .emote-sprite[data-emote='rich'] img {
-  transform: translateX(-25%);
-}
-.still .emote-sprite[data-emote='cry'] img {
-  transform: translateX(-25%);
-}
-.still .emote-sprite[data-emote='sweat'] img {
-  transform: translateX(-37.5%);
-}
-.still .emote-sprite[data-emote='gg'] img {
+.still .emote-sprite[data-emote='gg'] img,
+.still .emote-sprite[data-emote='party'] img,
+.still .emote-sprite[data-emote='money'] img {
   transform: translateX(-12.5%);
 }
-.still .emote-sprite[data-emote='sleep'] img {
+.still .emote-sprite[data-emote='sleep'] img,
+.still .emote-sprite[data-emote='clown'] img,
+.still .emote-sprite[data-emote='ghost'] img,
+.still .emote-sprite[data-emote='tea'] img {
   transform: translateX(-50%);
 }
 @keyframes emote-frames {
@@ -329,32 +382,55 @@ dialog.chat-dialog {
 .emote-bubble[data-kind='text'] {
   animation-duration: 4500ms;
 }
-.emote-bubble[data-emote='bluff'] {
-  --bubble-accent: #a68cff;
-}
-.emote-bubble[data-emote='catch'] {
-  --bubble-accent: #ff6b7a;
-}
-.emote-bubble[data-emote='spotlight'] {
-  --bubble-accent: #6ec6ff;
-}
-.emote-bubble[data-emote='allin'] {
-  --bubble-accent: #ff7b47;
-}
-.emote-bubble[data-emote='rich'] {
-  --bubble-accent: #ffe047;
-}
-.emote-bubble[data-emote='cry'] {
-  --bubble-accent: #66d4ff;
-}
-.emote-bubble[data-emote='sweat'] {
-  --bubble-accent: #7cc7ff;
-}
-.emote-bubble[data-emote='gg'] {
-  --bubble-accent: #ff82b8;
-}
+.emote-bubble[data-emote='bluff'],
+.emote-bubble[data-emote='ghost'],
+.emote-bubble[data-emote='void'],
+.emote-bubble[data-emote='magic'],
 .emote-bubble[data-emote='sleep'] {
   --bubble-accent: #b79cff;
+}
+.emote-bubble[data-emote='catch'],
+.emote-bubble[data-emote='flip'],
+.emote-bubble[data-emote='rage'],
+.emote-bubble[data-emote='clown'],
+.emote-bubble[data-emote='shock'] {
+  --bubble-accent: #ff6b7a;
+}
+.emote-bubble[data-emote='spotlight'],
+.emote-bubble[data-emote='cry'],
+.emote-bubble[data-emote='sweat'],
+.emote-bubble[data-emote='frozen'],
+.emote-bubble[data-emote='blue'] {
+  --bubble-accent: #6ec6ff;
+}
+.emote-bubble[data-emote='allin'],
+.emote-bubble[data-emote='cook'],
+.emote-bubble[data-emote='bonk'],
+.emote-bubble[data-emote='run'],
+.emote-bubble[data-emote='flex'] {
+  --bubble-accent: #ff8c42;
+}
+.emote-bubble[data-emote='rich'],
+.emote-bubble[data-emote='pray'],
+.emote-bubble[data-emote='king'],
+.emote-bubble[data-emote='cheers'],
+.emote-bubble[data-emote='chick'],
+.emote-bubble[data-emote='dizzy'] {
+  --bubble-accent: #ffe047;
+}
+.emote-bubble[data-emote='gg'],
+.emote-bubble[data-emote='kiss'],
+.emote-bubble[data-emote='shy'],
+.emote-bubble[data-emote='party'],
+.emote-bubble[data-emote='laugh'],
+.emote-bubble[data-emote='popcorn'] {
+  --bubble-accent: #ff82b8;
+}
+.emote-bubble[data-emote='lucky'],
+.emote-bubble[data-emote='tea'],
+.emote-bubble[data-emote='ufo'],
+.emote-bubble[data-emote='money'] {
+  --bubble-accent: #46efad;
 }
 .emote-bubble-float {
   position: relative;
@@ -604,26 +680,31 @@ dialog.chat-dialog {
 }
 @media (max-height: 560px) {
   .emote-popover {
-    width: 248px;
+    width: 300px;
     padding: 8px;
     top: calc(100% + 5px);
     max-height: calc(100dvh - var(--top) - 52px);
   }
   .emote-menu {
     gap: 5px;
-    --picker-size: 28px;
+    --picker-size: 26px;
   }
   .emote-heading {
-    font-size: 13px;
+    font-size: 12px;
+  }
+  .emote-tabs button {
+    padding: 2px 5px;
+    font-size: 11px;
   }
   .emote-grid {
     gap: 4px;
+    max-height: 158px;
   }
   .emote-menu .block {
-    padding: 4px 2px 5px;
+    padding: 4px 2px 4px;
     gap: 2px;
     font-size: 11px;
-    min-height: 50px;
+    min-height: 48px;
   }
   form.chat-compose input[type='text'] {
     height: 34px;

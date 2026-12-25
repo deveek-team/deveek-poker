@@ -1,121 +1,204 @@
 import { Table, RuleError } from '@deveek/poker-engine'
 import { execute } from '@deveek/poker-engine/command'
 import { BOT_THINK_MS, playBot } from '@deveek/poker-engine/bots'
+import {
+  applyBotSocialAction,
+  planAllInReaction,
+  planPeekResponse,
+  planResultReactions,
+  planSlowTurnNudge,
+  planThrowReaction,
+  type BotSocialAction,
+} from '@deveek/poker-engine/social'
 import type { GtoPosition } from '@deveek/poker-engine/gto'
-import { DEFAULT_RULES, RulesSchema, type Command, type Profile, type RebuyRequest, type Snapshot } from '@deveek/protocol'
+import {
+  DEFAULT_RULES,
+  RulesSchema,
+  type Command,
+  type Profile,
+  type RebuyRequest,
+  type SevenTwoBounty,
+  type Snapshot,
+} from '@deveek/protocol'
 
 // Local practice owns only this session. The network transport never receives these commands.
-export function openPractice(profile:Profile,seats:number,publish:(s:Snapshot)=>void,notice:(text:string)=>void){
-  const table=new Table(RulesSchema.parse({...DEFAULT_RULES,limit:seats,stack:2000}))
-  const me=table.add(profile)
-  let rebuy:RebuyRequest|undefined
-  let scheduled=-1
-  let resultTurn=-1
-  let settleAt=0
-  let settlePending=0
-  let deadline=0
-  let pending=0
-  let timer:number|undefined
-  let closed=false
-  let coachPaused=false
-  const shouldPause=()=>document.hidden || coachPaused
-  let paused=shouldPause()
-  function schedule(){
-    if((!table.current&&!table.nextHandDelayMs)||paused||closed)return
-    deadline=Date.now()+pending
-    timer=window.setTimeout(()=>{
-      const p=table.current
-      if(closed)return
-      if(table.nextHandDelayMs)table.start()
-      else if(p?.bot)playBot(table)
-      else if(p)table.timeout()
-      update()
-    },pending)
-  }
-  function update(){
-    if(closed)return
-    if(table.idle && rebuy?.status==='approved'){
-      table.rebuy(me)
-      rebuy={...rebuy,status:'credited'}
+export function openPractice(
+  profile: Profile,
+  seats: number,
+  publish: (s: Snapshot) => void,
+  notice: (text: string) => void,
+  sevenTwoBounty: SevenTwoBounty = DEFAULT_RULES.sevenTwoBounty,
+) {
+  const table = new Table(RulesSchema.parse({ ...DEFAULT_RULES, limit: seats, stack: 2000, sevenTwoBounty }))
+  const me = table.add(profile)
+  let rebuy: RebuyRequest | undefined
+  let scheduled = -1
+  let resultTurn = -1
+  let reactedResultHand = 0
+  let settleAt = 0
+  let settlePending = 0
+  let deadline = 0
+  let pending = 0
+  let timer: number | undefined
+  let nudgeTimer: number | undefined
+  const socialTimers = new Set<number>()
+  let closed = false
+  let coachPaused = false
+  const shouldPause = () => document.hidden || coachPaused
+  let paused = shouldPause()
+
+  function scheduleSocial(actions: BotSocialAction[]) {
+    if (closed) return
+    for (const action of actions) {
+      const id = window.setTimeout(() => {
+        socialTimers.delete(id)
+        if (closed || paused) return
+        if (applyBotSocialAction(table, action)) update()
+      }, action.delayMs)
+      socialTimers.add(id)
     }
-    if(table.phase==='result'){
-      if(resultTurn!==table.turn){
-        resultTurn=table.turn
-        settlePending=table.settleDelayMs
-        settleAt=paused?0:Date.now()+settlePending
+  }
+
+  function schedule() {
+    clearTimeout(nudgeTimer)
+    if ((!table.current && !table.nextHandDelayMs) || paused || closed) return
+    deadline = Date.now() + pending
+    timer = window.setTimeout(() => {
+      const p = table.current
+      if (closed) return
+      const prevHeat = p?.heat
+      if (table.nextHandDelayMs) table.start()
+      else if (p?.bot) playBot(table)
+      else if (p) table.timeout()
+      if (p && prevHeat !== 'allin' && p.heat === 'allin') scheduleSocial(planAllInReaction(table, p))
+      update()
+    }, pending)
+    const p = table.current
+    if (p && !p.bot && !table.nextHandDelayMs) {
+      const nudgeDelay = table.revealDelayMs + Math.max(8500, Math.round(table.rules.seconds * 550))
+      if (nudgeDelay < pending - 1500) {
+        nudgeTimer = window.setTimeout(() => {
+          if (!closed && !paused && table.current === p) scheduleSocial(planSlowTurnNudge(table, p))
+        }, nudgeDelay)
       }
-    }else{
-      resultTurn=-1
-      settlePending=0
-      settleAt=0
     }
-    const remainingSettle=paused?settlePending:Math.max(0,settleAt-Date.now())
-    const nextHand=table.nextHandDelay(table.settleDelayMs-remainingSettle)
-    const turn=table.idle&&!nextHand?-1:table.turn
-    if(scheduled!==turn){
+  }
+
+  function update() {
+    if (closed) return
+    if (table.idle && rebuy?.status === 'approved') {
+      table.rebuy(me)
+      rebuy = { ...rebuy, status: 'credited' }
+    }
+    if (table.phase === 'result') {
+      if (resultTurn !== table.turn) {
+        resultTurn = table.turn
+        settlePending = table.settleDelayMs
+        settleAt = paused ? 0 : Date.now() + settlePending
+      }
+      if (reactedResultHand !== table.hand) {
+        reactedResultHand = table.hand
+        scheduleSocial(planResultReactions(table, table.settleDelayMs))
+      }
+    } else {
+      resultTurn = -1
+      settlePending = 0
+      settleAt = 0
+    }
+    const remainingSettle = paused ? settlePending : Math.max(0, settleAt - Date.now())
+    const nextHand = table.nextHandDelay(table.settleDelayMs - remainingSettle)
+    const turn = table.idle && !nextHand ? -1 : table.turn
+    if (scheduled !== turn) {
       clearTimeout(timer)
-      scheduled=turn
-      deadline=0
-      pending=nextHand||table.revealDelayMs+(table.current?.bot?BOT_THINK_MS:table.rules.seconds*1000)
+      clearTimeout(nudgeTimer)
+      scheduled = turn
+      deadline = 0
+      pending = nextHand || table.revealDelayMs + (table.current?.bot ? BOT_THINK_MS : table.rules.seconds * 1000)
       schedule()
     }
-    publish({...table.view(me.seat),code:'',host:me.seat,rebuy,deadline:paused?0:deadline,now:Date.now()})
+    publish({ ...table.view(me.seat), code: '', host: me.seat, rebuy, deadline: paused ? 0 : deadline, now: Date.now() })
   }
-  function syncPause(){
-    if(closed)return
-    const hidden=shouldPause()
-    if(paused===hidden)return
-    paused=hidden
+
+  function syncPause() {
+    if (closed) return
+    const hidden = shouldPause()
+    if (paused === hidden) return
+    paused = hidden
     clearTimeout(timer)
-    if(paused){
-      if(settleAt>0)settlePending=Math.max(0,settleAt-Date.now())
-      settleAt=0
-      if(deadline>0)pending=Math.max(0,deadline-Date.now())
-      deadline=0
+    clearTimeout(nudgeTimer)
+    if (paused) {
+      if (settleAt > 0) settlePending = Math.max(0, settleAt - Date.now())
+      settleAt = 0
+      if (deadline > 0) pending = Math.max(0, deadline - Date.now())
+      deadline = 0
       update()
-    }else{
-      if(resultTurn===table.turn&&settlePending>0)settleAt=Date.now()+settlePending
+    } else {
+      if (resultTurn === table.turn && settlePending > 0) settleAt = Date.now() + settlePending
       schedule()
       update()
     }
   }
-  function setCoachPaused(next:boolean){
-    if(closed||coachPaused===next)return
-    coachPaused=next
+
+  function setCoachPaused(next: boolean) {
+    if (closed || coachPaused === next) return
+    coachPaused = next
     syncPause()
   }
-  function gtoPosition():GtoPosition|undefined{
-    if(closed||table.idle||table.current!==me||me.cards.length!==2)return undefined
+
+  function gtoPosition(): GtoPosition | undefined {
+    if (closed || table.idle || table.current !== me || me.cards.length !== 2) return undefined
     return table.gtoPosition()
   }
-  function send(cmd:Command){
-    if(closed)return
-    const wasCoachPaused=coachPaused
-    const activeDeadline=paused?Date.now()+Math.max(pending,1):deadline
-    if(wasCoachPaused){
-      coachPaused=false
-      paused=shouldPause()
+
+  function send(cmd: Command) {
+    if (closed) return
+    const wasCoachPaused = coachPaused
+    const activeDeadline = paused ? Date.now() + Math.max(pending, 1) : deadline
+    if (wasCoachPaused) {
+      coachPaused = false
+      paused = shouldPause()
     }
-    try{
-      if(cmd.op==='rebuy'){
-        if(rebuy?.status==='approved')return
-        rebuy={id:(rebuy?.id??0)+1,playerId:me.id,status:'approved'}
-      }else if(cmd.op!=='reviewRebuy')execute(table,me,me.seat,activeDeadline,cmd)
-    }
-    catch(e){
-      if(!(e instanceof RuleError))throw e
+    try {
+      if (cmd.op === 'rebuy') {
+        if (rebuy?.status === 'approved') return
+        rebuy = { id: (rebuy?.id ?? 0) + 1, playerId: me.id, status: 'approved' }
+      } else if (cmd.op !== 'reviewRebuy') {
+        const prevHeat = me.heat
+        execute(table, me, me.seat, activeDeadline, cmd)
+        if (cmd.op === 'throwItem') {
+          const latest = table.view(me.seat).itemThrows?.at(-1)
+          if (latest && latest.from === me.id) scheduleSocial(planThrowReaction(table, latest))
+        } else if (cmd.op === 'requestPeek') {
+          const target = table.players.find((q) => q.id === cmd.to)
+          const pendingReq = target?.bot ? table.view(target.seat).peekRequests?.find((r) => r.fromId === me.id) : undefined
+          if (pendingReq) scheduleSocial(planPeekResponse(table, pendingReq))
+        } else if (cmd.op === 'move' && prevHeat !== 'allin' && me.heat === 'allin') {
+          scheduleSocial(planAllInReaction(table, me))
+        }
+      }
+    } catch (e) {
+      if (!(e instanceof RuleError)) throw e
       notice(e.message)
     }
-    if(wasCoachPaused&&!paused&&scheduled===table.turn)schedule()
+    if (wasCoachPaused && !paused && scheduled === table.turn) schedule()
     update()
   }
-  for(let i=1;i<table.rules.limit;i++)execute(table,me,me.seat,0,{op:'addBot'})
+
+  for (let i = 1; i < table.rules.limit; i++) execute(table, me, me.seat, 0, { op: 'addBot' })
   table.start()
   update()
-  document.addEventListener('visibilitychange',syncPause)
-  return {send,gtoPosition,setCoachPaused,close(){
-    closed=true
-    clearTimeout(timer)
-    document.removeEventListener('visibilitychange',syncPause)
-  }}
+  document.addEventListener('visibilitychange', syncPause)
+  return {
+    send,
+    gtoPosition,
+    setCoachPaused,
+    close() {
+      closed = true
+      clearTimeout(timer)
+      clearTimeout(nudgeTimer)
+      for (const id of socialTimers) clearTimeout(id)
+      socialTimers.clear()
+      document.removeEventListener('visibilitychange', syncPause)
+    },
+  }
 }

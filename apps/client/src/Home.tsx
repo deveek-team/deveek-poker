@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { Check, LogOut, DoorOpen, Gamepad2, Pencil, Plus, Minus, ArrowRight, Trophy, Undo2, RefreshCw, Wrench } from 'lucide-react'
 import { gsap } from 'gsap'
-import { DEFAULT_RULES, MAX_SEATS, NEXT_HAND_SECONDS, ProfileSchema, type Rules, type Profile } from '@deveek/protocol'
+import { DEFAULT_RULES, MAX_SEATS, NEXT_HAND_SECONDS, SEVEN_TWO_BOUNTIES, ProfileSchema, type Rules, type Profile, type SevenTwoBounty } from '@deveek/protocol'
 import { Avatar, Face, Modal, Picker, Suit, fmt } from './common'
 import { recentRoom, type Network } from './network'
 import { chipIcons } from './chips'
@@ -194,16 +194,24 @@ export function PracticeDialog({
   net: Network
 }) {
   const [seats, setSeats] = useState(4)
+  const [bounty, setBounty] = useState<SevenTwoBounty>(DEFAULT_RULES.sevenTwoBounty)
   const joining = net.status === 'joining' || net.status === 'reconnecting'
   return (
     <Modal title="单人练习" close={close}>
       <form
         onSubmit={async (e) => {
           e.preventDefault()
-          if (!joining && (await net.connect({ profile, practiceSeats: seats }))) close()
+          if (!joining && (await net.connect({ profile, practiceSeats: seats, practiceBounty: bounty }))) close()
         }}
       >
         <SeatCount label="桌上人数" seats={seats} onSelect={setSeats} />
+        <Choices
+          label="7-2 赏金"
+          value={bounty}
+          options={SEVEN_TWO_BOUNTIES}
+          onSelect={setBounty}
+          format={(n) => (n ? n + ' BB' : '关闭')}
+        />
         <p>你和 {seats - 1} 位随机陪练</p>
         <button disabled={joining} className="block primary red">
           <ArrowRight />
@@ -337,6 +345,13 @@ export function HomeDialog({
               options={NEXT_HAND_SECONDS}
               onSelect={(nextHandSeconds) => setRules({ ...rules, nextHandSeconds })}
               format={(n) => n ? n + ' 秒' : '手动'}
+            />
+            <Choices
+              label="7-2 赏金"
+              value={rules.sevenTwoBounty}
+              options={SEVEN_TWO_BOUNTIES}
+              onSelect={(sevenTwoBounty) => setRules({ ...rules, sevenTwoBounty })}
+              format={(n) => n ? n + ' BB' : '关闭'}
             />
           </>
         ) : page === 'profile' ? (

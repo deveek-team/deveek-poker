@@ -13,15 +13,25 @@ import {
   HISTORY_LIMIT,
   JOKER_RECOVERY,
   JOKER_SKILLS,
+  MAX_ACTIVE_THROWS,
   SKILL_JOKERS,
   STREETS,
+  THROW_COOLDOWN_MS,
   THROW_MS,
+  isSevenTwo,
   rankLabel,
+  type BountyAward,
   type ChatMessage,
   type Emote,
+  type HandHighlight,
   type ItemThrow,
+  type PeekDecision,
+  type PeekRequest,
+  type PeekState,
+  type PlayerAura,
   type PlayerChat,
   type PlayerEmote,
+  type RunoutEquity,
   type ThrowItem,
   type Move,
   type Choices,
@@ -39,6 +49,7 @@ import {
 } from '@deveek/protocol'
 import { distribute, label, shuffled, solve } from './cards'
 import { bettingChoices, owesAction, uncalled } from './betting'
+import { computeRunoutEquity, detectHighlight } from './equity'
 import type { BotPosition, RangeAction, Responses } from './bot-ranges'
 import type { GtoPosition } from './gto'
 import {
@@ -72,13 +83,15 @@ const newHand = () => ({
   lastMove: undefined as PokerAction | undefined,
   actedAt: -1,
   won: 0,
+  bountyNet: 0,
   shown: [] as Card[],
   jokerPrivate: undefined as string | undefined,
 })
 export function player(seat: number, profile: Profile, chips: number, bot = false, id = seat) {
   return {
     ...newHand(), ...profile, id, seat, chips, bot, online: true, left: false, away: false, jokerWait: 0,
-    handsPlayed: 0, sessionNet: 0, emote: undefined as PlayerEmote | undefined, chat: undefined as PlayerChat | undefined,
+    handsPlayed: 0, sessionNet: 0, winStreak: 0, tiltHands: 0,
+    emote: undefined as PlayerEmote | undefined, chat: undefined as PlayerChat | undefined,
   }
 }
 export type Player = ReturnType<typeof player>
@@ -128,7 +141,19 @@ export class Table {
   private pendingSkill?: { seat: number; id: 'moon' | 'sakura' | 'heart'; card: Card }
   private challenge?: { from: Player; to?: Player; type: 'call' | 'dare' | 'taunt'; bet?: number }
   private jokerNotice?: string
-  private itemThrow?: ItemThrow
+  private itemThrows: ItemThrow[] = []
+  private nextThrowId = 1
+  private lastThrowAt = new Map<number, number>()
+  private rabbitBoard: Card[] = []
+  private rabbitBy?: string
+  bounty?: BountyAward
+  private runoutEquity?: RunoutEquity
+  highlight?: HandHighlight
+  private nextPeekId = 1
+  private peekAlways = new Map<number, Set<number>>()
+  private peekAllowed = new Map<number, Set<number>>()
+  private peekRejected = new Map<number, Set<number>>()
+  private peekPending: PeekRequest[] = []
   private solvedCache = new Map<string, { rank: string; best: Card[] }>()
   constructor(public rules: Rules) {}
 
@@ -199,9 +224,21 @@ export class Table {
   private handPublic(p: Player) {
     return p.shown.length === 2 || (this.showdown && live(p))
   }
-  private get activeThrow() {
-    const event = this.itemThrow
-    return event && Date.now() < event.startedAt + THROW_MS[event.item] ? event : undefined
+  private inActiveStreet() {
+    return this.phase === 'preflop' || this.phase === 'flop' || this.phase === 'turn' || this.phase === 'river'
+  }
+  private hasPeekAccess(viewer: Player | undefined, owner: Player) {
+    if (!viewer || viewer === owner || viewer.bot || live(viewer) || owner.cards.length !== 2) return false
+    if (this.peekAllowed.get(owner.id)?.has(viewer.id)) return true
+    if (live(owner) && this.peekAlways.get(owner.id)?.has(viewer.id)) return true
+    return false
+  }
+  private get activeThrows() {
+    const now = Date.now()
+    if (this.itemThrows.length) {
+      this.itemThrows = this.itemThrows.filter((event) => now < event.startedAt + THROW_MS[event.item])
+    }
+    return this.itemThrows.length ? this.itemThrows.slice() : undefined
   }
   private activeEmote(p: Player) {
     const event = p.emote
@@ -219,10 +256,17 @@ export class Table {
   }
   throwItem(from: Player, to: number, item: ThrowItem) {
     ensure(!this.draft && from.online && !from.left && this.players.includes(from), '当前无法投掷')
-    ensure(!this.activeThrow, '请等道具动画结束')
     const target = this.players.find((p) => p.id === to)
     ensure(target?.online && !target.left && target !== from, '请选择其他在线玩家')
-    this.itemThrow = { from: from.id, to, item, startedAt: Date.now() }
+    const now = Date.now()
+    const prev = this.lastThrowAt.get(from.id)
+    ensure(prev === undefined || now >= prev + THROW_COOLDOWN_MS, '丢太快了，请稍候')
+    this.itemThrows = this.itemThrows.filter((event) => now < event.startedAt + THROW_MS[event.item])
+    if (this.itemThrows.length >= MAX_ACTIVE_THROWS) this.itemThrows.shift()
+    const event: ItemThrow = { id: this.nextThrowId++, from: from.id, to, item, startedAt: now }
+    this.itemThrows.push(event)
+    this.lastThrowAt.set(from.id, now)
+    return event
   }
   sendEmote(from: Player, emote: Emote) {
     ensure(!this.draft && from.online && !from.left && this.players.includes(from), '当前无法发送表情')
@@ -261,11 +305,146 @@ export class Table {
       sentAt: now,
     })
   }
+  private canClaimSevenTwo(p: Player) {
+    return (
+      this.phase === 'result' &&
+      this.rules.sevenTwoBounty > 0 &&
+      !this.bounty &&
+      p.cards.length === 2 &&
+      isSevenTwo(p.cards) &&
+      this.pots[0]?.winners.length === 1 &&
+      this.pots[0].winners[0] === p.seat
+    )
+  }
+  private awardSevenTwo(w: Player) {
+    if (!this.canClaimSevenTwo(w) || !this.handPublic(w)) return false
+    const perPlayer = this.rules.sevenTwoBounty * this.rules.big
+    const payers: { id: number; seat: number; amount: number }[] = []
+    let total = 0
+    for (const q of this.active) {
+      if (q === w) continue
+      const paid = Math.min(q.chips, perPlayer)
+      if (paid <= 0) continue
+      q.chips -= paid
+      q.bountyNet -= paid
+      q.sessionNet -= paid
+      total += paid
+      payers.push({ id: q.id, seat: q.seat, amount: paid })
+    }
+    if (total <= 0) return false
+    w.chips += total
+    w.bountyNet += total
+    w.sessionNet += total
+    this.bounty = {
+      hand: this.hand,
+      winnerId: w.id,
+      winnerSeat: w.seat,
+      winnerName: w.name,
+      cards: w.cards.slice(),
+      perPlayer,
+      total,
+      payers,
+    }
+    this.record(`${w.name} · 7-2 赏金！全桌支付共 +${total}`)
+    const latest = this.history[0]
+    if (latest && latest.hand === this.hand) {
+      latest.bounty = this.bounty
+      latest.log = this.log.slice()
+      for (const entry of latest.players) {
+        const playerObj = this.active.find((q) => q.id === entry.id)
+        if (!playerObj) continue
+        entry.bountyNet = playerObj.bountyNet || undefined
+        entry.net = playerObj.won - playerObj.invested + playerObj.bountyNet
+      }
+    }
+    return true
+  }
   showHand(p: Player) {
     ensure(this.phase !== 'draft' && p.cards.length === 2, '当前没有可展示的手牌')
-    if (this.handPublic(p)) return
+    if (this.handPublic(p)) return false
     p.shown = p.cards.slice()
     this.record(p.name + ' · 亮牌 ' + p.shown.map(cardText).join(' '))
+    return this.awardSevenTwo(p)
+  }
+  rabbitHunt(p: Player) {
+    ensure(this.phase === 'result', '请等到本手结束')
+    ensure(p.online && !p.left && this.players.includes(p), '当前无法偷看余牌')
+    ensure(this.board.length < 5, '本手公共牌已全部发出')
+    ensure(!this.rabbitBoard.length, '本手余牌已公开')
+    const rem = this.deck.slice()
+    const extra: Card[] = []
+    let len = this.board.length
+    if (len === 0) {
+      rem.shift()
+      extra.push(...rem.splice(0, 3))
+      len = 3
+    }
+    if (len === 3) {
+      rem.shift()
+      extra.push(...rem.splice(0, 1))
+      len = 4
+    }
+    if (len === 4) {
+      rem.shift()
+      extra.push(...rem.splice(0, 1))
+    }
+    this.rabbitBoard = extra
+    this.rabbitBy = p.name
+    this.record(p.name + ' · 偷看余牌 ' + extra.map(cardText).join(' '))
+  }
+  requestPeek(from: Player, toId: number) {
+    ensure(this.inActiveStreet(), '仅可在对局进行中申请看牌')
+    ensure(from.online && !from.left && this.players.includes(from), '当前无法申请看牌')
+    ensure(!live(from), '仍在局中，无法查看他人手牌')
+    const target = this.players.find((p) => p.id === toId)
+    ensure(target && target !== from && target.online && !target.left && live(target), '只能申请查看仍在场上的玩家')
+    if (this.handPublic(target) || this.hasPeekAccess(from, target)) return undefined
+    ensure(!this.peekRejected.get(target.id)?.has(from.id), '对方本手已拒绝看牌申请')
+    ensure(!this.peekPending.some((r) => r.fromId === from.id && r.toId === target.id), '已发送申请，请等待对方回应')
+    const req: PeekRequest = {
+      id: this.nextPeekId++,
+      hand: this.hand,
+      fromId: from.id,
+      fromSeat: from.seat,
+      fromName: from.name,
+      fromJoker: from.joker,
+      toId: target.id,
+      toSeat: target.seat,
+    }
+    this.peekPending.push(req)
+    return { request: req, target }
+  }
+  respondPeek(owner: Player, requestId: number, decision: PeekDecision) {
+    const idx = this.peekPending.findIndex((r) => r.id === requestId && r.toId === owner.id)
+    ensure(idx !== -1, '该看牌申请已失效')
+    const [req] = this.peekPending.splice(idx, 1)
+    if (decision === 'reject') {
+      let set = this.peekRejected.get(owner.id)
+      if (!set) {
+        set = new Set()
+        this.peekRejected.set(owner.id, set)
+      }
+      set.add(req.fromId)
+    } else {
+      let allowed = this.peekAllowed.get(owner.id)
+      if (!allowed) {
+        allowed = new Set()
+        this.peekAllowed.set(owner.id, allowed)
+      }
+      allowed.add(req.fromId)
+      if (decision === 'always') {
+        let always = this.peekAlways.get(owner.id)
+        if (!always) {
+          always = new Set()
+          this.peekAlways.set(owner.id, always)
+        }
+        always.add(req.fromId)
+      }
+    }
+    return req
+  }
+  revokePeekAlways(owner: Player, viewerId: number) {
+    this.peekAlways.get(owner.id)?.delete(viewerId)
   }
 
   add(profile: Profile, bot = false) {
@@ -320,6 +499,7 @@ export class Table {
     p.left = true
     p.emote = undefined
     p.chat = undefined
+    this.peekPending = this.peekPending.filter((r) => r.fromId !== p.id && r.toId !== p.id)
     this.sitOut(p, true)
     if (!p.cards.length) this.remove(p)
   }
@@ -368,6 +548,14 @@ export class Table {
     this.pendingSkill = undefined
     this.streetFrozen = false
     this.swapped = false
+    this.rabbitBoard = []
+    this.rabbitBy = undefined
+    this.bounty = undefined
+    this.runoutEquity = undefined
+    this.highlight = undefined
+    this.peekAllowed.clear()
+    this.peekRejected.clear()
+    this.peekPending = []
     this.solvedCache.clear()
   }
 
@@ -424,6 +612,7 @@ export class Table {
     for (const p of participants) {
       if (p.bot && p.chips < floor) p.chips = this.rules.stack
       if (p.jokerWait > 0) p.jokerWait--
+      if (p.tiltHands > 0) p.tiltHands--
     }
     const next = (seat: number) => this.after(seat).find((p) => participants.includes(p))!
     const headsUp = participants.length === 2
@@ -872,6 +1061,7 @@ export class Table {
       case 'fold':
         p.folded = true
         p.last = '弃牌'
+        this.peekPending = this.peekPending.filter((r) => r.toId !== p.id)
         break
       case 'check':
         ensure(call === 0, '请先跟注')
@@ -1029,6 +1219,7 @@ export class Table {
   }
   private finish() {
     this.refund()
+    this.peekPending = []
     this.showdown = this.players.filter(live).length > 1
     this.pots = distribute(
       this.after(this.dealer).filter((p) => p.cards.length),
@@ -1050,10 +1241,40 @@ export class Table {
         this.record(p.name + ' · 赢得 ' + gain + ' · ' + pot.rank)
       })
     }
+    if (this.showdown && this.board.length === 5) {
+      const contenders = this.players.filter(live).map((p) => ({ seat: p.seat, id: p.id, cards: p.cards }))
+      const allInShowdown = this.players.some((p) => live(p) && p.heat === 'allin')
+      this.runoutEquity = computeRunoutEquity(contenders, this.board, this.boardBeforeAction, this.publicDead)
+      this.highlight = detectHighlight({
+        contenders,
+        fullBoard: this.board,
+        mainPotWinners: this.pots[0]?.winners ?? [],
+        potAmount: this.amount,
+        big: this.rules.big,
+        allInShowdown,
+        deadCards: this.publicDead,
+      })
+      if (this.highlight) this.record(`★ ${this.highlight.label} · ${this.highlight.detail}`)
+    }
+    const bigLossThreshold = Math.max(15 * this.rules.big, Math.floor(this.rules.stack * 0.35))
     const players = this.active.map((p) => {
       const net = p.won - p.invested
       p.handsPlayed++
       p.sessionNet += net
+      if (p.won > 0 && net > 0) {
+        p.winStreak++
+        p.tiltHands = 0
+      } else {
+        p.winStreak = 0
+        if (
+          net < 0 &&
+          (this.highlight?.loserSeat === p.seat ||
+            (p.heat === 'allin' && p.won === 0) ||
+            net <= -bigLossThreshold)
+        ) {
+          p.tiltHands = 2
+        }
+      }
       return { id: p.id, bot: p.bot, name: p.name, seat: p.seat, won: p.won, net }
     })
     this.history.unshift({
@@ -1063,8 +1284,15 @@ export class Table {
       pots: this.pots,
       players,
       log: this.log.slice(),
+      ...(this.highlight ? { highlight: this.highlight } : {}),
     })
     this.history.length = Math.min(this.history.length, HISTORY_LIMIT)
+    // Auto-award 7-2 bounty immediately when the sole winner is already revealed at showdown.
+    const mainWinners = this.pots[0]?.winners
+    if (mainWinners?.length === 1) {
+      const winner = this.players.find((q) => q.seat === mainWinners[0])
+      if (winner) this.awardSevenTwo(winner)
+    }
   }
   private solvedHand(cards: Card[]): { rank: string; best: Card[] } {
     const key = cards.join('') + '|' + this.board.join('')
@@ -1081,9 +1309,33 @@ export class Table {
   }
   view(me: number): Omit<Snapshot, 'code' | 'host' | 'now' | 'deadline'> {
     let ownBestCards: Card[] | undefined
+    const viewer = this.players.find((p) => p.seat === me)
+    let leaderId: number | undefined
+    if (this.hand > 0 && this.players.length >= 2) {
+      let maxChips = 0
+      let minChips = Infinity
+      let leaders: Player[] = []
+      for (const p of this.players) {
+        // Compare real hand-entering stacks during active play so mid-hand bets/all-ins never create a fake leader.
+        const bal = p.chips + p.heldGifts + (this.idle ? 0 : p.invested)
+        if (bal < minChips) minChips = bal
+        if (bal > maxChips) {
+          maxChips = bal
+          leaders = [p]
+        } else if (bal === maxChips) {
+          leaders.push(p)
+        }
+      }
+      if (maxChips > 0 && maxChips > minChips && leaders.length === 1) {
+        leaderId = leaders[0].id
+      }
+    }
+    const activeStreet = this.inActiveStreet()
     const players = this.players.map((p): PlayerView => {
       const own = p.seat === me
-      const visible = own || (this.showdown && live(p))
+      const publicVisible = own || (this.showdown && live(p))
+      const peeked = !publicVisible && this.hasPeekAccess(viewer, p)
+      const visible = publicVisible || peeked
       const cards = (visible ? p.cards : p.shown).slice()
       const solved = visible && cards.length && !p.folded
         ? this.board.length >= 3
@@ -1095,6 +1347,26 @@ export class Table {
       if (own) ownBestCards = solved?.best
       const emote = this.activeEmote(p)
       const chat = this.activeChat(p)
+      const aura: PlayerAura | undefined =
+        p.winStreak >= 3 ? 'blazing' : p.winStreak === 2 ? 'hot' : p.tiltHands > 0 ? 'tilt' : undefined
+      let peekState: PeekState | undefined
+      if (
+        viewer &&
+        !own &&
+        activeStreet &&
+        !live(viewer) &&
+        live(p) &&
+        p.online &&
+        !p.left &&
+        !this.handPublic(p)
+      ) {
+        if (this.peekAlways.get(p.id)?.has(viewer.id)) peekState = 'always'
+        else if (this.peekAllowed.get(p.id)?.has(viewer.id)) peekState = 'approved'
+        else if (this.peekPending.some((r) => r.fromId === viewer.id && r.toId === p.id)) peekState = 'pending'
+        else if (this.peekRejected.get(p.id)?.has(viewer.id)) peekState = 'rejected'
+        else peekState = 'canRequest'
+      }
+      const peekAlwaysGranted = Boolean(viewer && !own && this.peekAlways.get(viewer.id)?.has(p.id)) || undefined
       return {
         id: p.id,
         handsPlayed: p.handsPlayed,
@@ -1110,19 +1382,25 @@ export class Table {
         bet: p.bet,
         invested: p.invested,
         heat: p.heat,
+        ...(aura ? { aura } : {}),
+        ...(p.winStreak >= 2 ? { winStreak: p.winStreak } : {}),
+        ...(leaderId === p.id ? { leader: true } : {}),
         last: p.last,
         lastMove: p.lastMove,
         ...(emote ? { emote } : {}),
         ...(chat ? { chat } : {}),
         cards,
+        ...(peeked ? { peeked: true } : {}),
+        ...(peekState ? { peekState } : {}),
+        ...(peekAlwaysGranted ? { peekAlwaysGranted } : {}),
         jokerWait: this.rules.mode === 'skills' && p.joker !== DEFAULT_JOKER ? p.jokerWait : undefined,
         won: p.won,
-        net: this.phase === 'result' ? p.won - p.invested : 0,
+        ...(p.bountyNet ? { bountyNet: p.bountyNet } : {}),
+        net: this.phase === 'result' ? p.won - p.invested + p.bountyNet : 0,
         rank: solved?.rank,
         bestCards: this.phase === 'result' && this.showdown && p.won ? solved?.best : undefined,
       }
     })
-    const viewer = this.players.find((p) => p.seat === me)
     const pending = viewer && this.pendingSkill?.seat === viewer.seat ? this.pendingSkill : undefined
     const skillPending = pending
       ? pending.id === 'moon'
@@ -1157,10 +1435,12 @@ export class Table {
               ],
             }
       : undefined
+    const incomingPeeks = viewer ? this.peekPending.filter((r) => r.toId === viewer.id) : []
+    const itemThrows = this.activeThrows
     return {
       me,
       players,
-      itemThrow: this.activeThrow,
+      ...(itemThrows ? { itemThrows } : {}),
       phase: this.phase,
       board: [...this.board],
       ownBestCards,
@@ -1178,6 +1458,16 @@ export class Table {
       history: this.history.slice(),
       chat: this.chat.slice(),
       canShowHand: viewer?.cards.length === 2 && !this.draft ? !this.handPublic(viewer) : undefined,
+      canClaimSevenTwo: viewer && this.canClaimSevenTwo(viewer) && !this.handPublic(viewer) ? true : undefined,
+      canRabbitHunt:
+        this.phase === 'result' && this.board.length < 5 && !this.rabbitBoard.length && Boolean(viewer?.online)
+          ? true
+          : undefined,
+      ...(this.rabbitBoard.length ? { rabbitBoard: this.rabbitBoard.slice(), rabbitBy: this.rabbitBy } : {}),
+      ...(this.bounty ? { bounty: this.bounty } : {}),
+      ...(this.runoutEquity ? { runoutEquity: this.runoutEquity } : {}),
+      ...(this.highlight ? { highlight: this.highlight } : {}),
+      ...(incomingPeeks.length ? { peekRequests: incomingPeeks.slice() } : {}),
       pots: this.pots,
       draft: this.draft && {
         options: (viewer && this.draft.offers.get(viewer)) ?? [],

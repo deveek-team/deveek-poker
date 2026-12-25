@@ -7,12 +7,19 @@ import {
   EMOTE_COOLDOWN_MS,
   EMOTE_MS,
   MAX_SEATS,
+  THROW_COOLDOWN_MS,
   THROW_MS,
   type Move,
 } from '@deveek/protocol'
 import { botRebuyFloor, Table } from './index'
 import { distribute, shuffled, label, solve } from './cards'
 import { execute } from './command'
+import {
+  applyBotSocialAction,
+  planPeekResponse,
+  planResultReactions,
+  planThrowReaction,
+} from './bot-social'
 
 function table(...chips: number[]) {
   const t = new Table(DEFAULT_RULES)
@@ -47,7 +54,7 @@ describe('rules', () => {
       expect(t.nextHandDelay(settleMs)).toBe(10000)
     },
   )
-  it('locks throws across players and turns without changing the hand', () => {
+  it('allows concurrent throws across players with per-sender cooldown and independent expiry', () => {
     const t = table(2000, 2000, 2000)
     const [a, b, other] = t.players
     const bomb = { op: 'throwItem', item: 'bomb', to: b.id } as const
@@ -58,17 +65,27 @@ describe('rules', () => {
     vi.useFakeTimers()
     try {
       execute(t, a, 0, 0, bomb)
-      const event = { item: 'bomb', from: a.id, to: b.id, startedAt: Date.now() }
-      expect(t.view(a.seat)).toEqual({ ...before, itemThrow: event })
-      play(t, 'call')
-      vi.advanceTimersByTime(THROW_MS.bomb - 1)
-      expect(t.view(b.seat).itemThrow).toEqual(event)
-      expect(() => execute(t, other, 0, 0, chip)).toThrow('请等道具动画结束')
-      vi.advanceTimersByTime(1)
-      expect(t.view(a.seat).itemThrow).toBeUndefined()
-      const after = t.view(b.seat)
+      const firstAt = Date.now()
+      const first = { id: 1, item: 'bomb', from: a.id, to: b.id, startedAt: firstAt }
+      expect(t.view(a.seat)).toEqual({ ...before, itemThrows: [first] })
+      // Same sender cannot double-spam before cooldown.
+      expect(() => execute(t, a, 0, 0, bomb)).toThrow('丢太快了')
+      // Another player can throw immediately without waiting for the first animation to finish!
+      vi.advanceTimersByTime(100)
       execute(t, other, 0, 0, chip)
-      expect(t.view(b.seat)).toEqual({ ...after, itemThrow: { item: 'chip', from: other.id, to: a.id, startedAt: Date.now() } })
+      const secondAt = Date.now()
+      const second = { id: 2, item: 'chip', from: other.id, to: a.id, startedAt: secondAt }
+      expect(t.view(b.seat).itemThrows).toEqual([first, second])
+      // Same sender can throw again right after per-sender cooldown even while bomb is still active.
+      vi.advanceTimersByTime(THROW_COOLDOWN_MS - 100)
+      execute(t, a, 0, 0, { op: 'throwItem', item: 'snow', to: other.id })
+      expect(t.view(b.seat).itemThrows).toHaveLength(3)
+      // Chip expires first, while bomb and snow remain active.
+      vi.advanceTimersByTime(secondAt + THROW_MS.chip - Date.now())
+      expect(t.view(a.seat).itemThrows?.map((e) => e.item)).toEqual(['bomb', 'snow'])
+      // All expire cleanly after snow finishes.
+      vi.advanceTimersByTime(THROW_MS.snow)
+      expect(t.view(a.seat).itemThrows).toBeUndefined()
     } finally {
       vi.useRealTimers()
     }
@@ -520,5 +537,212 @@ describe('rules', () => {
       expect(t.history[0].players.reduce((n, p) => n + p.net, 0)).toBe(0)
       expect(t.players.filter((p) => p.folded && p.won)).toHaveLength(0)
     }
+  })
+
+  it('defaults 7-2 bounty to 3 BB, supports host configuration, and pays on fold-reveal or showdown', () => {
+    expect(DEFAULT_RULES.sevenTwoBounty).toBe(3)
+    const t = new Table(DEFAULT_RULES)
+    const host = t.add({ name: '甲', joker: 'classic' })
+    const b = t.add({ name: '乙', joker: 'classic' })
+    const c = t.add({ name: '丙', joker: 'classic' })
+    // Non-host cannot change bounty; host can set in lobby.
+    expect(() => execute(t, b, host.seat, 0, { op: 'setSevenTwoBounty', bounty: 5 })).toThrow('仅房主')
+    execute(t, host, host.seat, 0, { op: 'setSevenTwoBounty', bounty: 3 })
+    expect(t.rules.sevenTwoBounty).toBe(3)
+
+    // Hand 1 (3 players, dealer=0, order from dealer left: 1(SB), 2(BB), 0(BTN)).
+    // Deal order: seat 1, seat 2, seat 0, seat 1, seat 2, seat 0...
+    // Give seat 0 (BTN) 7s 2d and win by folds -> canClaimSevenTwo is true, awards only after showHand!
+    t.start(['Ks', 'Qc', '7s', 'Jh', 'Td', '2d', '3c', '4h', '5s', '6c', '8d', '9h', 'Ad', 'Ac'])
+    play(t, 60, 'fold', 'fold')
+    expect(t.phase).toBe('result')
+    expect(t.bounty).toBeUndefined()
+    expect(t.view(host.seat).canClaimSevenTwo).toBe(true)
+    expect(t.view(b.seat).canClaimSevenTwo).toBeUndefined()
+    const totalBefore = t.players.reduce((s, p) => s + p.chips, 0)
+    execute(t, host, host.seat, 0, { op: 'showHand', hand: t.hand })
+    expect(t.bounty).toBeDefined()
+    expect(t.bounty!.perPlayer).toBe(60)
+    expect(t.bounty!.total).toBe(120)
+    expect(t.bounty!.payers).toHaveLength(2)
+    expect(t.players.reduce((s, p) => s + p.chips, 0)).toBe(totalBefore)
+    expect(t.history[0].bounty?.total).toBe(120)
+    expect(t.history[0].players.reduce((s, p) => s + p.net, 0)).toBe(0)
+    expect(t.view(host.seat).canClaimSevenTwo).toBeUndefined()
+
+    // Hand 2: 7-2 wins at showdown -> auto-awards bounty immediately!
+    // Dealer rotates to 1, deal order: seat 2, seat 0, seat 1...
+    // Give seat 2 (SB) 7h 2c and board 7d 7c 2s 9c Kd (Full House).
+    t.start(['7h', 'As', 'Kh', '2c', 'Qs', 'Jd', '3d', '7d', '7c', '2s', '4s', '9c', '5d', 'Kd'])
+    play(t, 'call', 'call', 'check', 'check', 'check', 'check', 'check', 'check', 'check', 'check', 'check', 'check')
+    expect(t.phase).toBe('result')
+    expect(t.bounty?.winnerSeat).toBe(c.seat)
+    expect(t.bounty?.total).toBe(120)
+    expect(t.players.reduce((s, p) => s + p.chips, 0)).toBe(totalBefore)
+
+    // Disabling bounty prevents payouts.
+    t.lobby()
+    execute(t, host, host.seat, 0, { op: 'setSevenTwoBounty', bounty: 0 })
+    // Dealer was 1 -> next is 2 -> order: 0, 1, 2
+    t.start(['7s', 'As', 'Kh', '2d', 'Qs', 'Jd', '3d', '7d', '7c', '2s', '4s', '9c', '5d', 'Kd'])
+    play(t, 60, 'fold', 'fold')
+    expect(t.view(host.seat).canClaimSevenTwo).toBeUndefined()
+    execute(t, host, host.seat, 0, { op: 'showHand', hand: t.hand })
+    expect(t.bounty).toBeUndefined()
+  })
+
+  it('supports rabbit hunt after an early fold without altering board, pots, or history', () => {
+    const t = new Table({ ...DEFAULT_RULES, sevenTwoBounty: 0 })
+    const a = t.add({ name: '甲', joker: 'classic' })
+    const b = t.add({ name: '乙', joker: 'classic' })
+    // Deal order: seat 1, seat 0, seat 1, seat 0, burn(3c), flop(Ah Kh Qh), burn(4d), turn(Jh), burn(5s), river(Th)
+    t.start(['As', 'Kd', 'Ac', 'Kc', '3c', 'Ah', 'Kh', 'Qh', '4d', 'Jh', '5s', 'Th'])
+    expect(() => execute(t, a, 0, 0, { op: 'rabbitHunt', hand: t.hand })).toThrow('本手结束')
+    play(t, 'fold')
+    expect(t.phase).toBe('result')
+    expect(t.board).toEqual([])
+    expect(t.view(a.seat).canRabbitHunt).toBe(true)
+    execute(t, a, 0, 0, { op: 'rabbitHunt', hand: t.hand })
+    const view = t.view(b.seat)
+    expect(view.canRabbitHunt).toBeUndefined()
+    expect(view.board).toEqual([])
+    expect(view.rabbitBoard).toEqual(['Ah', 'Kh', 'Qh', 'Jh', 'Th'])
+    expect(view.rabbitBy).toBe('甲')
+    expect(() => execute(t, b, 0, 0, { op: 'rabbitHunt', hand: t.hand })).toThrow('余牌已公开')
+  })
+
+  it('computes all-in live runout equities across streets and detects river-kill highlights', () => {
+    const t = new Table({ ...DEFAULT_RULES, sevenTwoBounty: 0, stack: 1000 })
+    t.add({ name: '甲', joker: 'classic' })
+    t.add({ name: '乙', joker: 'classic' })
+    // Seat 1 gets As Ad, Seat 0 gets Ks Kd.
+    // Board: 2c 5h 9d | turn: 3s (KK has 2 outs: Kc, Kh -> ~5% equity!) | river: Kh (river kill!).
+    t.start(['As', 'Ks', 'Ad', 'Kd', '4c', '2c', '5h', '9d', '6c', '3s', '7c', 'Kh'])
+    play(t, 1000, 'call')
+    expect(t.phase).toBe('result')
+    const view = t.view(0)
+    expect(view.runoutEquity?.fromBoard).toBe(0)
+    expect(view.runoutEquity?.stages.map((s) => s.boardCount)).toEqual([0, 3, 4, 5])
+    const turnStage = view.runoutEquity!.stages.find((s) => s.boardCount === 4)!
+    expect(turnStage.outs?.[0]).toBe(2)
+    expect(turnStage.equities[0]).toBeLessThanOrEqual(6)
+    expect(turnStage.equities[1]).toBeGreaterThanOrEqual(94)
+    expect(view.runoutEquity!.stages.at(-1)!.equities).toEqual({ 0: 100, 1: 0 })
+    expect(view.highlight).toMatchObject({
+      kind: 'riverKill',
+      label: '绝境河杀',
+      winnerSeat: 0,
+      loserSeat: 1,
+      outs: 2,
+      riverCard: 'Kh',
+    })
+    // Loser of river kill gets tilt aura; winner gets chip leader crown.
+    expect(view.players[0].leader).toBe(true)
+    expect(view.players[1].aura).toBe('tilt')
+  })
+
+  it('tracks cross-hand chip leader, hot/blazing win streaks, and decaying tilt aura', () => {
+    const t = new Table({ ...DEFAULT_RULES, sevenTwoBounty: 0, stack: 1000 })
+    const a = t.add({ name: '甲', joker: 'classic' })
+    const b = t.add({ name: '乙', joker: 'classic' })
+    // Win 3 hands in a row for seat 0 (甲).
+    for (let h = 1; h <= 3; h++) {
+      t.start()
+      if (t.actor === b.seat) play(t, 'fold')
+      else play(t, 60, 'fold')
+      const view = t.view(a.seat)
+      expect(view.players[0].leader).toBe(true)
+      if (h === 1) expect(view.players[0].aura).toBeUndefined()
+      if (h === 2) expect(view.players[0]).toMatchObject({ aura: 'hot', winStreak: 2 })
+      if (h === 3) expect(view.players[0]).toMatchObject({ aura: 'blazing', winStreak: 3 })
+    }
+    // Losing resets winStreak.
+    t.start()
+    if (t.actor === a.seat) play(t, 'fold')
+    else play(t, 60, 'fold')
+    expect(t.view(a.seat).players[0].winStreak).toBeUndefined()
+  })
+
+  it('enforces peek request permissions (reject, allow once, always auto-reveal, revoke) with strict privacy', () => {
+    const t = new Table({ ...DEFAULT_RULES, sevenTwoBounty: 0 })
+    const a = t.add({ name: '甲', joker: 'classic' })
+    const b = t.add({ name: '乙', joker: 'classic' })
+    const c = t.add({ name: '丙', joker: 'classic' })
+    t.start(['As', 'Ks', 'Qs', 'Ad', 'Kd', 'Qd', '2c', '3h', '4d', '5s', '6c', '7h', '8d', '9s'])
+    // Seat 0 (甲) is still live -> cannot request peek.
+    expect(() => execute(t, a, 0, 0, { op: 'requestPeek', hand: t.hand, to: b.id })).toThrow('仍在局中')
+    // Seat 0 folds -> now eliminated for this hand and can request peeks at B and C.
+    play(t, 'fold')
+    expect(t.view(a.seat).players[1].peekState).toBe('canRequest')
+    expect(t.view(a.seat).players[2].peekState).toBe('canRequest')
+
+    // Request peek at B and C.
+    execute(t, a, 0, 0, { op: 'requestPeek', hand: t.hand, to: b.id })
+    execute(t, a, 0, 0, { op: 'requestPeek', hand: t.hand, to: c.id })
+    expect(t.view(a.seat).players[1].peekState).toBe('pending')
+    const reqB = t.view(b.seat).peekRequests![0]
+    const reqC = t.view(c.seat).peekRequests![0]
+    expect(reqB.fromId).toBe(a.id)
+    expect(t.view(b.seat).peekRequests).toHaveLength(1)
+    expect(t.view(a.seat).peekRequests).toBeUndefined()
+
+    // B rejects -> A sees rejected, cannot spam, still sees 0 cards of B.
+    execute(t, b, 0, 0, { op: 'respondPeek', id: reqB.id, decision: 'reject' })
+    expect(t.view(a.seat).players[1].peekState).toBe('rejected')
+    expect(t.view(a.seat).players[1].cards).toEqual([])
+    expect(() => execute(t, a, 0, 0, { op: 'requestPeek', hand: t.hand, to: b.id })).toThrow('已拒绝')
+
+    // C chooses 'always' -> A immediately sees C's cards privately, B STILL sees 0 cards of C!
+    execute(t, c, 0, 0, { op: 'respondPeek', id: reqC.id, decision: 'always' })
+    expect(t.view(a.seat).players[2]).toMatchObject({ peekState: 'always', peeked: true, cards: c.cards })
+    expect(t.view(b.seat).players[2].cards).toEqual([])
+    expect(t.view(c.seat).players[0].peekAlwaysGranted).toBe(true)
+
+    // Finish hand 1, start hand 2 -> while A is still live, C's cards remain hidden!
+    play(t, 'fold')
+    t.start()
+    expect(t.view(a.seat).players[2].cards).toEqual([])
+    // Once A folds in hand 2, C's cards auto-reveal to A with ZERO re-application!
+    while (t.actor !== a.seat) play(t, 'call')
+    play(t, 'fold')
+    expect(t.view(a.seat).players[2]).toMatchObject({ peekState: 'always', peeked: true, cards: c.cards })
+    // C revokes 'always' -> cards hide again immediately (and next hand requires asking).
+    execute(t, c, 0, 0, { op: 'revokePeekAlways', viewerId: a.id })
+    expect(t.view(a.seat).players[2].cards).toEqual([])
+    expect(t.view(a.seat).players[2].peekState).toBe('canRequest')
+  })
+
+  it('plans safe bot social reactions for throws, 7-2 auto-claim, and peek responses without bot loops', () => {
+    const t = new Table(DEFAULT_RULES)
+    const human = t.add({ name: '玩家', joker: 'classic' })
+    const botA = t.add({ name: '黑桃七', joker: 'spade' }, true)
+    const botB = t.add({ name: '月光', joker: 'moon' }, true)
+    // Human throws bomb at botA -> botA reacts cleanly.
+    const ev = t.throwItem(human, botA.id, 'bomb')
+    const reactions = planThrowReaction(t, ev, () => 0.2)
+    expect(reactions.length).toBeGreaterThan(0)
+    expect(applyBotSocialAction(t, reactions[0])).toBe(true)
+    // Bot throwing at another bot must NEVER trigger a chain reaction.
+    const botEv = t.throwItem(botB, botA.id, 'snow')
+    expect(planThrowReaction(t, botEv, () => 0.1)).toEqual([])
+
+    // Bot fold-win with 7-2 schedules auto showHand to claim 7-2 bounty.
+    // Dealer=0 -> deal order: seat 1 (botA), seat 2 (botB), seat 0 (human)...
+    t.start(['7s', 'Ks', 'Qc', '2d', 'Kh', 'Qd', '3c', '4h', '5s', '6c', '8d', '9h', 'Ad', 'Ac'])
+    play(t, 'fold', 60, 'fold') // human folds, botA raises with 7-2, botB folds -> botA wins!
+    const resActions = planResultReactions(t, 1000, () => 0.3)
+    expect(resActions[0]).toMatchObject({ kind: 'showHand', botId: botA.id, hand: t.hand })
+    expect(applyBotSocialAction(t, resActions[0])).toBe(true)
+    expect(t.bounty?.winnerId).toBe(botA.id)
+
+    // Bot responds to peek request from folded human.
+    t.start()
+    while (t.actor !== human.seat) play(t, 'call')
+    play(t, 'fold')
+    const res = t.requestPeek(human, botA.id)!
+    const peekActions = planPeekResponse(t, res.request, () => 0.5)
+    expect(peekActions[0]).toMatchObject({ kind: 'respondPeek', botId: botA.id, decision: 'allow' })
+    expect(applyBotSocialAction(t, peekActions[0])).toBe(true)
+    expect(t.view(human.seat).players[1].peeked).toBe(true)
   })
 })

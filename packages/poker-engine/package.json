@@ -11,6 +11,7 @@
     ".": "./src/index.ts",
     "./command": "./src/command.ts",
     "./bots": "./src/bots.ts",
+    "./social": "./src/bot-social.ts",
     "./gto": "./src/gto.ts"
   }
 }

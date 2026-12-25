@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Bot, Check, Copy, Crown, Gift, Minus, Play, UserRound, Users } from 'lucide-react'
-import { jokerOf, NEXT_HAND_SECONDS, type Command } from '@deveek/protocol'
+import { jokerOf, NEXT_HAND_SECONDS, SEVEN_TWO_BOUNTIES, type Command } from '@deveek/protocol'
 import { Avatar, fmt, Modal } from './common'
 import { canGift, GiftDialog } from './GiftChips'
 import { MyChips } from './Rebuy'
@@ -66,6 +66,7 @@ export function Lobby({ v, send, pending = emptyPending, motion, openRebuy }: {
   const addBotPending = pending.has('addBot')
   const sitOutPending = pending.has('sitOut')
   const nextHandSeconds = pending.value<number>('nextHandSeconds') ?? v.rules.nextHandSeconds
+  const sevenTwoBounty = pending.value<number>('sevenTwoBounty') ?? v.rules.sevenTwoBounty
   return (
     <main className="lobby" ref={lobby}>
       <div className="room-heading">
@@ -105,6 +106,24 @@ export function Lobby({ v, send, pending = emptyPending, motion, openRebuy }: {
             </select>
           ) : (
             <b>{v.rules.nextHandSeconds ? v.rules.nextHandSeconds + ' 秒' : '手动'}</b>
+          )}
+        </span>
+        <span>
+          7-2 赏金{' '}
+          {host && !v.draft ? (
+            <select
+              aria-label="7-2 赏金"
+              disabled={roomPending}
+              value={sevenTwoBounty}
+              onChange={(e) => send({
+                op: 'setSevenTwoBounty',
+                bounty: SEVEN_TWO_BOUNTIES[e.currentTarget.selectedIndex],
+              })}
+            >
+              {SEVEN_TWO_BOUNTIES.map((n) => <option key={n} value={n}>{n ? n + ' BB' : '关闭'}</option>)}
+            </select>
+          ) : (
+            <b>{v.rules.sevenTwoBounty ? v.rules.sevenTwoBounty + ' BB' : '关闭'}</b>
           )}
         </span>
       </div>

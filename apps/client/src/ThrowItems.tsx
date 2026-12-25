@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { THROW_ITEMS, type ItemThrow, type ThrowItem } from '@deveek/protocol'
+import { THROW_COOLDOWN_MS, THROW_ITEMS, type ItemThrow, type ThrowItem } from '@deveek/protocol'
 import type { ClientSnapshot } from './network'
 import type { Send } from './Seats'
 import { animateThrow, flight } from './throw-effects'
@@ -14,11 +14,33 @@ const names = {
 }
 const icon = (item: ThrowItem) => item === 'chip' ? chipIcons.red : `/art/throw-${item}.png`
 
+function useThrowCooldown(lastThrowAt: number | undefined) {
+  const [cooling, setCooling] = useState(
+    () => lastThrowAt !== undefined && performance.now() < lastThrowAt + THROW_COOLDOWN_MS,
+  )
+  useEffect(() => {
+    if (lastThrowAt === undefined) {
+      setCooling(false)
+      return
+    }
+    const left = lastThrowAt + THROW_COOLDOWN_MS - performance.now()
+    if (left <= 0) {
+      setCooling(false)
+      return
+    }
+    setCooling(true)
+    const timer = window.setTimeout(() => setCooling(false), Math.ceil(left) + 8)
+    return () => clearTimeout(timer)
+  }, [lastThrowAt])
+  return cooling
+}
+
 export function ThrowMenu({ v, to, send, close }: {
   v: ClientSnapshot; to: number; send: Send; close: () => void
 }) {
   const strip = useRef<HTMLDivElement>(null)
   const [page, setPage] = useState(0)
+  const cooling = useThrowCooldown(v.localLastThrowAt)
   function scroll(direction: number) {
     const el = strip.current!
     el.scrollBy({ left: direction * el.clientWidth, behavior: el.closest('.still') ? 'instant' : 'smooth' })
@@ -26,22 +48,27 @@ export function ThrowMenu({ v, to, send, close }: {
   return (
     <div className="throw-menu" role="group" aria-label="丢道具">
       <div className="throw-heading">
-        <span role="status">{v.itemThrow ? '道具动画中…' : '丢道具'}</span>
+        <span role="status">{cooling ? '稍候…' : '丢道具'}</span>
         <button aria-label="上一组道具" title="上一组道具" disabled={page === 0} onClick={() => scroll(-1)}><ChevronLeft /></button>
         <span>{page + 1} / 2</span>
         <button aria-label="下一组道具" title="下一组道具" disabled={page === 1} onClick={() => scroll(1)}><ChevronRight /></button>
       </div>
       <div className="throw-strip" ref={strip} onScroll={({ currentTarget: el }) => setPage(Math.round(el.scrollLeft / el.clientWidth))}>
         {THROW_ITEMS.map(item => (
-        <button className="block" type="button" key={item} disabled={!!v.itemThrow}
-          title={item === 'chip' ? '丢筹码（不扣筹码）' : '丢' + names[item]}
-          onClick={() => {
-            close()
-            send({ op: 'throwItem', to, item })
-          }}>
-          <img src={icon(item)} draggable={false} alt="" />
-          {names[item]}
-        </button>
+          <button
+            className="block"
+            type="button"
+            key={item}
+            disabled={cooling}
+            title={item === 'chip' ? '丢筹码（不扣筹码）' : '丢' + names[item]}
+            onClick={() => {
+              close()
+              send({ op: 'throwItem', to, item })
+            }}
+          >
+            <img src={icon(item)} draggable={false} alt="" />
+            {names[item]}
+          </button>
         ))}
       </div>
     </div>
@@ -50,13 +77,13 @@ export function ThrowMenu({ v, to, send, close }: {
 
 export function ThrowEffect({ event, start, motion }: { event: ItemThrow; start: number; motion: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const { from, to, item } = event
+  const { id, from, to, item } = event
   const heard = useRef<number>(undefined)
   useLayoutEffect(() => {
     const elapsed = performance.now() - start
-    if (elapsed > flight || heard.current === start) return
+    if (elapsed > flight || heard.current === id) return
     const impact = () => {
-      heard.current = start
+      heard.current = id
       if (item === 'chip') play('chip')
       else if (item === 'bomb') play('boom')
       else if (item === 'heart' || item === 'flower') play('pop')
@@ -66,11 +93,11 @@ export function ThrowEffect({ event, start, motion }: { event: ItemThrow; start:
     if (elapsed < 100) play('toss')
     const timer = setTimeout(impact, flight - elapsed)
     return () => clearTimeout(timer)
-  }, [start, item, motion])
+  }, [id, start, item, motion])
   useLayoutEffect(() => {
     const sprite = new Image()
     sprite.src = icon(item)
-    return animateThrow(canvas.current!, sprite, from, to, item, start, motion)
-  }, [from, to, item, start, motion])
-  return <canvas className="throw-effect" data-item={item} ref={canvas} aria-hidden="true" />
+    return animateThrow(canvas.current!, sprite, id, from, to, item, start, motion)
+  }, [id, from, to, item, start, motion])
+  return <canvas className="throw-effect" data-item={item} data-throw-id={id} ref={canvas} aria-hidden="true" />
 }

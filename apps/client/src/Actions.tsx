@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronsUp, Lightbulb, Minus, Plus, SlidersHorizontal, StepForward, Undo2, X } from 'lucide-react'
+import { ChevronsUp, Eye, Lightbulb, Minus, Plus, SlidersHorizontal, StepForward, Undo2, X } from 'lucide-react'
 import {
   DEFAULT_JOKER,
   JOKER_SKILLS,
@@ -127,7 +127,46 @@ export function Actions({ v, settling = false, send, pending = emptyPending, lea
     const msg = { playing: '', folded: '本手已弃牌', allin: '已全下', waiting: '下一手入座' }[
       me.status
     ]
-    return <div className="actions waiting">{msg}</div>
+    const peekTargets = v.players.filter((p) => p.seat !== v.me && p.peekState !== undefined)
+    return (
+      <div className={'actions waiting' + (peekTargets.length ? ' has-peeks' : '')}>
+        {msg && <span className="waiting-msg">{msg}</span>}
+        {peekTargets.length > 0 && (
+          <div className="peek-bar" role="group" aria-label="申请查看场上玩家手牌">
+            {peekTargets.map((target) => {
+              const reqPending = pending.has('requestPeek:' + target.id)
+              if (target.peekState === 'canRequest') {
+                return (
+                  <button
+                    key={target.id}
+                    type="button"
+                    className="block blue peek-chip"
+                    disabled={reqPending}
+                    data-pending={reqPending || undefined}
+                    onClick={() => send({ op: 'requestPeek', hand: v.hand, to: target.id })}
+                  >
+                    <Eye aria-hidden="true" />
+                    看 {target.name}
+                  </button>
+                )
+              }
+              const label =
+                target.peekState === 'pending'
+                  ? `等 ${target.name} 同意…`
+                  : target.peekState === 'rejected'
+                    ? `${target.name} 已拒`
+                    : `观牌 · ${target.name}`
+              return (
+                <span key={target.id} className={'peek-pill is-' + target.peekState}>
+                  <Eye aria-hidden="true" />
+                  {label}
+                </span>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    )
   }
   const { call, minTo, maxTo: regularMax, canRaise } = v.choices
   const maxTo = show !== undefined

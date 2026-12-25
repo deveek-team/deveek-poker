@@ -161,9 +161,12 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
             <Table v={v} send={net.send} pending={net.pending} motion={prefs.motion} openRebuy={openRebuy}
               leavePractice={net.leave} coach={net.coach} onMusicChange={setHandMusic} onRankChange={setFeltRank} />
           )}
-          {v.itemThrow && v.localThrowStart !== undefined && (
-            <ThrowEffect event={v.itemThrow} start={v.localThrowStart} motion={prefs.motion} />
-          )}
+          {v.itemThrows?.map((event) => {
+            const start = v.localThrowStarts?.[event.id]
+            return start !== undefined ? (
+              <ThrowEffect key={event.id} event={event} start={start} motion={prefs.motion} />
+            ) : null
+          })}
           <div className="room-tools">
             <Tool title="离开房间" icon={LogOut} action={() => open('leave')} />
             <Tool title={self?.away ? '回到座位' : '暂时离开座位'}

@@ -17,34 +17,83 @@ import type { Send } from './Seats'
 import { play } from './sound'
 import './emotes.css'
 
+export type EmoteSound =
+  | 'emote-bluff'
+  | 'emote-catch'
+  | 'emote-spotlight'
+  | 'emote-allin'
+  | 'emote-rich'
+  | 'emote-cry'
+  | 'emote-sweat'
+  | 'emote-gg'
+  | 'emote-sleep'
+  | 'emote-laugh'
+  | 'emote-bonk'
+  | 'emote-magic'
+  | 'emote-panic'
+  | 'emote-love'
+  | 'emote-party'
+
+export type EmoteGroup = 'table' | 'chaos' | 'joy' | 'cute'
+
+export const EMOTE_GROUPS: { id: 'all' | EmoteGroup; label: string }[] = [
+  { id: 'all', label: '全部' },
+  { id: 'table', label: '牌桌' },
+  { id: 'chaos', label: '上头' },
+  { id: 'joy', label: '开心' },
+  { id: 'cute', label: '萌鸡' },
+]
+
 export const EMOTE_META: Record<
   Emote,
   {
     label: string
-    sound:
-      | 'emote-bluff'
-      | 'emote-catch'
-      | 'emote-spotlight'
-      | 'emote-allin'
-      | 'emote-rich'
-      | 'emote-cry'
-      | 'emote-sweat'
-      | 'emote-gg'
-      | 'emote-sleep'
+    sound: EmoteSound
+    group: EmoteGroup
     frames: number
     frameWidth: number
     frameHeight: number
   }
 > = {
-  bluff: { label: '偷鸡', sound: 'emote-bluff', frames: 4, frameWidth: 24, frameHeight: 24 },
-  catch: { label: '抓鸡', sound: 'emote-catch', frames: 16, frameWidth: 32, frameHeight: 32 },
-  spotlight: { label: '抓现行', sound: 'emote-spotlight', frames: 16, frameWidth: 32, frameHeight: 32 },
-  allin: { label: '梭哈', sound: 'emote-allin', frames: 16, frameWidth: 32, frameHeight: 32 },
-  rich: { label: '赢麻了', sound: 'emote-rich', frames: 16, frameWidth: 32, frameHeight: 32 },
-  cry: { label: '破防了', sound: 'emote-cry', frames: 16, frameWidth: 32, frameHeight: 32 },
-  sweat: { label: '汗流浃背', sound: 'emote-sweat', frames: 16, frameWidth: 32, frameHeight: 32 },
-  gg: { label: '666', sound: 'emote-gg', frames: 16, frameWidth: 32, frameHeight: 32 },
-  sleep: { label: '等睡着', sound: 'emote-sleep', frames: 16, frameWidth: 32, frameHeight: 32 },
+  bluff: { label: '偷鸡', sound: 'emote-bluff', group: 'table', frames: 4, frameWidth: 24, frameHeight: 24 },
+  catch: { label: '抓鸡', sound: 'emote-catch', group: 'table', frames: 16, frameWidth: 32, frameHeight: 32 },
+  spotlight: { label: '抓现行', sound: 'emote-spotlight', group: 'table', frames: 16, frameWidth: 32, frameHeight: 32 },
+  allin: { label: '梭哈', sound: 'emote-allin', group: 'table', frames: 16, frameWidth: 32, frameHeight: 32 },
+  rich: { label: '赢麻了', sound: 'emote-rich', group: 'joy', frames: 16, frameWidth: 32, frameHeight: 32 },
+  cry: { label: '破防了', sound: 'emote-cry', group: 'chaos', frames: 16, frameWidth: 32, frameHeight: 32 },
+  sweat: { label: '汗流浃背', sound: 'emote-sweat', group: 'chaos', frames: 16, frameWidth: 32, frameHeight: 32 },
+  gg: { label: '666', sound: 'emote-gg', group: 'joy', frames: 16, frameWidth: 32, frameHeight: 32 },
+  sleep: { label: '等睡着', sound: 'emote-sleep', group: 'cute', frames: 16, frameWidth: 32, frameHeight: 32 },
+  peek: { label: '偷瞄', sound: 'emote-bluff', group: 'table', frames: 16, frameWidth: 32, frameHeight: 32 },
+  flip: { label: '掀桌', sound: 'emote-bonk', group: 'table', frames: 16, frameWidth: 32, frameHeight: 32 },
+  pray: { label: '拜河牌', sound: 'emote-magic', group: 'table', frames: 16, frameWidth: 32, frameHeight: 32 },
+  cook: { label: '炖了', sound: 'emote-sweat', group: 'cute', frames: 16, frameWidth: 32, frameHeight: 32 },
+  ghost: { label: '出窍', sound: 'emote-sleep', group: 'chaos', frames: 16, frameWidth: 32, frameHeight: 32 },
+  clown: { label: '小丑了', sound: 'emote-party', group: 'table', frames: 16, frameWidth: 32, frameHeight: 32 },
+  bonk: { label: '敲敲', sound: 'emote-bonk', group: 'chaos', frames: 16, frameWidth: 32, frameHeight: 32 },
+  rage: { label: '红温', sound: 'emote-panic', group: 'chaos', frames: 16, frameWidth: 32, frameHeight: 32 },
+  run: { label: '溜了', sound: 'emote-panic', group: 'chaos', frames: 16, frameWidth: 32, frameHeight: 32 },
+  dead: { label: '躺平', sound: 'emote-cry', group: 'chaos', frames: 16, frameWidth: 32, frameHeight: 32 },
+  frozen: { label: '冻住了', sound: 'emote-sweat', group: 'chaos', frames: 16, frameWidth: 32, frameHeight: 32 },
+  shock: { label: '吓飞', sound: 'emote-panic', group: 'chaos', frames: 16, frameWidth: 32, frameHeight: 32 },
+  laugh: { label: '笑死', sound: 'emote-laugh', group: 'joy', frames: 16, frameWidth: 32, frameHeight: 32 },
+  lucky: { label: '欧皇', sound: 'emote-magic', group: 'joy', frames: 16, frameWidth: 32, frameHeight: 32 },
+  party: { label: '庆祝', sound: 'emote-party', group: 'joy', frames: 16, frameWidth: 32, frameHeight: 32 },
+  flex: { label: '强啊', sound: 'emote-allin', group: 'joy', frames: 16, frameWidth: 32, frameHeight: 32 },
+  king: { label: '稳了', sound: 'emote-rich', group: 'table', frames: 16, frameWidth: 32, frameHeight: 32 },
+  kiss: { label: '么么哒', sound: 'emote-love', group: 'joy', frames: 16, frameWidth: 32, frameHeight: 32 },
+  popcorn: { label: '吃瓜', sound: 'emote-laugh', group: 'cute', frames: 16, frameWidth: 32, frameHeight: 32 },
+  tea: { label: '喝茶', sound: 'emote-sleep', group: 'cute', frames: 16, frameWidth: 32, frameHeight: 32 },
+  question: { label: '啥情况', sound: 'emote-sweat', group: 'cute', frames: 16, frameWidth: 32, frameHeight: 32 },
+  dizzy: { label: '晕了', sound: 'emote-bonk', group: 'cute', frames: 16, frameWidth: 32, frameHeight: 32 },
+  shy: { label: '害羞', sound: 'emote-love', group: 'cute', frames: 16, frameWidth: 32, frameHeight: 32 },
+  cheers: { label: '干杯', sound: 'emote-party', group: 'joy', frames: 16, frameWidth: 32, frameHeight: 32 },
+  blue: { label: '蓝鸡', sound: 'emote-love', group: 'cute', frames: 16, frameWidth: 32, frameHeight: 32 },
+  void: { label: '虚空鸡', sound: 'emote-spotlight', group: 'cute', frames: 16, frameWidth: 32, frameHeight: 32 },
+  chick: { label: '小鸡仔', sound: 'emote-laugh', group: 'cute', frames: 16, frameWidth: 32, frameHeight: 32 },
+  ufo: { label: '带走', sound: 'emote-magic', group: 'cute', frames: 16, frameWidth: 32, frameHeight: 32 },
+  magic: { label: '魔术师', sound: 'emote-magic', group: 'joy', frames: 16, frameWidth: 32, frameHeight: 32 },
+  money: { label: '撒钱', sound: 'emote-rich', group: 'joy', frames: 16, frameWidth: 32, frameHeight: 32 },
 }
 
 export const emoteIcon = (emote: Emote) => `/art/emote-${emote}.png`
@@ -135,13 +184,29 @@ function ChatCompose({
 export function EmoteMenu({ v, send, close }: { v: ClientSnapshot; send: Send; close: () => void }) {
   const self = v.players.find((p) => p.seat === v.me)
   const cooling = useCooldown(self ? v.localEmoteStarts?.[self.id] : undefined, EMOTE_COOLDOWN_MS)
+  const [group, setGroup] = useState<'all' | EmoteGroup>('all')
+  const visible = group === 'all' ? EMOTES : EMOTES.filter((id) => EMOTE_META[id].group === group)
   return (
     <div className="emote-menu" role="group" aria-label="表情与快捷聊天">
       <div className="emote-heading">
         <span role="status">{cooling ? '稍候…' : '表情与聊天'}</span>
+        <div className="emote-tabs" role="tablist" aria-label="表情分类">
+          {EMOTE_GROUPS.map((g) => (
+            <button
+              key={g.id}
+              type="button"
+              role="tab"
+              aria-selected={group === g.id}
+              aria-pressed={group === g.id}
+              onClick={() => setGroup(g.id)}
+            >
+              {g.label}
+            </button>
+          ))}
+        </div>
       </div>
       <div className="emote-grid">
-        {EMOTES.map((emote) => (
+        {visible.map((emote) => (
           <button
             className="block"
             type="button"

@@ -82,7 +82,7 @@ function checkResult(t: Table, opening: number[]) {
   )
   for (const p of people) {
     assert.equal(p.won, gains[p.seat])
-    assert.equal(p.chips, opening[p.seat] - p.invested + p.won)
+    assert.equal(p.chips, opening[p.seat] - p.invested + p.won + p.bountyNet)
   }
   assert.equal(
     t.history[0].players.reduce((s, p) => s + p.net, 0),

@@ -33,6 +33,12 @@ const volume = {
   'emote-sweat': 0.78,
   'emote-gg': 0.8,
   'emote-sleep': 0.76,
+  'emote-laugh': 0.8,
+  'emote-bonk': 0.82,
+  'emote-magic': 0.78,
+  'emote-panic': 0.8,
+  'emote-love': 0.76,
+  'emote-party': 0.8,
   chat: 0.72,
 }
 const samples = new Map<Sound | HandSound, { cue: Howl; base: number }>()

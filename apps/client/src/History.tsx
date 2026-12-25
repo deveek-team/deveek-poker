@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ChartNoAxesColumn, History as Clock, ListOrdered, RefreshCw, Trophy } from 'lucide-react'
+import { ChartNoAxesColumn, Flame, History as Clock, ListOrdered, RefreshCw, Sparkles, Trophy } from 'lucide-react'
 import { HISTORY_LIMIT, rankLabel, STREETS, usernameKey, type Ranking, type Snapshot, type Summary } from '@deveek/protocol'
 import { Avatar, delta, fmt, Modal, Suit } from './common'
 import { endpoint, parseEndpoint } from './network'
@@ -159,6 +159,20 @@ function HandResult({ hand, me }: { hand: Summary; me?: number }) {
           <span>{pot.winners.map((seat) => hand.players.find((p) => p.seat === seat)?.name).join('、')} · {pot.rank}</span>
         </div>
       ))}
+      {hand.bounty && (
+        <div className="record-pot record-bounty">
+          <Sparkles aria-hidden size={17} />
+          <span>7-2 赏金 +{fmt(hand.bounty.total)}</span>
+          <span>{hand.bounty.winnerName} · 每人 {fmt(hand.bounty.perPlayer)}</span>
+        </div>
+      )}
+      {hand.highlight && (
+        <div className="record-pot record-highlight">
+          <Flame aria-hidden size={17} />
+          <span>{hand.highlight.label}</span>
+          <span>{hand.highlight.detail}</span>
+        </div>
+      )}
       <table className="records-table" aria-label="本手结算">
         <thead><tr><th>玩家</th><th>投入</th><th>赢得</th><th>盈亏</th></tr></thead>
         <tbody>

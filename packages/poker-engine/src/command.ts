@@ -40,6 +40,24 @@ export function execute(
     t.showHand(p)
     return
   }
+  if (cmd.op === 'rabbitHunt') {
+    ensure(cmd.hand === t.hand, '牌局已更新')
+    t.rabbitHunt(p)
+    return
+  }
+  if (cmd.op === 'requestPeek') {
+    ensure(cmd.hand === t.hand, '牌局已更新')
+    t.requestPeek(p, cmd.to)
+    return
+  }
+  if (cmd.op === 'respondPeek') {
+    t.respondPeek(p, cmd.id, cmd.decision)
+    return
+  }
+  if (cmd.op === 'revokePeekAlways') {
+    t.revokePeekAlways(p, cmd.viewerId)
+    return
+  }
   if (cmd.op === 'move' || cmd.op === 'skill' || cmd.op === 'selectJoker') {
     ensure(cmd.turn === t.turn && (cmd.op === 'selectJoker' || cmd.hand === t.hand), '牌局已更新')
     ensure(Date.now() <= deadline, '行动已超时')
@@ -68,6 +86,10 @@ export function execute(
     case 'setNextHandSeconds':
       ensure(t.phase === 'waiting', '请返回房间设置')
       t.rules = { ...t.rules, nextHandSeconds: cmd.seconds }
+      break
+    case 'setSevenTwoBounty':
+      ensure(t.phase === 'waiting', '请返回房间设置')
+      t.rules = { ...t.rules, sevenTwoBounty: cmd.bounty }
       break
     case 'lobby':
       t.lobby()

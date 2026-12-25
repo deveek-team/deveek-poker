@@ -70,3 +70,79 @@
 [data-charred] .joker-heat {
   visibility: hidden;
 }
+
+/* Tactile portrait hit reactions when a thrown item lands */
+@keyframes hit-splat {
+  0% { transform: scale(1, 1) rotate(0deg); }
+  16% { transform: scale(1.13, 0.86) rotate(-6deg); }
+  36% { transform: scale(0.93, 1.07) rotate(5deg); }
+  58% { transform: scale(1.04, 0.97) rotate(-3deg); }
+  100% { transform: scale(1, 1) rotate(0deg); }
+}
+@keyframes hit-shiver {
+  0%, 100% { transform: translateX(0); }
+  12%, 36%, 60%, 84% { transform: translateX(-3px) rotate(-2deg); }
+  24%, 48%, 72% { transform: translateX(3px) rotate(2deg); }
+}
+@keyframes hit-boom {
+  0% { transform: scale(1); }
+  20% { transform: translate(-4px, -3px) scale(1.12); }
+  45% { transform: translate(4px, 2px) scale(0.92); }
+  72% { transform: translate(-2px, 1px) scale(1.03); }
+  100% { transform: scale(1); }
+}
+@keyframes hit-love {
+  0% { transform: translateY(0) scale(1); }
+  28% { transform: translateY(-7px) scale(1.09) rotate(-3deg); }
+  55% { transform: translateY(-2px) scale(1.03) rotate(3deg); }
+  78% { transform: translateY(-4px) scale(1.04); }
+  100% { transform: translateY(0) scale(1); }
+}
+@keyframes hit-chip {
+  0% { transform: rotate(0deg) scale(1); }
+  24% { transform: rotate(7deg) scale(1.07); }
+  55% { transform: rotate(-4deg) scale(0.98); }
+  100% { transform: rotate(0deg) scale(1); }
+}
+
+[data-hit-item='tomato'] .portrait .joker-art,
+[data-hit-item='egg'] .portrait .joker-art,
+[data-hit-item='poop'] .portrait .joker-art {
+  animation: hit-splat 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+}
+[data-hit-item='tomato'] .portrait .avatar {
+  filter: drop-shadow(0 0 6px #ff4057cc) drop-shadow(0 4px #091b24a8);
+}
+[data-hit-item='egg'] .portrait .avatar {
+  filter: drop-shadow(0 0 6px #ffd44fcc) drop-shadow(0 4px #091b24a8);
+}
+[data-hit-item='poop'] .portrait .avatar {
+  filter: drop-shadow(0 0 6px #9fd648cc) drop-shadow(0 4px #091b24a8);
+}
+[data-hit-item='snow'] .portrait .joker-art {
+  animation: hit-shiver 0.52s linear 2;
+}
+[data-hit-item='snow'] .portrait .avatar {
+  filter: drop-shadow(0 0 8px #7fe6ffdd) saturate(1.18) brightness(1.08);
+}
+[data-hit-item='bomb'] .portrait {
+  animation: hit-boom 0.38s ease-out;
+}
+[data-hit-item='flower'] .portrait .joker-art,
+[data-hit-item='heart'] .portrait .joker-art {
+  animation: hit-love 0.65s ease-out;
+}
+[data-hit-item='flower'] .portrait .avatar,
+[data-hit-item='heart'] .portrait .avatar {
+  filter: drop-shadow(0 0 8px #ff82b8dd) brightness(1.07);
+}
+[data-hit-item='chip'] .portrait .joker-art {
+  animation: hit-chip 0.44s ease-out;
+}
+[data-hit-item='chip'] .portrait .avatar {
+  filter: drop-shadow(0 0 7px #ffd555cc);
+}
+.still [data-hit-item] .portrait,
+.still [data-hit-item] .portrait .joker-art {
+  animation: none;
+}
