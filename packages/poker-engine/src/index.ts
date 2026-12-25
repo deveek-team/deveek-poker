@@ -32,6 +32,11 @@ import {
   type PlayerChat,
   type PlayerEmote,
   type RunoutEquity,
+  type SideBet,
+  type SideBetSettlement,
+  type SquidDebtItem,
+  type SquidRepayment,
+  type SquidSettlement,
   type ThrowItem,
   type Move,
   type Choices,
@@ -84,6 +89,9 @@ const newHand = () => ({
   actedAt: -1,
   won: 0,
   bountyNet: 0,
+  squidNet: 0,
+  sideBetNet: 0,
+  sawHiddenCards: false,
   shown: [] as Card[],
   jokerPrivate: undefined as string | undefined,
 })
@@ -91,6 +99,8 @@ export function player(seat: number, profile: Profile, chips: number, bot = fals
   return {
     ...newHand(), ...profile, id, seat, chips, bot, online: true, left: false, away: false, jokerWait: 0,
     handsPlayed: 0, sessionNet: 0, winStreak: 0, tiltHands: 0,
+    squids: 0,
+    squidDebts: new Map<number, number>(),
     emote: undefined as PlayerEmote | undefined, chat: undefined as PlayerChat | undefined,
   }
 }
@@ -154,6 +164,12 @@ export class Table {
   private peekAllowed = new Map<number, Set<number>>()
   private peekRejected = new Map<number, Set<number>>()
   private peekPending: PeekRequest[] = []
+  private nextSideBetId = 1
+  sideBets: SideBet[] = []
+  sideBetResult?: SideBetSettlement
+  squidSettlement?: SquidSettlement
+  private nextRepaymentId = 1
+  squidRepayment?: SquidRepayment
   private solvedCache = new Map<string, { rank: string; best: Card[] }>()
   constructor(public rules: Rules) {}
 
@@ -229,9 +245,74 @@ export class Table {
   }
   private hasPeekAccess(viewer: Player | undefined, owner: Player) {
     if (!viewer || viewer === owner || viewer.bot || live(viewer) || owner.cards.length !== 2) return false
-    if (this.peekAllowed.get(owner.id)?.has(viewer.id)) return true
-    if (live(owner) && this.peekAlways.get(owner.id)?.has(viewer.id)) return true
-    return false
+    return Boolean(this.peekAllowed.get(owner.id)?.has(viewer.id))
+  }
+  private hasSideBet(p: Player) {
+    return this.sideBets.some((b) => b.bettorId === p.id)
+  }
+  private squidPool() {
+    return this.players.filter((p) => !p.left && p.online && !p.away && (p.cards.length > 0 || p.squids > 0))
+  }
+  get squidActive() {
+    if (!this.rules.squidGame) return false
+    const pool = this.idle
+      ? this.players.filter((p) => !p.left && p.online && !p.away && (p.chips > 0 || p.bot || p.squids > 0))
+      : this.squidPool()
+    return pool.length >= 3
+  }
+  private totalDebtOf(p: Player) {
+    let sum = 0
+    for (const [creditorId, owed] of p.squidDebts) {
+      if (this.players.some((q) => q.id === creditorId && !q.left)) sum += owed
+    }
+    return sum
+  }
+  private debtItemsOf(p: Player): SquidDebtItem[] {
+    const items: SquidDebtItem[] = []
+    for (const [creditorId, amount] of p.squidDebts) {
+      const creditor = this.players.find((q) => q.id === creditorId && !q.left)
+      if (creditor && amount > 0) items.push({ toId: creditor.id, toName: creditor.name, amount })
+    }
+    return items
+  }
+  private repaySquidDebts(debtor: Player) {
+    if (!debtor.squidDebts.size || debtor.chips <= 0) return undefined
+    const transfers: { toId: number; toName: string; amount: number }[] = []
+    let total = 0
+    for (const [creditorId, owed] of [...debtor.squidDebts.entries()]) {
+      const creditor = this.players.find((q) => q.id === creditorId && !q.left)
+      if (!creditor) {
+        debtor.squidDebts.delete(creditorId)
+        continue
+      }
+      const paid = Math.min(debtor.chips, owed)
+      if (paid <= 0) continue
+      debtor.chips -= paid
+      debtor.sessionNet -= paid
+      creditor.chips += paid
+      creditor.sessionNet += paid
+      if (paid >= owed) debtor.squidDebts.delete(creditorId)
+      else debtor.squidDebts.set(creditorId, owed - paid)
+      total += paid
+      transfers.push({ toId: creditor.id, toName: creditor.name, amount: paid })
+    }
+    if (total <= 0) return undefined
+    const repayment: SquidRepayment = {
+      id: this.nextRepaymentId++,
+      fromId: debtor.id,
+      fromName: debtor.name,
+      total,
+      transfers,
+    }
+    this.squidRepayment = repayment
+    this.record(`🦑 ${debtor.name} 补码优先还清鱿鱼欠款 ${total}`)
+    return repayment
+  }
+  setSquidGame(enabled: boolean) {
+    this.rules = { ...this.rules, squidGame: enabled }
+    if (!enabled) {
+      for (const p of this.players) p.squids = 0
+    }
   }
   private get activeThrows() {
     const now = Date.now()
@@ -396,9 +477,21 @@ export class Table {
     ensure(this.inActiveStreet(), '仅可在对局进行中申请看牌')
     ensure(from.online && !from.left && this.players.includes(from), '当前无法申请看牌')
     ensure(!live(from), '仍在局中，无法查看他人手牌')
+    ensure(!this.hasSideBet(from), '参与本手外围对赌后不可再看牌')
     const target = this.players.find((p) => p.id === toId)
     ensure(target && target !== from && target.online && !target.left && live(target), '只能申请查看仍在场上的玩家')
     if (this.handPublic(target) || this.hasPeekAccess(from, target)) return undefined
+    // If target already granted permanent approval, reveal immediately with zero prompt!
+    if (this.peekAlways.get(target.id)?.has(from.id)) {
+      let allowed = this.peekAllowed.get(target.id)
+      if (!allowed) {
+        allowed = new Set()
+        this.peekAllowed.set(target.id, allowed)
+      }
+      allowed.add(from.id)
+      from.sawHiddenCards = true
+      return { instant: true as const, target }
+    }
     ensure(!this.peekRejected.get(target.id)?.has(from.id), '对方本手已拒绝看牌申请')
     ensure(!this.peekPending.some((r) => r.fromId === from.id && r.toId === target.id), '已发送申请，请等待对方回应')
     const req: PeekRequest = {
@@ -412,7 +505,7 @@ export class Table {
       toSeat: target.seat,
     }
     this.peekPending.push(req)
-    return { request: req, target }
+    return { instant: false as const, request: req, target }
   }
   respondPeek(owner: Player, requestId: number, decision: PeekDecision) {
     const idx = this.peekPending.findIndex((r) => r.id === requestId && r.toId === owner.id)
@@ -426,12 +519,15 @@ export class Table {
       }
       set.add(req.fromId)
     } else {
+      const requester = this.players.find((q) => q.id === req.fromId)
+      if (requester && this.hasSideBet(requester)) return req
       let allowed = this.peekAllowed.get(owner.id)
       if (!allowed) {
         allowed = new Set()
         this.peekAllowed.set(owner.id, allowed)
       }
       allowed.add(req.fromId)
+      if (requester) requester.sawHiddenCards = true
       if (decision === 'always') {
         let always = this.peekAlways.get(owner.id)
         if (!always) {
@@ -445,6 +541,47 @@ export class Table {
   }
   revokePeekAlways(owner: Player, viewerId: number) {
     this.peekAlways.get(owner.id)?.delete(viewerId)
+  }
+  placeSideBet(from: Player, targetId: number, amount: number) {
+    ensure(this.inActiveStreet(), '外围对赌已封盘')
+    ensure(from.online && !from.left && this.players.includes(from), '当前无法参与外围对赌')
+    ensure(!live(from), '仍在局中，无法参与外围对赌')
+    ensure(!from.sawHiddenCards && !from.jokerPrivate, '已看过他人手牌，本手不可参与对赌')
+    const livePlayers = this.players.filter(live)
+    ensure(livePlayers.length >= 2, '场上不足两位玩家，无法对赌')
+    const target = this.players.find((q) => q.id === targetId && live(q) && q.online && !q.left)
+    ensure(target, '请选择仍在场上的玩家')
+    const existing = this.sideBets.find((b) => b.bettorId === from.id)
+    if (existing) {
+      ensure(existing.targetId === target.id, '本手已押注 ' + existing.targetName + '，不能同时押两家')
+    }
+    ensure(
+      Number.isSafeInteger(amount) && amount >= this.rules.big,
+      `外围下注最少为 ${this.rules.big}（1 BB）`,
+    )
+    ensure(amount <= from.chips, '筹码不足')
+    // Placing a side bet immediately cancels any pending peek requests by this bettor.
+    this.peekPending = this.peekPending.filter((r) => r.fromId !== from.id)
+    from.chips -= amount
+    if (existing) {
+      existing.amount += amount
+      this.record(`🎲 ${from.name} 追加外围押注 ${target.name} ${amount}（共 ${existing.amount}）`)
+      return existing
+    }
+    const bet: SideBet = {
+      id: this.nextSideBetId++,
+      bettorId: from.id,
+      bettorSeat: from.seat,
+      bettorName: from.name,
+      bettorJoker: from.joker,
+      targetId: target.id,
+      targetSeat: target.seat,
+      targetName: target.name,
+      amount,
+    }
+    this.sideBets.push(bet)
+    this.record(`🎲 ${from.name} 外围押注 ${target.name} 赢 ${amount}`)
+    return bet
   }
 
   add(profile: Profile, bot = false) {
@@ -497,6 +634,7 @@ export class Table {
   leave(p: Player) {
     p.online = false
     p.left = true
+    p.squids = 0
     p.emote = undefined
     p.chat = undefined
     this.peekPending = this.peekPending.filter((r) => r.fromId !== p.id && r.toId !== p.id)
@@ -506,6 +644,7 @@ export class Table {
   rebuy(p: Player) {
     ensure(this.idle || this.phase === 'draft', '请等到本手结束')
     p.chips += this.rules.stack
+    this.repaySquidDebts(p)
   }
   giftChips(from: Player, to: number, amount: number) {
     ensure(this.phase !== 'draft', '请等到选牌结束')
@@ -556,6 +695,9 @@ export class Table {
     this.peekAllowed.clear()
     this.peekRejected.clear()
     this.peekPending = []
+    this.sideBets = []
+    this.sideBetResult = undefined
+    this.squidSettlement = undefined
     this.solvedCache.clear()
   }
 
@@ -610,7 +752,10 @@ export class Table {
     this.phase = 'preflop'
     const floor = botRebuyFloor(this.rules)
     for (const p of participants) {
-      if (p.bot && p.chips < floor) p.chips = this.rules.stack
+      if (p.bot && (p.chips < floor || (p.squidDebts.size > 0 && p.chips < this.rules.stack))) {
+        p.chips = this.rules.stack
+        this.repaySquidDebts(p)
+      }
       if (p.jokerWait > 0) p.jokerWait--
       if (p.tiltHands > 0) p.tiltHands--
     }
@@ -1217,6 +1362,156 @@ export class Table {
     top.chips += diff
     this.record(top.name + ' · 退回 ' + diff)
   }
+  private settleSideBets() {
+    if (!this.sideBets.length) return
+    const totalPool = this.sideBets.reduce((s, b) => s + b.amount, 0)
+    const distinctTargets = new Set(this.sideBets.map((b) => b.targetSeat))
+    const mainWinners = new Set(this.pots[0]?.winners ?? [])
+    const winningBets = this.sideBets.filter((b) => mainWinners.has(b.targetSeat))
+    if (distinctTargets.size < 2 || winningBets.length === 0) {
+      const reason = distinctTargets.size < 2 ? '仅单边押注，筹码退回' : '无人押中赢家，筹码退回'
+      const payouts = this.sideBets.map((b) => {
+        const bettor = this.players.find((q) => q.id === b.bettorId)
+        if (bettor) bettor.chips += b.amount
+        return {
+          id: b.bettorId,
+          seat: b.bettorSeat,
+          name: b.bettorName,
+          targetName: b.targetName,
+          staked: b.amount,
+          won: b.amount,
+          net: 0,
+        }
+      })
+      this.sideBetResult = { hand: this.hand, status: 'refunded', totalPool, reason, payouts }
+      this.record(`🎲 外围对赌 · ${reason}`)
+      return
+    }
+    const winStake = winningBets.reduce((s, b) => s + b.amount, 0)
+    const seatOrder = this.after(this.dealer).map((p) => p.seat)
+    const sortedWinners = [...winningBets].sort(
+      (a, b) => seatOrder.indexOf(a.bettorSeat) - seatOrder.indexOf(b.bettorSeat),
+    )
+    const awarded = new Map<number, number>()
+    let assigned = 0
+    for (const b of sortedWinners) {
+      const base = Math.floor((totalPool * b.amount) / winStake)
+      awarded.set(b.bettorId, base)
+      assigned += base
+    }
+    let remainder = totalPool - assigned
+    for (let i = 0; i < sortedWinners.length && remainder > 0; i++, remainder--) {
+      const id = sortedWinners[i].bettorId
+      awarded.set(id, (awarded.get(id) ?? 0) + 1)
+    }
+    const payouts = this.sideBets.map((b) => {
+      const won = awarded.get(b.bettorId) ?? 0
+      const net = won - b.amount
+      const bettor = this.players.find((q) => q.id === b.bettorId)
+      if (bettor) {
+        bettor.chips += won
+        bettor.sideBetNet += net
+        bettor.sessionNet += net
+      }
+      return {
+        id: b.bettorId,
+        seat: b.bettorSeat,
+        name: b.bettorName,
+        targetName: b.targetName,
+        staked: b.amount,
+        won,
+        net,
+      }
+    })
+    this.sideBetResult = { hand: this.hand, status: 'settled', totalPool, payouts }
+    const winNames = payouts
+      .filter((p) => p.net > 0)
+      .map((p) => `${p.name} +${p.net}`)
+      .join('、')
+    this.record(`🎲 外围开奖（池 ${totalPool}）· ${winNames || '平手分池'}`)
+  }
+
+  private settleSquidGame() {
+    if (!this.rules.squidGame) return
+    const pool = this.squidPool()
+    if (pool.length < 3) return
+    const mainWinners = this.pots[0]?.winners
+    if (mainWinners?.length === 1) {
+      const winner = pool.find((p) => p.seat === mainWinners[0])
+      if (winner) {
+        winner.squids++
+        this.record(`🦑 ${winner.name} 赢得 1 只鱿鱼（共 ${winner.squids} 只）`)
+      }
+    }
+    const zeroPlayers = pool.filter((p) => p.squids === 0)
+    const holders = pool.filter((p) => p.squids > 0)
+    if (zeroPlayers.length !== 1 || holders.length < 2) return
+    const loser = zeroPlayers[0]
+    const orderedHolders = this.after(loser.seat).filter((p) => holders.includes(p))
+    const unit = this.rules.big
+    const totalOwed = orderedHolders.reduce((s, h) => s + h.squids * unit, 0)
+    const available = Math.min(loser.chips, totalOwed)
+    const paidMap = new Map<number, number>()
+    if (available >= totalOwed) {
+      for (const h of orderedHolders) paidMap.set(h.id, h.squids * unit)
+    } else if (available > 0) {
+      let distributed = 0
+      for (const h of orderedHolders) {
+        const owed = h.squids * unit
+        const share = Math.floor((available * owed) / totalOwed)
+        paidMap.set(h.id, share)
+        distributed += share
+      }
+      let rem = available - distributed
+      for (const h of orderedHolders) {
+        if (rem <= 0) break
+        const cur = paidMap.get(h.id) ?? 0
+        if (cur < h.squids * unit) {
+          paidMap.set(h.id, cur + 1)
+          rem--
+        }
+      }
+    }
+    const transfers: SquidSettlement['transfers'] = []
+    let totalPaid = 0
+    for (const h of orderedHolders) {
+      const owed = h.squids * unit
+      const paid = paidMap.get(h.id) ?? 0
+      const unpaid = owed - paid
+      if (paid > 0) {
+        loser.chips -= paid
+        loser.squidNet -= paid
+        loser.sessionNet -= paid
+        h.chips += paid
+        h.squidNet += paid
+        h.sessionNet += paid
+        totalPaid += paid
+      }
+      if (unpaid > 0) {
+        loser.squidDebts.set(h.id, (loser.squidDebts.get(h.id) ?? 0) + unpaid)
+      }
+      transfers.push({ toId: h.id, toSeat: h.seat, toName: h.name, squids: h.squids, paid, owed })
+    }
+    for (const p of this.players) p.squids = 0
+    const unpaid = totalOwed - totalPaid
+    this.squidSettlement = {
+      hand: this.hand,
+      loserId: loser.id,
+      loserSeat: loser.seat,
+      loserName: loser.name,
+      unit,
+      totalOwed,
+      totalPaid,
+      unpaid,
+      transfers,
+    }
+    this.record(
+      unpaid > 0
+        ? `🦑 鱿鱼结算！${loser.name} 落单，现付 ${totalPaid}，暂欠 ${unpaid}（补码后优先偿还）`
+        : `🦑 鱿鱼结算！${loser.name} 落单，共赔付 ${totalPaid}`,
+    )
+  }
+
   private finish() {
     this.refund()
     this.peekPending = []
@@ -1256,27 +1551,54 @@ export class Table {
       })
       if (this.highlight) this.record(`★ ${this.highlight.label} · ${this.highlight.detail}`)
     }
+    this.settleSideBets()
+    this.settleSquidGame()
     const bigLossThreshold = Math.max(15 * this.rules.big, Math.floor(this.rules.stack * 0.35))
+    const activeIds = new Set(this.active.map((p) => p.id))
     const players = this.active.map((p) => {
-      const net = p.won - p.invested
+      const potNet = p.won - p.invested
       p.handsPlayed++
-      p.sessionNet += net
-      if (p.won > 0 && net > 0) {
+      p.sessionNet += potNet
+      if (p.won > 0 && potNet > 0) {
         p.winStreak++
         p.tiltHands = 0
       } else {
         p.winStreak = 0
         if (
-          net < 0 &&
+          potNet < 0 &&
           (this.highlight?.loserSeat === p.seat ||
             (p.heat === 'allin' && p.won === 0) ||
-            net <= -bigLossThreshold)
+            potNet <= -bigLossThreshold)
         ) {
           p.tiltHands = 2
         }
       }
-      return { id: p.id, bot: p.bot, name: p.name, seat: p.seat, won: p.won, net }
+      const totalNet = potNet + p.squidNet + p.sideBetNet
+      return {
+        id: p.id,
+        bot: p.bot,
+        name: p.name,
+        seat: p.seat,
+        won: p.won,
+        ...(p.squidNet ? { squidNet: p.squidNet } : {}),
+        ...(p.sideBetNet ? { sideBetNet: p.sideBetNet } : {}),
+        net: totalNet,
+      }
     })
+    // Include any non-dealt (waiting) player who participated in settled side bets so history net stays 0-sum.
+    for (const p of this.players) {
+      if (!activeIds.has(p.id) && p.sideBetNet) {
+        players.push({
+          id: p.id,
+          bot: p.bot,
+          name: p.name,
+          seat: p.seat,
+          won: 0,
+          sideBetNet: p.sideBetNet,
+          net: p.sideBetNet,
+        })
+      }
+    }
     this.history.unshift({
       hand: this.hand,
       board: this.board,
@@ -1284,6 +1606,8 @@ export class Table {
       pots: this.pots,
       players,
       log: this.log.slice(),
+      ...(this.squidSettlement ? { squidSettlement: this.squidSettlement } : {}),
+      ...(this.sideBetResult ? { sideBetResult: this.sideBetResult } : {}),
       ...(this.highlight ? { highlight: this.highlight } : {}),
     })
     this.history.length = Math.min(this.history.length, HISTORY_LIMIT)
@@ -1311,13 +1635,17 @@ export class Table {
     let ownBestCards: Card[] | undefined
     const viewer = this.players.find((p) => p.seat === me)
     let leaderId: number | undefined
+    const sideEscrow = new Map<number, number>()
+    if (!this.idle) {
+      for (const b of this.sideBets) sideEscrow.set(b.bettorId, (sideEscrow.get(b.bettorId) ?? 0) + b.amount)
+    }
     if (this.hand > 0 && this.players.length >= 2) {
       let maxChips = 0
       let minChips = Infinity
       let leaders: Player[] = []
       for (const p of this.players) {
         // Compare real hand-entering stacks during active play so mid-hand bets/all-ins never create a fake leader.
-        const bal = p.chips + p.heldGifts + (this.idle ? 0 : p.invested)
+        const bal = p.chips + p.heldGifts + (this.idle ? 0 : p.invested + (sideEscrow.get(p.id) ?? 0))
         if (bal < minChips) minChips = bal
         if (bal > maxChips) {
           maxChips = bal
@@ -1331,6 +1659,18 @@ export class Table {
       }
     }
     const activeStreet = this.inActiveStreet()
+    const viewerHasSideBet = Boolean(viewer && this.hasSideBet(viewer))
+    const squidActive = this.squidActive
+    let squidDangerSeats: number[] | undefined
+    if (squidActive) {
+      const pool = this.idle
+        ? this.players.filter((p) => !p.left && p.online && !p.away && (p.chips > 0 || p.bot || p.squids > 0))
+        : this.squidPool()
+      const zeros = pool.filter((p) => p.squids === 0)
+      if (zeros.length === 2 && pool.some((p) => p.squids > 0)) {
+        squidDangerSeats = zeros.map((p) => p.seat)
+      }
+    }
     const players = this.players.map((p): PlayerView => {
       const own = p.seat === me
       const publicVisible = own || (this.showdown && live(p))
@@ -1360,13 +1700,23 @@ export class Table {
         !p.left &&
         !this.handPublic(p)
       ) {
-        if (this.peekAlways.get(p.id)?.has(viewer.id)) peekState = 'always'
-        else if (this.peekAllowed.get(p.id)?.has(viewer.id)) peekState = 'approved'
-        else if (this.peekPending.some((r) => r.fromId === viewer.id && r.toId === p.id)) peekState = 'pending'
-        else if (this.peekRejected.get(p.id)?.has(viewer.id)) peekState = 'rejected'
-        else peekState = 'canRequest'
+        if (this.peekAllowed.get(p.id)?.has(viewer.id)) {
+          peekState = this.peekAlways.get(p.id)?.has(viewer.id) ? 'always' : 'approved'
+        } else if (viewerHasSideBet) {
+          peekState = 'lockedByBet'
+        } else if (this.peekAlways.get(p.id)?.has(viewer.id)) {
+          peekState = 'canInstant'
+        } else if (this.peekPending.some((r) => r.fromId === viewer.id && r.toId === p.id)) {
+          peekState = 'pending'
+        } else if (this.peekRejected.get(p.id)?.has(viewer.id)) {
+          peekState = 'rejected'
+        } else {
+          peekState = 'canRequest'
+        }
       }
       const peekAlwaysGranted = Boolean(viewer && !own && this.peekAlways.get(viewer.id)?.has(p.id)) || undefined
+      const debt = this.totalDebtOf(p)
+      const debts = own && debt > 0 ? this.debtItemsOf(p) : undefined
       return {
         id: p.id,
         handsPlayed: p.handsPlayed,
@@ -1396,7 +1746,12 @@ export class Table {
         jokerWait: this.rules.mode === 'skills' && p.joker !== DEFAULT_JOKER ? p.jokerWait : undefined,
         won: p.won,
         ...(p.bountyNet ? { bountyNet: p.bountyNet } : {}),
-        net: this.phase === 'result' ? p.won - p.invested + p.bountyNet : 0,
+        ...(p.squidNet ? { squidNet: p.squidNet } : {}),
+        ...(p.sideBetNet ? { sideBetNet: p.sideBetNet } : {}),
+        ...(p.squids ? { squids: p.squids } : {}),
+        ...(debt > 0 ? { squidDebt: debt } : {}),
+        ...(debts?.length ? { squidDebts: debts } : {}),
+        net: this.phase === 'result' ? p.won - p.invested + p.bountyNet + p.squidNet + p.sideBetNet : 0,
         rank: solved?.rank,
         bestCards: this.phase === 'result' && this.showdown && p.won ? solved?.best : undefined,
       }
@@ -1437,6 +1792,18 @@ export class Table {
       : undefined
     const incomingPeeks = viewer ? this.peekPending.filter((r) => r.toId === viewer.id) : []
     const itemThrows = this.activeThrows
+    const liveCount = this.players.filter(live).length
+    let canSideBet: boolean | undefined
+    let sideBetBlockedReason: 'peeked' | 'lowChips' | undefined
+    if (viewer && activeStreet && !live(viewer) && viewer.online && !viewer.left && liveCount >= 2) {
+      if (viewer.sawHiddenCards || viewer.jokerPrivate) {
+        sideBetBlockedReason = 'peeked'
+      } else if (viewer.chips < this.rules.big) {
+        sideBetBlockedReason = 'lowChips'
+      } else {
+        canSideBet = true
+      }
+    }
     return {
       me,
       players,
@@ -1465,6 +1832,14 @@ export class Table {
           : undefined,
       ...(this.rabbitBoard.length ? { rabbitBoard: this.rabbitBoard.slice(), rabbitBy: this.rabbitBy } : {}),
       ...(this.bounty ? { bounty: this.bounty } : {}),
+      ...(squidActive ? { squidActive: true } : {}),
+      ...(squidDangerSeats ? { squidDangerSeats } : {}),
+      ...(this.squidSettlement ? { squidSettlement: this.squidSettlement } : {}),
+      ...(this.squidRepayment ? { squidRepayment: this.squidRepayment } : {}),
+      ...(this.sideBets.length ? { sideBets: this.sideBets.map((b) => ({ ...b })) } : {}),
+      ...(canSideBet ? { canSideBet: true } : {}),
+      ...(sideBetBlockedReason ? { sideBetBlockedReason } : {}),
+      ...(this.sideBetResult ? { sideBetResult: this.sideBetResult } : {}),
       ...(this.runoutEquity ? { runoutEquity: this.runoutEquity } : {}),
       ...(this.highlight ? { highlight: this.highlight } : {}),
       ...(incomingPeeks.length ? { peekRequests: incomingPeeks.slice() } : {}),

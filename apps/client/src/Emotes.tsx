@@ -34,7 +34,7 @@ export type EmoteSound =
   | 'emote-love'
   | 'emote-party'
 
-export type EmoteGroup = 'table' | 'chaos' | 'joy' | 'cute'
+export type EmoteGroup = 'table' | 'chaos' | 'joy' | 'cute' | 'capy'
 
 export const EMOTE_GROUPS: { id: 'all' | EmoteGroup; label: string }[] = [
   { id: 'all', label: '全部' },
@@ -42,6 +42,7 @@ export const EMOTE_GROUPS: { id: 'all' | EmoteGroup; label: string }[] = [
   { id: 'chaos', label: '上头' },
   { id: 'joy', label: '开心' },
   { id: 'cute', label: '萌鸡' },
+  { id: 'capy', label: '水豚' },
 ]
 
 export const EMOTE_META: Record<
@@ -94,6 +95,18 @@ export const EMOTE_META: Record<
   ufo: { label: '带走', sound: 'emote-magic', group: 'cute', frames: 16, frameWidth: 32, frameHeight: 32 },
   magic: { label: '魔术师', sound: 'emote-magic', group: 'joy', frames: 16, frameWidth: 32, frameHeight: 32 },
   money: { label: '撒钱', sound: 'emote-rich', group: 'joy', frames: 16, frameWidth: 32, frameHeight: 32 },
+  'capy-chill': { label: '情绪稳定', sound: 'emote-sleep', group: 'capy', frames: 16, frameWidth: 32, frameHeight: 32 },
+  'capy-stack': { label: '叠橘杂技', sound: 'emote-love', group: 'capy', frames: 16, frameWidth: 32, frameHeight: 32 },
+  'capy-bath': { label: '泡汤毛巾', sound: 'emote-sleep', group: 'capy', frames: 16, frameWidth: 32, frameHeight: 32 },
+  'capy-jester': { label: '小丑豚了', sound: 'emote-party', group: 'capy', frames: 16, frameWidth: 32, frameHeight: 32 },
+  'capy-king': { label: '红袍豚王', sound: 'emote-rich', group: 'capy', frames: 16, frameWidth: 32, frameHeight: 32 },
+  'capy-chef': { label: '下饭大厨', sound: 'emote-bonk', group: 'capy', frames: 16, frameWidth: 32, frameHeight: 32 },
+  'capy-wizard': { label: '魔法改命', sound: 'emote-magic', group: 'capy', frames: 16, frameWidth: 32, frameHeight: 32 },
+  'capy-sleep': { label: '睡帽打盹', sound: 'emote-sleep', group: 'capy', frames: 16, frameWidth: 32, frameHeight: 32 },
+  'capy-frog': { label: '青蛙雨衣', sound: 'emote-laugh', group: 'capy', frames: 16, frameWidth: 32, frameHeight: 32 },
+  'capy-rich': { label: '墨镜暴富', sound: 'emote-rich', group: 'capy', frames: 16, frameWidth: 32, frameHeight: 32 },
+  'capy-rage': { label: '红温烧水', sound: 'emote-panic', group: 'capy', frames: 16, frameWidth: 32, frameHeight: 32 },
+  'capy-cry': { label: '裹被泪崩', sound: 'emote-cry', group: 'capy', frames: 16, frameWidth: 32, frameHeight: 32 },
 }
 
 export const emoteIcon = (emote: Emote) => `/art/emote-${emote}.png`

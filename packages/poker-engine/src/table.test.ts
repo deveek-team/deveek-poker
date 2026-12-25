@@ -16,6 +16,7 @@ import { distribute, shuffled, label, solve } from './cards'
 import { execute } from './command'
 import {
   applyBotSocialAction,
+  planBotSideBets,
   planPeekResponse,
   planResultReactions,
   planThrowReaction,
@@ -702,14 +703,17 @@ describe('rules', () => {
     play(t, 'fold')
     t.start()
     expect(t.view(a.seat).players[2].cards).toEqual([])
-    // Once A folds in hand 2, C's cards auto-reveal to A with ZERO re-application!
+    // Once A folds in hand 2, A can either side-bet OR click instant peek (no popup needed on C!).
     while (t.actor !== a.seat) play(t, 'call')
     play(t, 'fold')
-    expect(t.view(a.seat).players[2]).toMatchObject({ peekState: 'always', peeked: true, cards: c.cards })
-    // C revokes 'always' -> cards hide again immediately (and next hand requires asking).
-    execute(t, c, 0, 0, { op: 'revokePeekAlways', viewerId: a.id })
+    expect(t.view(a.seat).players[2].peekState).toBe('canInstant')
     expect(t.view(a.seat).players[2].cards).toEqual([])
-    expect(t.view(a.seat).players[2].peekState).toBe('canRequest')
+    execute(t, a, 0, 0, { op: 'requestPeek', hand: t.hand, to: c.id })
+    expect(t.view(c.seat).peekRequests).toBeUndefined()
+    expect(t.view(a.seat).players[2]).toMatchObject({ peekState: 'always', peeked: true, cards: c.cards })
+    // C revokes 'always' -> next hand requires asking again.
+    execute(t, c, 0, 0, { op: 'revokePeekAlways', viewerId: a.id })
+    expect(t.view(c.seat).players[0].peekAlwaysGranted).toBeUndefined()
   })
 
   it('plans safe bot social reactions for throws, 7-2 auto-claim, and peek responses without bot loops', () => {
@@ -740,9 +744,148 @@ describe('rules', () => {
     while (t.actor !== human.seat) play(t, 'call')
     play(t, 'fold')
     const res = t.requestPeek(human, botA.id)!
-    const peekActions = planPeekResponse(t, res.request, () => 0.5)
+    const peekActions = planPeekResponse(t, res.request!, () => 0.5)
     expect(peekActions[0]).toMatchObject({ kind: 'respondPeek', botId: botA.id, decision: 'allow' })
     expect(applyBotSocialAction(t, peekActions[0])).toBe(true)
     expect(t.view(human.seat).players[1].peeked).toBe(true)
+  })
+
+  it('runs Squid Game with stackable squids, last-zero settlement, and priority debt repayment on rebuy', () => {
+    expect(DEFAULT_RULES.squidGame).toBe(true)
+    const t = new Table({ ...DEFAULT_RULES, sevenTwoBounty: 0, stack: 1000, big: 20 })
+    const a = t.add({ name: '甲', joker: 'classic' })
+    const b = t.add({ name: '乙', joker: 'classic' })
+    const c = t.add({ name: '丙', joker: 'classic' })
+    expect(() => execute(t, b, a.seat, 0, { op: 'setSquidGame', enabled: false })).toThrow('仅房主')
+    const totalStart = () => t.players.reduce((s, p) => s + p.chips, 0)
+    const initialMoney = totalStart()
+
+    // Helper: make target seat win the current hand by forcing the other two to fold.
+    const winHand = (target: typeof a) => {
+      t.start()
+      while (!t.idle) {
+        if (t.actor === target.seat) {
+          const ch = t.choices()
+          if (ch.canRaise) play(t, Math.min(ch.maxTo, Math.max(ch.minTo, 60)))
+          else play(t, ch.call ? 'call' : 'check')
+        } else {
+          play(t, 'fold')
+        }
+      }
+    }
+
+    // Hand 1: A wins -> A:1, B:0, C:0 (2 zeros remain -> no settlement yet!)
+    winHand(a)
+    expect(t.view(a.seat).players.map((p) => p.squids ?? 0)).toEqual([1, 0, 0])
+    expect(t.squidSettlement).toBeUndefined()
+    expect(t.view(a.seat).squidDangerSeats).toEqual([1, 2])
+
+    // Hand 2: A wins again -> A stacks 2 squids (still 2 zeros -> no settlement!)
+    winHand(a)
+    expect(t.view(a.seat).players.map((p) => p.squids ?? 0)).toEqual([2, 0, 0])
+    expect(t.squidSettlement).toBeUndefined()
+
+    // Hand 3: Set C short-stacked so C owes unpaid squid debt when B wins 1 squid (leaving only C at 0)!
+    c.chips = 20
+    const beforeSettleMoney = totalStart()
+    winHand(b)
+    // A had 2 squids (40), B had 1 squid (20) -> totalOwed = 60. C folded SB/BB leaving <= 20 chips -> owes debt!
+    expect(t.squidSettlement).toBeDefined()
+    expect(t.squidSettlement!.loserId).toBe(c.id)
+    expect(t.squidSettlement!.totalOwed).toBe(60)
+    expect(t.squidSettlement!.unpaid).toBeGreaterThan(0)
+    expect(t.players.every((p) => p.squids === 0)).toBe(true)
+    expect(totalStart()).toBe(beforeSettleMoney)
+
+    const owedDebt = t.view(c.seat).players[2].squidDebt!
+    expect(owedDebt).toBe(t.squidSettlement!.unpaid)
+    const cChipsBeforeRebuy = c.chips
+    const creditorsBefore = a.chips + b.chips
+
+    // Rebuy for C (+1,000) MUST repay squid debt FIRST before crediting remaining chips to C!
+    t.rebuy(c)
+    expect(t.view(c.seat).players[2].squidDebt).toBeUndefined()
+    expect(t.squidRepayment?.total).toBe(owedDebt)
+    expect(c.chips).toBe(cChipsBeforeRebuy + t.rules.stack - owedDebt)
+    expect(a.chips + b.chips).toBe(creditorsBefore + owedDebt)
+    expect(totalStart()).toBe(beforeSettleMoney + t.rules.stack)
+    expect(initialMoney).toBe(3000)
+  })
+
+  it('supports eliminated side-betting with 1 BB min, proportional payouts, refund on single-side, and strict peek exclusion', () => {
+    const t = new Table({ ...DEFAULT_RULES, sevenTwoBounty: 0, squidGame: false, stack: 1000, big: 20 })
+    const a = t.add({ name: '甲', joker: 'classic' })
+    const b = t.add({ name: '乙', joker: 'classic' })
+    const c = t.add({ name: '丙', joker: 'classic' })
+    const d = t.add({ name: '丁', joker: 'classic' })
+    const totalMoney = 4000
+
+    // Hand 1: Dealer=0 -> UTG is seat 3 (丁)? Order after dealer 0: 1(SB), 2(BB), 3(UTG), 0(BTN).
+    t.start()
+    // Live player cannot side-bet.
+    expect(() => execute(t, d, 0, 0, { op: 'sideBet', hand: t.hand, target: c.id, amount: 20 })).toThrow('仍在局中')
+    // Seat 3 (丁) and Seat 0 (甲) fold -> 乙(1) & 丙(2) remain live!
+    play(t, 'fold', 'fold')
+    expect(t.view(d.seat).canSideBet).toBe(true)
+    expect(t.view(a.seat).canSideBet).toBe(true)
+    // Below 1 BB rejected.
+    expect(() => execute(t, d, 0, 0, { op: 'sideBet', hand: t.hand, target: b.id, amount: 10 })).toThrow('最少')
+    // D bets 60 on B, A bets 40 on C (total pool 100).
+    execute(t, d, 0, 0, { op: 'sideBet', hand: t.hand, target: b.id, amount: 60 })
+    execute(t, a, 0, 0, { op: 'sideBet', hand: t.hand, target: c.id, amount: 40 })
+    // Side-bettor is locked out from peeking!
+    expect(t.view(d.seat).players[1].peekState).toBe('lockedByBet')
+    expect(() => execute(t, d, 0, 0, { op: 'requestPeek', hand: t.hand, to: b.id })).toThrow('外围对赌')
+
+    // C folds -> B wins the hand -> D wins full 100 side-bet pool (+40 net), A loses 40 (-40 net)!
+    play(t, 'call', 'fold')
+    expect(t.phase).toBe('result')
+    expect(t.sideBetResult?.status).toBe('settled')
+    expect(t.sideBetResult?.totalPool).toBe(100)
+    expect(d.sideBetNet).toBe(40)
+    expect(a.sideBetNet).toBe(-40)
+    expect(t.players.reduce((s, p) => s + p.chips, 0)).toBe(totalMoney)
+    expect(t.history[0].players.reduce((s, p) => s + p.net, 0)).toBe(0)
+
+    // Hand 2: Single-sided bet refunds, and peeking blocks side-betting!
+    t.start()
+    // First two actors fold.
+    const first = t.current!
+    play(t, 'fold')
+    const second = t.current!
+    play(t, 'fold')
+    const liveOnes = t.players.filter((p) => !p.folded)
+    // First requests & receives peek -> immediately blocked from side-betting!
+    const req = t.requestPeek(first, liveOnes[0].id)!
+    t.respondPeek(liveOnes[0], req.request!.id, 'allow')
+    expect(t.view(first.seat).sideBetBlockedReason).toBe('peeked')
+    expect(() => execute(t, first, 0, 0, { op: 'sideBet', hand: t.hand, target: liveOnes[0].id, amount: 20 })).toThrow('看过')
+    // Second places a lone bet -> refunded cleanly when hand ends!
+    const secondChipsBefore = second.chips
+    execute(t, second, 0, 0, { op: 'sideBet', hand: t.hand, target: liveOnes[0].id, amount: 40 })
+    play(t, 'fold')
+    expect(t.sideBetResult?.status).toBe('refunded')
+    expect(second.chips).toBe(secondChipsBefore)
+    expect(t.players.reduce((s, p) => s + p.chips, 0)).toBe(totalMoney)
+  })
+
+  it('plans eliminated bot side bets opposing a human bet using public info only', () => {
+    const t = new Table({ ...DEFAULT_RULES, sevenTwoBounty: 0, squidGame: false, stack: 1000, big: 20 })
+    const h = t.add({ name: '玩家', joker: 'classic' })
+    const b1 = t.add({ name: '黑桃七', joker: 'spade' }, true)
+    t.add({ name: '月光', joker: 'moon' }, true)
+    t.add({ name: '大橘', joker: 'honey' }, true)
+    t.start()
+    while (t.players.filter((p) => !p.folded).length > 2) {
+      if (t.actor === h.seat || t.actor === b1.seat) play(t, 'fold')
+      else play(t, 'call')
+    }
+    if (!h.folded) play(t, 'fold')
+    const liveTargets = t.players.filter((p) => !p.folded)
+    t.placeSideBet(h, liveTargets[0].id, 20)
+    const actions = planBotSideBets(t, 'humanBet', () => 0.1)
+    expect(actions[0]).toMatchObject({ kind: 'sideBet', targetId: liveTargets[1].id })
+    expect(applyBotSocialAction(t, actions[0])).toBe(true)
+    expect(t.sideBets).toHaveLength(2)
   })
 })

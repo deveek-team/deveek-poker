@@ -74,3 +74,44 @@
     flex-shrink: 0;
   }
 }
+
+/* Squid Chip Stack right before regular ChipStack (unified chip scale, no separate number) */
+.chip-stack.squid-stack {
+  flex-shrink: 0;
+  margin-right: 1px;
+}
+.chip-stack.squid-stack[data-cols='1'] {
+  width: 1.2em;
+}
+.chip-stack.squid-stack[data-cols='2'] {
+  width: 2.25em;
+}
+.chip-stack.squid-stack[data-cols='3'] {
+  width: 3.3em;
+}
+.squid-debt-pill {
+  justify-self: center;
+  margin-top: 2px;
+  padding: 1px 5px;
+  font-family: var(--amount);
+  font-size: 0.76em;
+  line-height: 1.1;
+  color: #fff2f2;
+  background: #c92642;
+  clip-path: var(--px-clip-xs);
+  white-space: nowrap;
+}
+@media (max-height: 560px) {
+  .player-data .chip-stack.squid-stack[data-cols='1'] {
+    width: 0.88em;
+  }
+  .player-data .chip-stack.squid-stack[data-cols='2'] {
+    width: 1.6em;
+  }
+  .player-data .chip-stack.squid-stack[data-cols='3'] {
+    width: 2.35em;
+  }
+  .player-data .balance:has(.squid-stack) .chip-stack:not(.squid-stack):not([data-amount='0']) {
+    width: 2.05em;
+  }
+}

@@ -8,7 +8,7 @@
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  width: 356px;
+  width: 372px;
   max-height: calc(100dvh - var(--top) - 70px);
   overflow: hidden;
   padding: 11px;
@@ -40,10 +40,16 @@
   color: var(--gold);
   line-height: 1.1;
 }
+.emote-heading > span {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 .emote-tabs {
   display: flex;
   align-items: center;
   gap: 3px;
+  flex-wrap: nowrap;
+  min-width: 0;
 }
 .emote-tabs button {
   padding: 3px 6px;
@@ -52,6 +58,7 @@
   color: #b9d2d2;
   font-size: 12px;
   line-height: 1.1;
+  white-space: nowrap;
   transition: background 100ms ease, color 100ms ease;
 }
 .emote-tabs button:hover {
@@ -291,20 +298,27 @@ dialog.chat-dialog {
 .emote-sprite[data-emote='run'] img,
 .emote-sprite[data-emote='laugh'] img,
 .emote-sprite[data-emote='party'] img,
-.emote-sprite[data-emote='rage'] img {
+.emote-sprite[data-emote='rage'] img,
+.emote-sprite[data-emote='capy-rage'] img {
   animation-duration: 1320ms;
 }
 .emote-sprite[data-emote='cry'] img,
 .emote-sprite[data-emote='rich'] img,
 .emote-sprite[data-emote='money'] img,
 .emote-sprite[data-emote='lucky'] img,
-.emote-sprite[data-emote='chick'] img {
+.emote-sprite[data-emote='chick'] img,
+.emote-sprite[data-emote='capy-jester'] img,
+.emote-sprite[data-emote='capy-chef'] img,
+.emote-sprite[data-emote='capy-frog'] img,
+.emote-sprite[data-emote='capy-rich'] img,
+.emote-sprite[data-emote='capy-cry'] img {
   animation-duration: 1520ms;
 }
 .emote-sprite[data-emote='sleep'] img,
 .emote-sprite[data-emote='tea'] img,
 .emote-sprite[data-emote='ghost'] img,
-.emote-sprite[data-emote='ufo'] img {
+.emote-sprite[data-emote='ufo'] img,
+.emote-sprite[data-emote='capy-sleep'] img {
   animation-duration: 2100ms;
 }
 /* In reduced-motion (.still), freeze directly on each emote's peak readable climax frame. */
@@ -315,7 +329,10 @@ dialog.chat-dialog {
 .still .emote-sprite[data-emote='kiss'] img,
 .still .emote-sprite[data-emote='cheers'] img,
 .still .emote-sprite[data-emote='magic'] img,
-.still .emote-sprite[data-emote='ufo'] img {
+.still .emote-sprite[data-emote='ufo'] img,
+.still .emote-sprite[data-emote='capy-jester'] img,
+.still .emote-sprite[data-emote='capy-stack'] img,
+.still .emote-sprite[data-emote='capy-wizard'] img {
   transform: translateX(-37.5%);
 }
 .still .emote-sprite[data-emote='spotlight'] img,
@@ -325,11 +342,16 @@ dialog.chat-dialog {
 .still .emote-sprite[data-emote='rage'] img,
 .still .emote-sprite[data-emote='shock'] img,
 .still .emote-sprite[data-emote='pray'] img,
-.still .emote-sprite[data-emote='lucky'] img {
+.still .emote-sprite[data-emote='lucky'] img,
+.still .emote-sprite[data-emote='capy-chef'] img,
+.still .emote-sprite[data-emote='capy-rich'] img,
+.still .emote-sprite[data-emote='capy-rage'] img,
+.still .emote-sprite[data-emote='capy-cry'] img {
   transform: translateX(-25%);
 }
 .still .emote-sprite[data-emote='allin'] img,
-.still .emote-sprite[data-emote='chick'] img {
+.still .emote-sprite[data-emote='chick'] img,
+.still .emote-sprite[data-emote='capy-frog'] img {
   transform: translateX(-18.75%);
 }
 .still .emote-sprite[data-emote='gg'] img,
@@ -340,7 +362,11 @@ dialog.chat-dialog {
 .still .emote-sprite[data-emote='sleep'] img,
 .still .emote-sprite[data-emote='clown'] img,
 .still .emote-sprite[data-emote='ghost'] img,
-.still .emote-sprite[data-emote='tea'] img {
+.still .emote-sprite[data-emote='tea'] img,
+.still .emote-sprite[data-emote='capy-chill'] img,
+.still .emote-sprite[data-emote='capy-bath'] img,
+.still .emote-sprite[data-emote='capy-king'] img,
+.still .emote-sprite[data-emote='capy-sleep'] img {
   transform: translateX(-50%);
 }
 @keyframes emote-frames {
@@ -386,28 +412,36 @@ dialog.chat-dialog {
 .emote-bubble[data-emote='ghost'],
 .emote-bubble[data-emote='void'],
 .emote-bubble[data-emote='magic'],
-.emote-bubble[data-emote='sleep'] {
+.emote-bubble[data-emote='sleep'],
+.emote-bubble[data-emote='capy-wizard'],
+.emote-bubble[data-emote='capy-sleep'] {
   --bubble-accent: #b79cff;
 }
 .emote-bubble[data-emote='catch'],
 .emote-bubble[data-emote='flip'],
 .emote-bubble[data-emote='rage'],
 .emote-bubble[data-emote='clown'],
-.emote-bubble[data-emote='shock'] {
+.emote-bubble[data-emote='shock'],
+.emote-bubble[data-emote='capy-jester'],
+.emote-bubble[data-emote='capy-rage'] {
   --bubble-accent: #ff6b7a;
 }
 .emote-bubble[data-emote='spotlight'],
 .emote-bubble[data-emote='cry'],
 .emote-bubble[data-emote='sweat'],
 .emote-bubble[data-emote='frozen'],
-.emote-bubble[data-emote='blue'] {
+.emote-bubble[data-emote='blue'],
+.emote-bubble[data-emote='capy-bath'],
+.emote-bubble[data-emote='capy-cry'] {
   --bubble-accent: #6ec6ff;
 }
 .emote-bubble[data-emote='allin'],
 .emote-bubble[data-emote='cook'],
 .emote-bubble[data-emote='bonk'],
 .emote-bubble[data-emote='run'],
-.emote-bubble[data-emote='flex'] {
+.emote-bubble[data-emote='flex'],
+.emote-bubble[data-emote='capy-stack'],
+.emote-bubble[data-emote='capy-chef'] {
   --bubble-accent: #ff8c42;
 }
 .emote-bubble[data-emote='rich'],
@@ -415,7 +449,9 @@ dialog.chat-dialog {
 .emote-bubble[data-emote='king'],
 .emote-bubble[data-emote='cheers'],
 .emote-bubble[data-emote='chick'],
-.emote-bubble[data-emote='dizzy'] {
+.emote-bubble[data-emote='dizzy'],
+.emote-bubble[data-emote='capy-king'],
+.emote-bubble[data-emote='capy-rich'] {
   --bubble-accent: #ffe047;
 }
 .emote-bubble[data-emote='gg'],
@@ -429,7 +465,9 @@ dialog.chat-dialog {
 .emote-bubble[data-emote='lucky'],
 .emote-bubble[data-emote='tea'],
 .emote-bubble[data-emote='ufo'],
-.emote-bubble[data-emote='money'] {
+.emote-bubble[data-emote='money'],
+.emote-bubble[data-emote='capy-chill'],
+.emote-bubble[data-emote='capy-frog'] {
   --bubble-accent: #46efad;
 }
 .emote-bubble-float {
@@ -680,7 +718,7 @@ dialog.chat-dialog {
 }
 @media (max-height: 560px) {
   .emote-popover {
-    width: 300px;
+    width: 318px;
     padding: 8px;
     top: calc(100% + 5px);
     max-height: calc(100dvh - var(--top) - 52px);
@@ -692,8 +730,11 @@ dialog.chat-dialog {
   .emote-heading {
     font-size: 12px;
   }
+  .emote-tabs {
+    gap: 2px;
+  }
   .emote-tabs button {
-    padding: 2px 5px;
+    padding: 2px 4px;
     font-size: 11px;
   }
   .emote-grid {

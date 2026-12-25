@@ -4,6 +4,7 @@ import { BOT_THINK_MS, playBot } from '@deveek/poker-engine/bots'
 import {
   applyBotSocialAction,
   planAllInReaction,
+  planBotSideBets,
   planPeekResponse,
   planResultReactions,
   planSlowTurnNudge,
@@ -28,8 +29,11 @@ export function openPractice(
   publish: (s: Snapshot) => void,
   notice: (text: string) => void,
   sevenTwoBounty: SevenTwoBounty = DEFAULT_RULES.sevenTwoBounty,
+  squidGame: boolean = DEFAULT_RULES.squidGame,
 ) {
-  const table = new Table(RulesSchema.parse({ ...DEFAULT_RULES, limit: seats, stack: 2000, sevenTwoBounty }))
+  const table = new Table(
+    RulesSchema.parse({ ...DEFAULT_RULES, limit: seats, stack: 2000, sevenTwoBounty, squidGame }),
+  )
   const me = table.add(profile)
   let rebuy: RebuyRequest | undefined
   let scheduled = -1
@@ -67,10 +71,12 @@ export function openPractice(
       const p = table.current
       if (closed) return
       const prevHeat = p?.heat
+      const wasFolded = p?.folded
       if (table.nextHandDelayMs) table.start()
       else if (p?.bot) playBot(table)
       else if (p) table.timeout()
       if (p && prevHeat !== 'allin' && p.heat === 'allin') scheduleSocial(planAllInReaction(table, p))
+      if (p && !wasFolded && p.folded) scheduleSocial(planBotSideBets(table, 'fold'))
       update()
     }, pending)
     const p = table.current
@@ -172,8 +178,11 @@ export function openPractice(
           const target = table.players.find((q) => q.id === cmd.to)
           const pendingReq = target?.bot ? table.view(target.seat).peekRequests?.find((r) => r.fromId === me.id) : undefined
           if (pendingReq) scheduleSocial(planPeekResponse(table, pendingReq))
-        } else if (cmd.op === 'move' && prevHeat !== 'allin' && me.heat === 'allin') {
-          scheduleSocial(planAllInReaction(table, me))
+        } else if (cmd.op === 'sideBet') {
+          scheduleSocial(planBotSideBets(table, 'humanBet'))
+        } else if (cmd.op === 'move') {
+          if (prevHeat !== 'allin' && me.heat === 'allin') scheduleSocial(planAllInReaction(table, me))
+          if (cmd.move.type === 'fold') scheduleSocial(planBotSideBets(table, 'fold'))
         }
       }
     } catch (e) {

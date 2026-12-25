@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync, preload } from 'react-dom'
-import { Bot, Eye, Flame, Gift, Rabbit, Sparkles, WifiOff, Zap } from 'lucide-react'
+import { Bot, Dices, Eye, Flame, Gift, Rabbit, Sparkles, WifiOff, Zap } from 'lucide-react'
 import { gsap } from 'gsap'
 import {
   DEFAULT_JOKER,
@@ -22,7 +22,7 @@ import type { TableMusic } from './music-tracks'
 import { TurnFuse } from './TurnFuse'
 import { Actions } from './Actions'
 import { MyChips } from './Rebuy'
-import { ChipStack, ChipBreakdown } from './ChipStack'
+import { ChipStack, ChipBreakdown, SquidDebtBadge, SquidStack } from './ChipStack'
 import { canGift, GiftDialog } from './GiftChips'
 import { ThrowMenu } from './ThrowItems'
 import { EmoteMenu, PlayerSpeechBubble } from './Emotes'
@@ -106,35 +106,93 @@ function revealBoard(
   return sequence
 }
 
-function DealerSeal() {
-  return (
-    <svg className="dealer-seal" viewBox="0 0 24 24" role="img" aria-label="庄家" fill="currentColor">
-      <title>庄家</title>
-      <circle cx="12" cy="12" r="12" fill="#122535" />
-      <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" strokeWidth="2" />
-      <path d="M11 2h2v3h-2zM11 19h2v3h-2zM2 11h3v2H2zM19 11h3v2h-3z" />
-      <path fillRule="evenodd" d="M8 7h6v1h1v1h1v6h-1v1h-1v1H8zM11 9v6h2v-1h1v-4h-1V9z" />
-    </svg>
-  )
-}
-
-function CrownSeal() {
-  return (
-    <svg className="aura-crown" viewBox="0 0 18 14" role="img" aria-label="筹码领跑" shapeRendering="crispEdges">
-      <title>筹码王</title>
-      <path d="M1 3h2v2h2V2h2V1h4v1h2v3h2V3h2v9H1z" fill="#181224" />
-      <path d="M2 4h1v3h3V3h1V2h4v1h1v4h3V4h1v7H2z" fill="#ffd24a" />
-      <rect x="2" y="9" width="14" height="2" fill="#e59324" />
-      <rect x="8" y="4" width="2" height="2" fill="#fff7cc" />
-      <rect x="8" y="8" width="2" height="2" fill="#ff4757" />
-    </svg>
-  )
-}
-
-function TiltCloud({ shifted }: { shifted?: boolean }) {
+function DealerSeal({ staticView }: { staticView?: boolean }) {
+  const clipId = useId()
   return (
     <svg
-      className={'aura-tilt' + (shifted ? ' shifted' : '')}
+      className={'dealer-seal' + (staticView ? ' is-static' : '')}
+      viewBox="0 0 26 26"
+      role="img"
+      aria-label="庄家"
+      shapeRendering="crispEdges"
+    >
+      <title>庄家</title>
+      <defs>
+        <clipPath id={clipId}>
+          <rect x="3" y="3" width="20" height="20" />
+        </clipPath>
+      </defs>
+      <g className="dealer-seal-core">
+        <g fill="#1c060e">
+          <rect x="9" y="1" width="8" height="24" />
+          <rect x="6" y="2" width="14" height="22" />
+          <rect x="4" y="4" width="18" height="18" />
+          <rect x="2" y="6" width="22" height="14" />
+          <rect x="1" y="9" width="24" height="8" />
+          <rect x="3" y="5" width="2" height="2" />
+          <rect x="21" y="17" width="3" height="3" />
+        </g>
+        <g fill="#c91c34">
+          <rect x="9" y="2" width="8" height="22" />
+          <rect x="6" y="3" width="14" height="20" />
+          <rect x="4" y="5" width="18" height="16" />
+          <rect x="3" y="6" width="20" height="14" />
+          <rect x="2" y="9" width="22" height="8" />
+          <rect x="21" y="18" width="2" height="1" />
+        </g>
+        <g fill="#ef4657">
+          <rect x="9" y="2" width="8" height="2" />
+          <rect x="6" y="3" width="5" height="2" />
+          <rect x="4" y="5" width="3" height="3" />
+          <rect x="3" y="7" width="2" height="5" />
+          <rect x="2" y="9" width="2" height="5" />
+        </g>
+        <rect x="9" y="3" width="5" height="1" fill="#ff9ca6" />
+        <rect x="6" y="4" width="2" height="1" fill="#ff9ca6" />
+        <rect x="4" y="6" width="1" height="2" fill="#ff8f9b" />
+        <g fill="#7d0d21">
+          <rect x="9" y="22" width="8" height="2" />
+          <rect x="15" y="21" width="5" height="2" />
+          <rect x="19" y="18" width="3" height="3" />
+          <rect x="21" y="14" width="2" height="5" />
+          <rect x="22" y="12" width="2" height="5" />
+        </g>
+        <rect x="15" y="23" width="4" height="1" fill="#590817" />
+        <g fill="#9e1227">
+          <rect x="9" y="5" width="8" height="16" />
+          <rect x="7" y="6" width="12" height="14" />
+          <rect x="6" y="7" width="14" height="12" />
+          <rect x="5" y="9" width="16" height="8" />
+        </g>
+        <g fill="#5c0818">
+          <rect x="9" y="5" width="8" height="1" />
+          <rect x="7" y="6" width="3" height="1" />
+          <rect x="6" y="7" width="2" height="2" />
+          <rect x="5" y="9" width="1" height="6" />
+        </g>
+        <g fill="#e63748">
+          <rect x="10" y="20" width="7" height="1" />
+          <rect x="16" y="19" width="3" height="1" />
+          <rect x="18" y="17" width="2" height="2" />
+          <rect x="20" y="11" width="1" height="6" />
+        </g>
+        <path d="M10 9h5v1h1v1h1v5h-1v1h-1v1h-5zm2 2v5h2v-1h1v-3h-1v-1z" fill="#540715" fillRule="evenodd" />
+        <path d="M9 8h5v1h1v1h1v5h-1v1h-1v1H9zm2 2v5h2v-1h1v-3h-1v-1z" fill="#ffcbd2" fillRule="evenodd" />
+        <rect x="9" y="8" width="5" height="1" fill="#fff2f4" />
+        <rect x="9" y="9" width="1" height="7" fill="#ffe6ea" />
+        <rect x="10" y="16" width="4" height="1" fill="#e6919e" />
+        <g clipPath={`url(#${clipId})`}>
+          <path className="dealer-seal-sheen" d="M2 14L14 2h3L2 17z" fill="#ffffff" />
+        </g>
+      </g>
+    </svg>
+  )
+}
+
+function TiltCloud() {
+  return (
+    <svg
+      className="aura-tilt"
       viewBox="0 0 22 18"
       role="img"
       aria-label="上头中"
@@ -228,7 +286,7 @@ function PeekRequestDock({
                 disabled={busy}
                 onClick={() => send({ op: 'respondPeek', id: req.id, decision: 'always' })}
               >
-                以后都同意
+                总是
               </button>
             </div>
           </div>
@@ -285,15 +343,17 @@ function Seat({
   const postedBlind = p.last.startsWith('小盲 ') || p.last.startsWith('大盲 ')
   const showdown = done && p.rank !== undefined && p.status !== 'folded'
   const revealed = !own && p.cards.length > 0
-  const showHotAura = (p.aura === 'hot' || p.aura === 'blazing') && heat !== 'allin'
+  const streakCount = p.winStreak ?? 0
+  const foilTier = streakCount >= 3 ? 'blazing' : p.leader ? 'leader' : undefined
+  const showBlazeEmbers = foilTier === 'blazing' && heat !== 'allin'
   const badge = !runoutEquity && (!done || p.away) && !own && !acting && status && status !== '弃牌' && (
     <span className={'last' + (revealed ? ' reveal-action' : '')}>
       {status}
     </span>
   )
   const auraSummary = [
-    p.leader && '筹码领跑',
-    p.winStreak && p.winStreak >= 2 && `${p.winStreak} 连胜手热`,
+    p.leader && '筹码第一（金箔）',
+    streakCount >= 3 && `${streakCount} 连胜（鎏金炽燃）`,
     p.aura === 'tilt' && '刚遭重创 · 上头中',
   ].filter(Boolean).join(' · ')
   const profile = {
@@ -332,28 +392,36 @@ function Seat({
         data-leader={p.leader ? 'true' : undefined}
       >
         <Hand className="seat-hand" {...(own && profile)}>
-          <div className="portrait">
-            {showHotAura && (
-              <div className="joker-aura" data-aura={p.aura} aria-hidden="true">
-                <i /><i /><i /><i />
-              </div>
-            )}
+          <div className="portrait" data-foil={foilTier}>
+            {foilTier === 'blazing' && <div className="foil-halo" aria-hidden="true" />}
             {heat && <JokerHeat key={'heat-' + v.hand} heat={heat} />}
             <div className="joker-art" data-action={effect?.kind} key={'art-' + (effect?.turn ?? 'idle')}>
               <Avatar id={p.joker} />
               {fire ? <JokerAction kind="allin" fire={fire} /> :
                 effect && effect.kind !== 'allin' && <JokerAction kind={effect.kind} />}
             </div>
+            {foilTier && <div className="joker-foil" data-tier={foilTier} aria-hidden="true" />}
+            {foilTier === 'blazing' && <div className="foil-rim" aria-hidden="true" />}
+            {foilTier && (
+              <div className="foil-sparkles" data-tier={foilTier} aria-hidden="true">
+                <i className="sp sp1" /><i className="sp sp2" />
+                {foilTier === 'blazing' && (
+                  <>
+                    <i className="sp sp3" /><i className="sp sp4" />
+                    <i className="sp sp5" /><i className="sp sp6" />
+                  </>
+                )}
+              </div>
+            )}
+            {showBlazeEmbers && (
+              <div className="foil-embers" aria-hidden="true">
+                <i /><i /><i /><i /><i /><i />
+              </div>
+            )}
             {!revealed && badge}
             {runoutEquity && <RunoutEquityBadge pct={runoutEquity.pct} outs={runoutEquity.outs} />}
-            {p.leader && <CrownSeal />}
-            {p.aura === 'tilt' && <TiltCloud shifted={p.leader} />}
-            {p.winStreak !== undefined && p.winStreak >= 2 && !runoutEquity && (
-              <span className="streak-pip" data-blazing={p.winStreak >= 3 || undefined} aria-label={`${p.winStreak} 连胜`}>
-                {p.winStreak}连
-              </span>
-            )}
-            {dealer && <DealerSeal />}
+            {p.aura === 'tilt' && <TiltCloud />}
+            {dealer && <DealerSeal key={'dealer-' + v.hand} />}
             <PlayerSpeechBubble p={p} v={v} motion={motion} />
           </div>
           {revealed && (
@@ -382,12 +450,14 @@ function Seat({
             {!p.online ? <WifiOff /> : p.bot ? <Bot /> : null}
             {own ? '我' : p.name}
           </div>
-          {own ? <MyChips v={v} chips={p.chips} send={send} open={openRebuy} /> : (
+          {own ? <MyChips v={v} chips={p.chips} squids={p.squids} send={send} open={openRebuy} /> : (
             <div className="balance chip-balance">
+              {Boolean(p.squids) && <SquidStack count={p.squids!} />}
               <ChipStack amount={p.chips} />
               {fmt(p.chips)}
             </div>
           )}
+          <SquidDebtBadge debt={p.squidDebt} />
           {revealed && badge}
           {!own && !done && p.status !== 'waiting' && <Wager player={p} showCheck={!acting} />}
         </div>
@@ -398,47 +468,49 @@ function Seat({
           {own && !v.draft && <EmoteMenu v={v} send={send} close={() => setInspect(false)} />}
           {p.peekState && (
             <div className="peek-modal-control">
-              {p.peekState === 'canRequest' ? (
+              {p.peekState === 'canRequest' || p.peekState === 'canInstant' ? (
                 <button
                   type="button"
-                  className="block blue"
+                  className={'block ' + (p.peekState === 'canInstant' ? 'green' : 'blue')}
                   onClick={() => {
                     setInspect(false)
                     send({ op: 'requestPeek', hand: v.hand, to: p.id })
                   }}
                 >
-                  <Eye /> 申请查看手牌
+                  <Eye /> {p.peekState === 'canInstant' ? '直接看牌（总是同意）' : '申请查看手牌'}
                 </button>
               ) : (
                 <span className={'peek-modal-note is-' + p.peekState}>
                   <Eye aria-hidden="true" />
-                  {p.peekState === 'pending'
-                    ? '已发送看牌申请，等待对方同意…'
-                    : p.peekState === 'rejected'
-                      ? '对方本手已拒绝看牌申请'
-                      : p.peekState === 'always'
-                        ? '对方已默认允许你看牌'
-                        : '已获准查看对方本手手牌'}
+                  {p.peekState === 'lockedByBet'
+                    ? '已参与本手外围对赌，不可再看牌'
+                    : p.peekState === 'pending'
+                      ? '已发送看牌申请，等待对方同意…'
+                      : p.peekState === 'rejected'
+                        ? '对方本手已拒绝看牌申请'
+                        : p.peekState === 'always'
+                          ? '对方已设总是同意'
+                          : '已获准查看对方本手手牌'}
                 </span>
               )}
             </div>
           )}
           {p.peekAlwaysGranted && (
             <div className="field-row peek-always-row">
-              <span>已默认允许对方看牌</span>
+              <span>已设总是允许对方看牌</span>
               <button
                 type="button"
                 className="peek-revoke"
                 onClick={() => send({ op: 'revokePeekAlways', viewerId: p.id })}
               >
-                取消默认
+                取消总是
               </button>
             </div>
           )}
           <div className="seat-detail">
             <div className="seat-detail-art">
               <Avatar id={p.joker} />
-              {dealer && <DealerSeal />}
+              {dealer && <DealerSeal staticView />}
             </div>
             <span>{jokerOf(p.joker).name}</span>
           </div>
@@ -459,6 +531,15 @@ function Seat({
             <b>{fmt(p.chips)}</b>
           </div>
           <ChipBreakdown amount={p.chips} />
+          {(p.squids || p.squidDebt) ? (
+            <div className="field-row">
+              <span>鱿鱼游戏</span>
+              <b>
+                {p.squids ? `${p.squids} 只（${fmt(p.squids * v.rules.big)}）` : '0 只'}
+                {p.squidDebt ? ` · 欠 ${fmt(p.squidDebt)}` : ''}
+              </b>
+            </div>
+          ) : null}
           {!done && (
             <div className="field-row">
               <span>本轮已押</span>
@@ -645,9 +726,13 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
         p={pendingRunout ? {
           ...p,
           cards: runoutContender ? p.cards : (prevSeat?.cards ?? []),
-          chips: p.chips - p.won - (p.bountyNet ?? 0),
+          chips: p.chips - p.won - (p.bountyNet ?? 0) - (p.squidNet ?? 0) - (p.sideBetNet ?? 0),
           won: 0,
           bountyNet: undefined,
+          squidNet: undefined,
+          sideBetNet: undefined,
+          squids: prevSeat?.squids,
+          squidDebt: prevSeat?.squidDebt,
           rank: undefined,
           leader: prevSeat?.leader,
           aura: prevSeat?.aura,
@@ -674,6 +759,8 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
   const effects = useRef<gsap.Context | undefined>(undefined)
   const paidHand = useRef(done ? v.hand : -1)
   const paidBountyHand = useRef(done && v.bounty ? v.hand : -1)
+  const paidSquidHand = useRef(done && v.squidSettlement ? v.hand : -1)
+  const paidRepayId = useRef(v.squidRepayment?.id ?? 0)
   const highlightedHand = useRef(done && v.highlight ? v.hand : -1)
   const rabbitSoundHand = useRef(done && v.rabbitBoard?.length ? v.hand : -1)
   const previousTable = useRef<ClientSnapshot | undefined>(undefined)
@@ -737,6 +824,54 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
     })
     showChipDeltas(root, deltaItems, true)
   }, [settled, v.hand, v.bounty, motion])
+  useLayoutEffect(() => {
+    if (!settled || !v.squidSettlement || paidSquidHand.current === v.hand) return
+    paidSquidHand.current = v.hand
+    const root = rail.current
+    if (!root || v.squidSettlement.totalPaid <= 0) return
+    const loserBal = chipBalance(root, v.squidSettlement.loserId)
+    if (!loserBal) return
+    if (!motion) {
+      playChipTransferSound()
+      return
+    }
+    const origin = root.getBoundingClientRect()
+    const fromRect = chipAnchorRect(loserBal)
+    for (const tr of v.squidSettlement.transfers) {
+      if (tr.paid <= 0) continue
+      const toBal = chipBalance(root, tr.toId)
+      if (!toBal) continue
+      flyChips(root, fromRect, chipAnchorRect(toBal), 'gift', tr.paid, 0.2, origin)
+    }
+  }, [settled, v.hand, v.squidSettlement, motion])
+  useLayoutEffect(() => {
+    const rep = v.squidRepayment
+    if (!rep || rep.id <= paidRepayId.current) return
+    paidRepayId.current = rep.id
+    const root = rail.current
+    if (!root) return
+    const fromBal = chipBalance(root, rep.fromId)
+    if (!fromBal) return
+    const deltas: ChipDeltaItem[] = [{ balance: fromBal, amount: -rep.total }]
+    if (!motion) {
+      playChipTransferSound()
+      for (const tr of rep.transfers) {
+        const toBal = chipBalance(root, tr.toId)
+        if (toBal) deltas.push({ balance: toBal, amount: tr.amount })
+      }
+      showChipDeltas(root, deltas, false)
+      return
+    }
+    const origin = root.getBoundingClientRect()
+    const fromRect = chipAnchorRect(fromBal)
+    for (const tr of rep.transfers) {
+      const toBal = chipBalance(root, tr.toId)
+      if (!toBal) continue
+      const arrival = flyChips(root, fromRect, chipAnchorRect(toBal), 'gift', tr.amount, 0.05, origin)
+      deltas.push({ balance: toBal, amount: tr.amount, delay: arrival })
+    }
+    showChipDeltas(root, deltas, true)
+  }, [v.squidRepayment, motion])
   useLayoutEffect(() => {
     const prev = previousTable.current
     previousTable.current = v
@@ -962,6 +1097,12 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
             <div className="information" inert={settling} style={settling ? { visibility: 'hidden' } : undefined}>
               {v.bet > 0 && <span>当前注额 {fmt(v.bet)}</span>}
               <RoundBets key={settling ? 'runout' : 'live'} v={pendingRunout ?? v} />
+              {v.sideBets && v.sideBets.length > 0 && (
+                <span className="sidebet-live-pill">
+                  <Dices aria-hidden="true" />
+                  外围池 {fmt(v.sideBets.reduce((s, b) => s + b.amount, 0))}
+                </span>
+              )}
             </div>
           )}
           {settled && (v.canRabbitHunt || v.rabbitBoard?.length) && (
@@ -971,6 +1112,30 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
                   <Sparkles aria-hidden="true" />
                   <strong>7-2 赏金</strong>
                   <span>{v.bounty.winnerName} +{fmt(v.bounty.total)}</span>
+                </div>
+              )}
+              {v.squidSettlement && (
+                <div className="table-callout inline-callout" data-kind="squid" role="status" key={'squid-' + v.hand}>
+                  <Sparkles aria-hidden="true" />
+                  <strong>鱿鱼结算</strong>
+                  <span>
+                    {v.squidSettlement.loserName} 赔 {fmt(v.squidSettlement.totalPaid)}
+                    {v.squidSettlement.unpaid > 0 ? `（欠 ${fmt(v.squidSettlement.unpaid)}）` : ''}
+                  </span>
+                </div>
+              )}
+              {v.sideBetResult && (
+                <div className="table-callout inline-callout" data-kind="sidebet" role="status" key={'sb-' + v.hand}>
+                  <Dices aria-hidden="true" />
+                  <strong>{v.sideBetResult.status === 'refunded' ? '外围退回' : '外围开奖'}</strong>
+                  <span>
+                    {v.sideBetResult.status === 'refunded'
+                      ? v.sideBetResult.reason
+                      : v.sideBetResult.payouts
+                          .filter((p) => p.net > 0)
+                          .map((p) => `${p.name} +${fmt(p.net)}`)
+                          .join('、') || `池 ${fmt(v.sideBetResult.totalPool)}`}
+                  </span>
                 </div>
               )}
               {v.canRabbitHunt ? (
@@ -993,13 +1158,39 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
               )}
             </div>
           )}
-          {settled && !(v.canRabbitHunt || v.rabbitBoard?.length) && (activeHighlight || v.bounty) && (
+          {settled &&
+            !(v.canRabbitHunt || v.rabbitBoard?.length) &&
+            (activeHighlight || v.bounty || v.squidSettlement || v.sideBetResult) && (
             <div className="table-banners" aria-live="polite">
               {v.bounty && (
                 <div className="table-callout" data-kind="bounty" role="status" key={'bounty-' + v.hand}>
                   <Sparkles aria-hidden="true" />
                   <strong>7-2 赏金</strong>
                   <span>{v.bounty.winnerName} +{fmt(v.bounty.total)}</span>
+                </div>
+              )}
+              {v.squidSettlement && (
+                <div className="table-callout" data-kind="squid" role="status" key={'squid-' + v.hand}>
+                  <Sparkles aria-hidden="true" />
+                  <strong>鱿鱼结算</strong>
+                  <span>
+                    {v.squidSettlement.loserName} 落单赔付 {fmt(v.squidSettlement.totalPaid)}
+                    {v.squidSettlement.unpaid > 0 ? `（欠 ${fmt(v.squidSettlement.unpaid)}）` : ''}
+                  </span>
+                </div>
+              )}
+              {v.sideBetResult && (
+                <div className="table-callout" data-kind="sidebet" role="status" key={'sb-' + v.hand}>
+                  <Dices aria-hidden="true" />
+                  <strong>{v.sideBetResult.status === 'refunded' ? '外围退回' : '外围开奖'}</strong>
+                  <span>
+                    {v.sideBetResult.status === 'refunded'
+                      ? v.sideBetResult.reason
+                      : v.sideBetResult.payouts
+                          .filter((p) => p.net > 0)
+                          .map((p) => `${p.name} +${fmt(p.net)}`)
+                          .join('、') || `彩池 ${fmt(v.sideBetResult.totalPool)}`}
+                  </span>
                 </div>
               )}
               {activeHighlight && (

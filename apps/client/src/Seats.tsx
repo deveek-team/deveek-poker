@@ -67,6 +67,7 @@ export function Lobby({ v, send, pending = emptyPending, motion, openRebuy }: {
   const sitOutPending = pending.has('sitOut')
   const nextHandSeconds = pending.value<number>('nextHandSeconds') ?? v.rules.nextHandSeconds
   const sevenTwoBounty = pending.value<number>('sevenTwoBounty') ?? v.rules.sevenTwoBounty
+  const squidGame = pending.value<boolean>('squidGame') ?? v.rules.squidGame
   return (
     <main className="lobby" ref={lobby}>
       <div className="room-heading">
@@ -124,6 +125,22 @@ export function Lobby({ v, send, pending = emptyPending, motion, openRebuy }: {
             </select>
           ) : (
             <b>{v.rules.sevenTwoBounty ? v.rules.sevenTwoBounty + ' BB' : '关闭'}</b>
+          )}
+        </span>
+        <span>
+          鱿鱼{' '}
+          {host && !v.draft ? (
+            <select
+              aria-label="鱿鱼游戏"
+              disabled={roomPending}
+              value={squidGame ? 'on' : 'off'}
+              onChange={(e) => send({ op: 'setSquidGame', enabled: e.currentTarget.value === 'on' })}
+            >
+              <option value="on">开启</option>
+              <option value="off">关闭</option>
+            </select>
+          ) : (
+            <b>{v.rules.squidGame ? '开启' : '关闭'}</b>
           )}
         </span>
       </div>

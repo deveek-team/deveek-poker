@@ -490,14 +490,66 @@
 }
 .dealer-seal {
   position: absolute;
-  top: -3px;
-  right: -5px;
+  top: -5px;
+  right: -6px;
   z-index: 3;
-  width: clamp(15px, 32%, 22px);
+  width: clamp(18px, 34%, 26px);
   aspect-ratio: 1;
-  color: #83ffda;
-  filter: drop-shadow(0 1px 1px #09151d99);
+  overflow: visible;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 2px 1px #12050aa6);
   pointer-events: none;
+}
+.seat-detail-art .dealer-seal {
+  top: -6px;
+  right: -7px;
+  width: clamp(24px, 31%, 36px);
+}
+.dealer-seal:not(.is-static) .dealer-seal-core {
+  transform-origin: 13px 13px;
+  animation: dealer-wax-press 340ms cubic-bezier(0.22, 1.28, 0.36, 1) both;
+}
+.dealer-seal .dealer-seal-sheen {
+  opacity: 0;
+  animation: dealer-wax-sheen 4.4s steps(6, end) infinite;
+}
+.still .dealer-seal .dealer-seal-core,
+.still .dealer-seal .dealer-seal-sheen {
+  animation: none;
+}
+.still .dealer-seal .dealer-seal-sheen {
+  opacity: 0;
+}
+@keyframes dealer-wax-press {
+  0% {
+    transform: scale(1.26);
+    opacity: 0;
+  }
+  48% {
+    transform: scale(0.95);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes dealer-wax-sheen {
+  0%, 66% {
+    transform: translate(-18px, -18px);
+    opacity: 0;
+  }
+  74% {
+    opacity: 0.42;
+  }
+  92% {
+    transform: translate(18px, 18px);
+    opacity: 0.32;
+  }
+  100% {
+    transform: translate(22px, 22px);
+    opacity: 0;
+  }
 }
 .seat-detail,
 .seat-cards {
@@ -1376,11 +1428,11 @@
     font-size: 16px;
   }
   .room-settings {
-    font-size: 13px;
-    gap: 4px 10px;
+    font-size: 12px;
+    gap: 3px 8px;
   }
   .room-settings select {
-    padding: 1px 4px;
+    padding: 1px 3px;
   }
   .lobby-actions .block {
     font-size: var(--button-font);

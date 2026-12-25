@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronsUp, Eye, Lightbulb, Minus, Plus, SlidersHorizontal, StepForward, Undo2, X } from 'lucide-react'
+import { ChevronsUp, Dices, Eye, Lightbulb, Minus, Plus, SlidersHorizontal, StepForward, Undo2, X } from 'lucide-react'
 import {
   DEFAULT_JOKER,
   JOKER_SKILLS,
@@ -7,7 +7,7 @@ import {
   rankLabel,
   type Move,
 } from '@deveek/protocol'
-import { fmt, Face, Modal, Timer } from './common'
+import { Avatar, fmt, Face, Modal, Timer } from './common'
 import { TurnFuse } from './TurnFuse'
 import { previewEffects } from './sound'
 import { ChooseHole } from './Jokers'
@@ -28,6 +28,7 @@ export function Actions({ v, settling = false, send, pending = emptyPending, lea
   const [skillOpen, setSkillOpen] = useState(false)
   const [callOpen, setCallOpen] = useState(false)
   const [gtoOpen, setGtoOpen] = useState(false)
+  const [sideBetOpen, setSideBetOpen] = useState(false)
   const [show, setShow] = useState<0 | 1>()
   const [betSkill, setBetSkill] = useState<'freeze' | 'dare'>()
   const me = v.players.find((p) => p.seat === v.me)!
@@ -128,44 +129,85 @@ export function Actions({ v, settling = false, send, pending = emptyPending, lea
       me.status
     ]
     const peekTargets = v.players.filter((p) => p.seat !== v.me && p.peekState !== undefined)
+    const lockedByBet = peekTargets.some((p) => p.peekState === 'lockedByBet')
+    const mySideBet = v.sideBets?.find((b) => b.bettorId === me.id)
+    const sidePoolTotal = v.sideBets?.reduce((s, b) => s + b.amount, 0) ?? 0
+    const showSideBetBtn = Boolean(v.canSideBet || mySideBet)
+    const hasExtras = peekTargets.length > 0 || showSideBetBtn || v.sideBetBlockedReason === 'peeked'
     return (
-      <div className={'actions waiting' + (peekTargets.length ? ' has-peeks' : '')}>
-        {msg && <span className="waiting-msg">{msg}</span>}
-        {peekTargets.length > 0 && (
-          <div className="peek-bar" role="group" aria-label="申请查看场上玩家手牌">
-            {peekTargets.map((target) => {
-              const reqPending = pending.has('requestPeek:' + target.id)
-              if (target.peekState === 'canRequest') {
-                return (
-                  <button
-                    key={target.id}
-                    type="button"
-                    className="block blue peek-chip"
-                    disabled={reqPending}
-                    data-pending={reqPending || undefined}
-                    onClick={() => send({ op: 'requestPeek', hand: v.hand, to: target.id })}
-                  >
-                    <Eye aria-hidden="true" />
-                    看 {target.name}
-                  </button>
-                )
-              }
-              const label =
-                target.peekState === 'pending'
-                  ? `等 ${target.name} 同意…`
-                  : target.peekState === 'rejected'
-                    ? `${target.name} 已拒`
-                    : `观牌 · ${target.name}`
-              return (
-                <span key={target.id} className={'peek-pill is-' + target.peekState}>
-                  <Eye aria-hidden="true" />
-                  {label}
-                </span>
-              )
-            })}
-          </div>
+      <>
+        <div className={'actions waiting' + (hasExtras ? ' has-peeks' : '')}>
+          {msg && <span className="waiting-msg">{msg}</span>}
+          {hasExtras && (
+            <div className="peek-bar" role="group" aria-label="淘汰互动：外围对赌与申请看牌">
+              {showSideBetBtn && (
+                <button
+                  type="button"
+                  className={'block ' + (mySideBet ? 'green' : 'orange') + ' peek-chip sidebet-trigger'}
+                  disabled={pending.has('sideBet')}
+                  onClick={() => setSideBetOpen(true)}
+                >
+                  <Dices aria-hidden="true" />
+                  {mySideBet
+                    ? `已押 ${mySideBet.targetName} ${fmt(mySideBet.amount)}`
+                    : sidePoolTotal > 0
+                      ? `外围对赌 · 池 ${fmt(sidePoolTotal)}`
+                      : '外围对赌'}
+                </button>
+              )}
+              {v.sideBetBlockedReason === 'peeked' && (
+                <span className="peek-pill is-rejected">已看牌·不可对赌</span>
+              )}
+              {lockedByBet ? (
+                <span className="peek-pill is-rejected">对赌中·不可看牌</span>
+              ) : (
+                peekTargets.map((target) => {
+                  const reqPending = pending.has('requestPeek:' + target.id)
+                  if (target.peekState === 'canRequest' || target.peekState === 'canInstant') {
+                    const instant = target.peekState === 'canInstant'
+                    return (
+                      <button
+                        key={target.id}
+                        type="button"
+                        className={'block ' + (instant ? 'green' : 'blue') + ' peek-chip'}
+                        disabled={reqPending}
+                        data-pending={reqPending || undefined}
+                        title={instant ? '对方已设总是同意，点击立即看牌（本手将不可对赌）' : '发送看牌申请'}
+                        onClick={() => send({ op: 'requestPeek', hand: v.hand, to: target.id })}
+                      >
+                        <Eye aria-hidden="true" />
+                        {instant ? '直接看 ' : '看 '}{target.name}
+                      </button>
+                    )
+                  }
+                  const label =
+                    target.peekState === 'pending'
+                      ? `等 ${target.name} 同意…`
+                      : target.peekState === 'rejected'
+                        ? `${target.name} 已拒`
+                        : `观牌 · ${target.name}`
+                  return (
+                    <span key={target.id} className={'peek-pill is-' + target.peekState}>
+                      <Eye aria-hidden="true" />
+                      {label}
+                    </span>
+                  )
+                })
+              )}
+            </div>
+          )}
+        </div>
+        {sideBetOpen && (v.canSideBet || mySideBet) && (
+          <SideBetModal
+            v={v}
+            me={me}
+            mySideBet={mySideBet}
+            send={send}
+            busy={pending.has('sideBet')}
+            close={() => setSideBetOpen(false)}
+          />
         )}
-      </div>
+      </>
     )
   }
   const { call, minTo, maxTo: regularMax, canRaise } = v.choices
@@ -439,5 +481,133 @@ export function Actions({ v, settling = false, send, pending = emptyPending, lea
         />
       )}
     </>
+  )
+}
+
+function SideBetModal({
+  v,
+  me,
+  mySideBet,
+  send,
+  busy,
+  close,
+}: {
+  v: ClientSnapshot
+  me: ClientSnapshot['players'][number]
+  mySideBet?: NonNullable<ClientSnapshot['sideBets']>[number]
+  send: Send
+  busy: boolean
+  close: () => void
+}) {
+  const liveTargets = v.players.filter(
+    (p) => (p.status === 'playing' || p.status === 'allin') && p.online && p.seat !== v.me,
+  )
+  const minBet = v.rules.big
+  const maxBet = me.chips
+  const [targetId, setTargetId] = useState<number>(
+    () => mySideBet?.targetId ?? liveTargets[0]?.id ?? -1,
+  )
+  const [stake, setStake] = useState<number>(() => Math.min(maxBet, minBet))
+  const selected = liveTargets.find((p) => p.id === targetId) ?? liveTargets[0]
+  const canBetMore = Boolean(v.canSideBet && maxBet >= minBet && selected)
+  const invalid = !canBetMore || !Number.isSafeInteger(stake) || stake < minBet || stake > maxBet
+  const bets = v.sideBets ?? []
+  const poolTotal = bets.reduce((s, b) => s + b.amount, 0)
+  const presets = [1, 2, 5, 10]
+    .map((mult) => ({ label: mult + ' BB', value: mult * minBet }))
+    .filter(({ value }) => value <= maxBet)
+  return (
+    <Modal title="外围对赌" close={close} className="sidebet-modal" small>
+      {bets.length > 0 && (
+        <div className="sidebet-pool">
+          <div className="sidebet-pool-head">
+            <span>当前彩池</span>
+            <b>{fmt(poolTotal)}</b>
+          </div>
+          <ul className="sidebet-pool-list">
+            {bets.map((b) => (
+              <li key={b.id}>
+                <span>{b.bettorName}</span>
+                <em>押 {b.targetName}</em>
+                <b>{fmt(b.amount)}</b>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="sidebet-section">
+        <span>选择你看好赢下本手的玩家</span>
+        <div className="sidebet-targets" role="radiogroup" aria-label="外围押注目标">
+          {liveTargets.map((p) => {
+            const locked = Boolean(mySideBet && mySideBet.targetId !== p.id)
+            const active = selected?.id === p.id
+            return (
+              <button
+                key={p.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                disabled={locked}
+                className={'sidebet-target' + (active ? ' is-selected' : '')}
+                onClick={() => setTargetId(p.id)}
+              >
+                <Avatar id={p.joker} />
+                <span>{p.name}</span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+      {canBetMore ? (
+        <form
+          className="sidebet-form"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (invalid || !selected) return
+            send({ op: 'sideBet', hand: v.hand, target: selected.id, amount: stake })
+            close()
+          }}
+        >
+          <div className="field-row">
+            <span>下注金额（最少 1 BB）</span>
+            <b>可用 {fmt(maxBet)}</b>
+          </div>
+          <div className="sidebet-presets">
+            {presets.map(({ label, value }) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={stake === value}
+                onClick={() => setStake(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="sidebet-input-row">
+            <input
+              type="number"
+              aria-label="外围下注金额"
+              inputMode="numeric"
+              min={minBet}
+              max={maxBet}
+              value={stake || ''}
+              onChange={(e) => setStake(Math.trunc(+e.target.value))}
+            />
+            <button type="submit" className="block orange" disabled={busy || invalid}>
+              <Dices aria-hidden="true" />
+              {mySideBet ? '追加 ' : '押注 '}{fmt(stake || 0)}
+            </button>
+          </div>
+          <p className="sidebet-hint">
+            押中主池赢家按比例瓜分彩池；单边或无人押中自动退回。下注后本手不可看牌。
+          </p>
+        </form>
+      ) : (
+        <p className="sidebet-hint">
+          {maxBet < minBet ? `筹码不足 1 BB（${fmt(minBet)}），暂无法继续加注。` : '当前已封盘。'}
+        </p>
+      )}
+    </Modal>
   )
 }

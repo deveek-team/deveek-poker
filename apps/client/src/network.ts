@@ -155,9 +155,10 @@ function describePending(cmd: Command, prev?: WireSnapshot): PendingDescriptor |
       return {
         scope: 'requestPeek:' + cmd.to,
         target: String(cmd.to),
-        isResolved: (next) =>
-          next.hand !== cmd.hand ||
-          next.players.find((p) => p.id === cmd.to)?.peekState !== 'canRequest',
+        isResolved: (next) => {
+          const st = next.players.find((p) => p.id === cmd.to)?.peekState
+          return next.hand !== cmd.hand || (st !== 'canRequest' && st !== 'canInstant')
+        },
       }
     case 'respondPeek':
       return {
@@ -173,6 +174,24 @@ function describePending(cmd: Command, prev?: WireSnapshot): PendingDescriptor |
         replace: true,
         isResolved: (next) => next.rules.sevenTwoBounty === cmd.bounty || next.phase !== 'waiting',
       }
+    case 'setSquidGame':
+      return {
+        scope: 'squidGame',
+        target: String(cmd.enabled),
+        value: cmd.enabled,
+        replace: true,
+        isResolved: (next) => next.rules.squidGame === cmd.enabled || next.phase !== 'waiting',
+      }
+    case 'sideBet': {
+      const prevAmt = prev?.sideBets?.find((b) => b.bettorSeat === prev.me)?.amount ?? 0
+      return {
+        scope: 'sideBet',
+        target: String(cmd.target),
+        isResolved: (next) =>
+          next.hand !== cmd.hand ||
+          (next.sideBets?.find((b) => b.bettorSeat === next.me)?.amount ?? 0) > prevAmt,
+      }
+    }
     case 'start': {
       const prevPhase = prev?.phase
       const prevHand = prev?.hand
@@ -507,7 +526,14 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
   }
   async function connect(
     options:
-      | { profile: Profile; rules?: Rules; code?: string; practiceSeats?: number; practiceBounty?: SevenTwoBounty }
+      | {
+          profile: Profile
+          rules?: Rules
+          code?: string
+          practiceSeats?: number
+          practiceBounty?: SevenTwoBounty
+          practiceSquidGame?: boolean
+        }
       | { ticket: string },
   ) {
     if (isActive()) return false
@@ -522,7 +548,14 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
       if('practiceSeats' in options && options.practiceSeats !== undefined){
         const {openPractice}=await import('./practice')
         if(generation.current!==op)return false
-        local.current=openPractice(options.profile,options.practiceSeats,publish,notify,options.practiceBounty)
+        local.current=openPractice(
+          options.profile,
+          options.practiceSeats,
+          publish,
+          notify,
+          options.practiceBounty,
+          options.practiceSquidGame,
+        )
         setStatus('playing')
         return true
       }

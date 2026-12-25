@@ -108,15 +108,15 @@ test('player emotes show pixel speech bubbles on joker cards across screens and 
     await expect(page.locator('.game')).toBeVisible()
     await expect(guest.locator('.game')).toBeVisible()
 
-    // Send "偷鸡" via the top-right emote button popover (all 39 pixel emotes, category tabs + quick chat input).
+    // Send "偷鸡" via the top-right emote button popover (all 51 pixel emotes, category tabs + quick chat input).
     await button(page, '发送表情').click()
-    await expect(page.locator('.emote-popover .emote-grid button')).toHaveCount(39)
-    await expect(page.locator('.emote-popover .emote-tabs button')).toHaveText(['全部', '牌桌', '上头', '开心', '萌鸡'])
+    await expect(page.locator('.emote-popover .emote-grid button')).toHaveCount(51)
+    await expect(page.locator('.emote-popover .emote-tabs button')).toHaveText(['全部', '牌桌', '上头', '开心', '萌鸡', '水豚'])
     await expect.poll(() => page.locator('.emote-popover img').evaluateAll(
       els => els.map(el => [(el as HTMLImageElement).naturalWidth, (el as HTMLImageElement).naturalHeight]),
     )).toEqual([
       [96, 24],
-      ...Array.from({ length: 38 }, () => [512, 32]),
+      ...Array.from({ length: 50 }, () => [512, 32]),
     ])
     await expect.poll(() => page.locator('.emote-popover .emote-sprite').evaluateAll(
       els => els.every((el) => {
@@ -124,11 +124,13 @@ test('player emotes show pixel speech bubbles on joker cards across screens and 
         return b.width > 0 && Math.abs(b.width - b.height) < 0.5
       }),
     )).toBe(true)
-    // Category tab filtering works cleanly.
+    // Category tab filtering works cleanly (chicken & capybara tabs).
     await page.locator('.emote-popover .emote-tabs').getByRole('tab', { name: '萌鸡' }).click()
     await expect(page.locator('.emote-popover .emote-grid button')).toHaveCount(11)
+    await page.locator('.emote-popover .emote-tabs').getByRole('tab', { name: '水豚' }).click()
+    await expect(page.locator('.emote-popover .emote-grid button')).toHaveCount(12)
     await page.locator('.emote-popover .emote-tabs').getByRole('tab', { name: '全部' }).click()
-    await expect(page.locator('.emote-popover .emote-grid button')).toHaveCount(39)
+    await expect(page.locator('.emote-popover .emote-grid button')).toHaveCount(51)
     await page.locator('.emote-popover').getByRole('button', { name: '偷鸡' }).click()
     await expect(page.locator('.emote-popover')).toHaveCount(0)
     await expect(page.locator('.my-profile .emote-bubble[data-emote="bluff"]')).toBeVisible()
@@ -185,15 +187,16 @@ test('player emotes show pixel speech bubbles on joker cards across screens and 
     await expect(page.locator('.emote-bubble')).toHaveCount(0, { timeout: 6000 })
     await expect(guest.locator('.emote-bubble')).toHaveCount(0, { timeout: 6000 })
 
-    // Still readable with motion disabled (.still), and test a new emote "梭哈".
+    // Still readable with motion disabled (.still), and test sending a new Capybara emote "小丑豚了".
     await button(page, '游戏设置').click()
     await page.getByLabel('动态效果').uncheck()
     await button(page, '关闭').click()
     await expect(page.locator('.app.still')).toBeVisible()
     await button(page, '发送表情').click()
-    await page.locator('.emote-popover').getByRole('button', { name: '梭哈' }).click()
-    await expect(page.locator('.my-profile .emote-bubble[data-emote="allin"]')).toBeVisible()
-    await expect(page.locator('.my-profile .emote-bubble[data-emote="allin"]')).toHaveCSS('opacity', '1')
+    await page.locator('.emote-popover .emote-tabs').getByRole('tab', { name: '水豚' }).click()
+    await page.locator('.emote-popover').getByRole('button', { name: '小丑豚了' }).click()
+    await expect(page.locator('.my-profile .emote-bubble[data-emote="capy-jester"]')).toBeVisible()
+    await expect(page.locator('.my-profile .emote-bubble[data-emote="capy-jester"]')).toHaveCSS('opacity', '1')
   } finally {
     await guest.close()
   }
@@ -1255,6 +1258,7 @@ test('background music starts on login and keeps its place across screens and to
   await expect(root).toHaveAttribute('data-music-state', 'playing')
 })
 test('cached practice starts offline, settles and accepts a second hand',async({page,context,browserName})=>{
+  test.setTimeout(60_000)
   const sockets:string[]=[]
   page.on('websocket',socket=>sockets.push(socket.url()))
   const origin=createServer(async (req,res)=>{
@@ -1281,7 +1285,7 @@ test('cached practice starts offline, settles and accepts a second hand',async({
     await startPractice(page)
     await expect(page.locator('.inhand .card')).toHaveCount(2)
     await button(page,'弃牌').click()
-    await expect(page.getByRole('timer')).toBeVisible({timeout:20000})
+    await expect(page.getByRole('timer')).toBeVisible({timeout:35000})
     await expect(page.locator('.street')).toContainText('第 2 手', { timeout: 8000 })
     expect(sockets).toEqual([])
     const cachePaths=await page.evaluate(async()=> {
@@ -1906,8 +1910,10 @@ test('rabbit hunt, 7-2 bounty claim, river-kill highlight, and cross-hand auras 
   await claimBtn.click()
   await expect(page.locator('.table-callout[data-kind="bounty"]')).toContainText('7-2 赏金')
   await expect(page.locator('.table-callout[data-kind="bounty"]')).toContainText('+60')
-  // Hero is now chip leader -> golden crown appears on Hero's portrait!
-  await expect(page.locator('.my-profile .aura-crown')).toBeVisible()
+  // Hero is now chip leader -> Balatro Gold Foil appears on Hero's portrait (no crown, no streak seal)!
+  await expect(page.locator('.my-profile .joker-foil[data-tier="leader"]')).toBeVisible()
+  await expect(page.locator('.aura-crown')).toHaveCount(0)
+  await expect(page.locator('.streak-seal')).toHaveCount(0)
 
   await rabbitBtn.click()
   await expect(page.locator('.board .rabbit-card')).toHaveCount(5)
@@ -1943,13 +1949,13 @@ test('eliminated player peek requests support reject, allow, and always auto-rev
     // Both p2 and p3 receive floating non-blocking peek request cards with 3 options.
     await expect(p2.locator('.peek-toast')).toContainText('申请查看你的手牌')
     await expect(p3.locator('.peek-toast')).toContainText('申请查看你的手牌')
-    // p2 clicks 拒绝; p3 clicks 以后都同意.
+    // p2 clicks 拒绝; p3 clicks 总是.
     await p2.locator('.peek-toast').getByRole('button', { name: '拒绝' }).click()
-    await p3.locator('.peek-toast').getByRole('button', { name: '以后都同意' }).click()
+    await p3.locator('.peek-toast').getByRole('button', { name: '总是' }).click()
 
     // Host sees 清风's 2 cards with private 观牌 badge, and 明月 stays rejected & hidden!
     await expect(page.locator('.seat .reveal.is-peeked .face')).toHaveCount(2)
-    await expect(page.locator('.peek-pill.is-rejected')).toContainText('明月 已拒')
+    await expect(page.locator('.peek-bar')).toContainText('明月 已拒')
     // Strict privacy: 明月 must NOT see 清风's cards!
     await expect(p2.locator('.seat .reveal')).toHaveCount(0)
 
@@ -1967,12 +1973,79 @@ test('eliminated player peek requests support reject, allow, and always auto-rev
       }
     }
     await button(page, '弃牌').click()
-    // Because 清风 chose 以后都同意, host AUTOMATICALLY sees 清风's cards with ZERO re-application!
+    // Because 清风 chose 总是, host sees 直接看 清风 (can still side-bet until clicked!)
+    // Clicking 直接看 清风 immediately reveals 清风's cards with ZERO popup on p3!
+    const instantPeek = page.getByRole('button', { name: '直接看 清风', exact: true })
+    await expect(instantPeek).toBeVisible()
+    await instantPeek.click()
     await expect(page.locator('.seat .reveal.is-peeked .face')).toHaveCount(2)
     await expect(p3.locator('.peek-toast')).toHaveCount(0)
     await expect(p2.locator('.seat .reveal')).toHaveCount(0)
+    await expect(page.locator('.peek-bar')).toContainText('已看牌·不可对赌')
   } finally {
     await Promise.all([p2.close(), p3.close()])
+  }
+})
+
+test('squid game stacks squid chips, settles on last zero-squid player, repays debt on rebuy, and supports side betting', async ({ browser, page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  const p2 = await browser.newPage({ viewport: { width: 844, height: 390 } })
+  const p3 = await browser.newPage({ viewport: { width: 844, height: 390 } })
+  const p4 = await browser.newPage({ viewport: { width: 844, height: 390 } })
+  try {
+    // Create room -> verify Squid Game is ON by default!
+    const code = await create(page)
+    await expect(page.getByLabel('鱿鱼游戏')).toHaveValue('on')
+    await page.getByLabel('7-2 赏金').selectOption('0')
+    await join(p2, code, '二号')
+    await join(p3, code, '三号')
+    await join(p4, code, '四号')
+    await button(page, '开始游戏').click()
+
+    // Hand 1: 4 players (0,1,2,3). Dealer=0 -> UTG is seat 3 (四号), then seat 0 (page).
+    // Four folds, then Host folds -> both eliminated and can side-bet against each other!
+    await button(p4, '弃牌').click()
+    await button(page, '弃牌').click()
+
+    // Host opens 外围对赌 modal and bets 60 on 二号.
+    await page.getByRole('button', { name: /外围对赌/ }).click()
+    const sbModal = dialog(page)
+    await expect(sbModal).toBeVisible()
+    await sbModal.getByRole('radio', { name: '二号' }).click()
+    await sbModal.getByLabel('外围下注金额').fill('60')
+    await sbModal.getByRole('button', { name: /押注 60/ }).click()
+    await expect(page.locator('.peek-pill')).toContainText('对赌中·不可看牌')
+
+    // p4 bets 40 on 三号.
+    await p4.getByRole('button', { name: /外围对赌/ }).click()
+    const p4Modal = dialog(p4)
+    await p4Modal.getByRole('radio', { name: '三号' }).click()
+    await p4Modal.getByLabel('外围下注金额').fill('40')
+    await p4Modal.getByRole('button', { name: /押注 40/ }).click()
+
+    // Live side-bet pool pill shows 100!
+    await expect(page.locator('.sidebet-live-pill')).toContainText('100')
+
+    // 二号 bets on flop and 三号 folds -> 二号 wins both the hand (+1 squid!) AND Host wins the 100 side-bet pool (+40 net)!
+    await button(p2, '跟注 10').click()
+    await button(p3, '过牌').click()
+    await button(p2, '下注').click()
+    await button(p2, '下注至 20').click()
+    await button(p3, '弃牌').click()
+
+    await expect(page.locator('.table-callout[data-kind="sidebet"]')).toContainText('+40', { timeout: 8000 })
+    // 二号 now displays unified pixel squid chip stack right before regular chip stack (no separate squid number)!
+    const squidStack = page.locator('.seat .balance .squid-stack[data-squids="1"]').first()
+    await expect(squidStack).toBeVisible()
+    const orderOk = await page.locator('.seat .balance:has(.squid-stack)').first().evaluate((bal) => {
+      const children = Array.from(bal.children)
+      const squidIdx = children.findIndex((el) => el.classList.contains('squid-stack'))
+      const chipIdx = children.findIndex((el) => el.classList.contains('chip-stack') && !el.classList.contains('squid-stack'))
+      return squidIdx >= 0 && chipIdx > squidIdx
+    })
+    expect(orderOk).toBe(true)
+  } finally {
+    await Promise.all([p2.close(), p3.close(), p4.close()])
   }
 })
 
@@ -1997,12 +2070,12 @@ test('all-in river kill shows live equity updates, dramatic banner, and tilt/cro
   // Bot holds AA and calls all-in -> settling runout starts with live equity badges!
   await page.locator('.game[data-settling]').waitFor({ state: 'visible', timeout: 8000 })
   await expect(page.locator('.runout-equity')).toHaveCount(2)
-  // Crown and tilt aura must NOT spoil outcome during runout!
-  await expect(page.locator('.aura-crown')).toHaveCount(0)
+  // Leader gold foil and tilt aura must NOT spoil outcome during runout!
+  await expect(page.locator('.joker-foil')).toHaveCount(0)
   await expect(page.locator('.aura-tilt')).toHaveCount(0)
   // Wait for turn equity with 2 outs to appear mid-runout, then river-kill settlement!
   await expect(page.locator('.my-profile .runout-equity')).toContainText('2张', { timeout: 9000 })
   await expect(page.locator('.table-callout[data-kind="riverKill"]')).toContainText('绝境河杀', { timeout: 8000 })
-  await expect(page.locator('.my-profile .aura-crown')).toBeVisible()
+  await expect(page.locator('.my-profile .joker-foil[data-tier="leader"]')).toBeVisible()
   await expect(page.locator('.seat .aura-tilt')).toBeVisible()
 })

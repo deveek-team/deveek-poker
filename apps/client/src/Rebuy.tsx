@@ -2,19 +2,30 @@ import { useEffect, useRef } from 'react'
 import { Hourglass } from 'lucide-react'
 import { betweenHands, type Snapshot } from '@deveek/protocol'
 import { fmt, Modal } from './common'
-import { ChipStack } from './ChipStack'
+import { ChipStack, SquidStack } from './ChipStack'
 import { chipIcons } from './chips'
 import type { Send } from './Seats'
 import { emptyPending, type PendingTracker } from './network'
 
 type Props = { v: Snapshot; send: Send; pending?: PendingTracker }
 
-export function MyChips({ v, chips, send, open }: Props & { chips: number; open: () => void }) {
+export function MyChips({
+  v,
+  chips,
+  squids = 0,
+  send,
+  open,
+}: Props & { chips: number; squids?: number; open: () => void }) {
   const balance = (
     <>
-      {v.phase === 'waiting' || v.phase === 'draft'
-        ? <img alt="" src={chipIcons.gold} />
-        : <ChipStack amount={chips} />}
+      {v.phase === 'waiting' || v.phase === 'draft' ? (
+        <img alt="" src={chipIcons.gold} />
+      ) : (
+        <>
+          {squids > 0 && <SquidStack count={squids} />}
+          <ChipStack amount={chips} />
+        </>
+      )}
       {fmt(chips)}
     </>
   )
@@ -83,6 +94,9 @@ export function RebuyDialog({
   const pending = v.pendingRebuys ?? []
   const latest = pending.at(-1)
   const seen = useRef(0)
+  const seenRepay = useRef(v.squidRepayment?.id ?? 0)
+  const me = v.players.find((p) => p.seat === v.me)
+  const debt = me?.squidDebt ?? 0
   const status = v.rebuy?.status
   const amount = fmt(v.rules.stack)
   const deferred = !betweenHands(v.phase) && v.phase !== 'draft'
@@ -97,6 +111,12 @@ export function RebuyDialog({
   useEffect(() => {
     if (message) notify(message)
   }, [message, v.rebuy?.id, notify])
+  useEffect(() => {
+    const rep = v.squidRepayment
+    if (!rep || rep.id <= seenRepay.current) return
+    seenRepay.current = rep.id
+    notify(`${rep.fromName} 补码优先还清鱿鱼欠款 ${fmt(rep.total)}`)
+  }, [v.squidRepayment, notify])
   useEffect(() => {
     if (!latest || latest.id <= seen.current) return
     seen.current = latest.id
@@ -151,7 +171,14 @@ export function RebuyDialog({
       <div className="rebuy-self">
         <div>
           我的补码 <b>+{amount}</b>
-          <p role="status">{message ?? (deferred ? '通过后，本手结束时到账' : '通过后立即到账')}</p>
+          <p role="status">
+            {message ??
+              (debt > 0
+                ? `优先偿还鱿鱼欠款 ${fmt(debt)}，剩余 ${fmt(Math.max(0, v.rules.stack - debt))} 入账`
+                : deferred
+                  ? '通过后，本手结束时到账'
+                  : '通过后立即到账')}
+          </p>
         </div>
         <RebuyButton v={v} send={send} pending={pendingTracker} close={close} />
       </div>

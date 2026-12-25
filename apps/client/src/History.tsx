@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ChartNoAxesColumn, Flame, History as Clock, ListOrdered, RefreshCw, Sparkles, Trophy } from 'lucide-react'
+import { ChartNoAxesColumn, Dices, Flame, History as Clock, ListOrdered, RefreshCw, Sparkles, Trophy } from 'lucide-react'
 import { HISTORY_LIMIT, rankLabel, STREETS, usernameKey, type Ranking, type Snapshot, type Summary } from '@deveek/protocol'
 import { Avatar, delta, fmt, Modal, Suit } from './common'
 import { endpoint, parseEndpoint } from './network'
@@ -164,6 +164,30 @@ function HandResult({ hand, me }: { hand: Summary; me?: number }) {
           <Sparkles aria-hidden size={17} />
           <span>7-2 赏金 +{fmt(hand.bounty.total)}</span>
           <span>{hand.bounty.winnerName} · 每人 {fmt(hand.bounty.perPlayer)}</span>
+        </div>
+      )}
+      {hand.squidSettlement && (
+        <div className="record-pot record-squid">
+          <Sparkles aria-hidden size={17} />
+          <span>鱿鱼结算 · {hand.squidSettlement.loserName} 落单</span>
+          <span>
+            实付 {fmt(hand.squidSettlement.totalPaid)}
+            {hand.squidSettlement.unpaid > 0 ? ` · 暂欠 ${fmt(hand.squidSettlement.unpaid)}` : ''}
+          </span>
+        </div>
+      )}
+      {hand.sideBetResult && (
+        <div className="record-pot record-sidebet">
+          <Dices aria-hidden size={17} />
+          <span>外围对赌 · 池 {fmt(hand.sideBetResult.totalPool)}</span>
+          <span>
+            {hand.sideBetResult.status === 'refunded'
+              ? hand.sideBetResult.reason
+              : hand.sideBetResult.payouts
+                  .filter((p) => p.net > 0)
+                  .map((p) => `${p.name} +${fmt(p.net)}`)
+                  .join('、') || '平手分池'}
+          </span>
         </div>
       )}
       {hand.highlight && (

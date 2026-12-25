@@ -1015,3 +1015,12 @@ await buildExtraEmotes({
   drawSparkle,
   writeStrip,
 })
+
+const { buildCapyEmotes } = await import('./emote-sprites-capy.mjs')
+await buildCapyEmotes({
+  PixelCanvas,
+  HEART_PAL,
+  MINI_HEART,
+  drawSparkle,
+  writeStrip,
+})

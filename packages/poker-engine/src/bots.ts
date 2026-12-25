@@ -296,6 +296,19 @@ export function playBot(table: Table, rolls?: Uint32Array<ArrayBuffer>) {
 
   if (!move) {
     move = chooseMove(table.botPosition(), profile, rolls)
+    // In Squid Game danger (0 squids with <= 2 zero-squid players left), bots fight slightly harder to win a squid!
+    if (
+      table.squidActive &&
+      p.squids === 0 &&
+      (view.squidDangerSeats?.includes(p.seat) ?? false)
+    ) {
+      if (move.type === 'fold' && choices.call > 0 && choices.call <= 3 * view.rules.big && Math.random() < 0.35) {
+        move = { type: 'call' }
+      } else if (move.type === 'check' && choices.canRaise && Math.random() < 0.25) {
+        const to = Math.min(choices.maxTo, Math.max(choices.minTo, Math.round(view.amount * 0.5)))
+        move = { type: 'raise', to }
+      }
+    }
     if (view.showOnCall && move.type === 'call') move = { ...move, show }
     if (liveSkill?.betMax && move.type === 'raise' && move.to <= liveSkill.betMax) move = { ...move, show }
     if (liveSkill?.dareBetMax && move.type === 'raise' && move.to <= liveSkill.dareBetMax && (!rank || rank !== 2)) {

@@ -1,15 +1,10 @@
-/* ===== Cross-hand Table Auras (Chip Leader, Hot Streak, Tilt) ===== */
-.aura-crown {
-  position: absolute;
-  top: -7px;
-  left: -6px;
-  width: clamp(18px, 28%, 26px);
-  height: auto;
-  z-index: 4;
-  pointer-events: none;
-  filter: drop-shadow(0 2px 0 #140f20);
-  animation: aura-bob 2.2s ease-in-out infinite;
+/* ===== Cross-hand Table Auras (2-Tier Pure Foil: Leader Gold Foil vs >=3 Streak Blazing Foil, Tilt) ===== */
+@property --foil-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 25deg;
 }
+
 .aura-tilt {
   position: absolute;
   top: -9px;
@@ -20,9 +15,6 @@
   pointer-events: none;
   filter: drop-shadow(0 2px 0 #0d1324);
   animation: aura-bob 1.8s ease-in-out infinite;
-}
-.aura-tilt.shifted {
-  left: 22%;
 }
 .aura-tilt .tilt-bolt {
   animation: tilt-flash 1.4s steps(2, end) infinite;
@@ -36,67 +28,185 @@
   78%, 92% { opacity: 1; }
 }
 
-.joker-aura {
+/* Tier 1 (Leader): crisp gold foil card glow; Tier 2 (>=3 Streak): rich radiant gold aura */
+.portrait[data-foil='leader'] .avatar {
+  filter: drop-shadow(0 0 7px rgba(255, 208, 72, 0.56)) drop-shadow(0 4px #091b24a8);
+}
+.portrait[data-foil='blazing'] .avatar {
+  filter: drop-shadow(0 0 12px rgba(255, 178, 48, 0.9)) drop-shadow(0 0 5px rgba(255, 236, 130, 0.72)) drop-shadow(0 4px #091b24a8);
+}
+.player.folded .portrait[data-foil='leader'] .avatar {
+  filter: grayscale(0.95) brightness(0.76) drop-shadow(0 0 7px rgba(255, 195, 62, 0.52));
+}
+.player.folded .portrait[data-foil='blazing'] .avatar {
+  filter: grayscale(0.92) brightness(0.8) drop-shadow(0 0 11px rgba(255, 172, 46, 0.78));
+}
+
+/* Tier 2 (>=3 Streak): radiant golden corona behind card (distinct from red all-in flames) */
+.foil-halo {
   position: absolute;
-  inset: -4px;
-  border-radius: 9%;
-  z-index: 0;
+  inset: -10px -9px;
+  border-radius: 16%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 50% 48%, rgba(255, 224, 102, 0.52) 0%, rgba(255, 158, 38, 0.26) 48%, transparent 74%);
+  animation: foil-halo-breathe 1.75s ease-in-out infinite;
+}
+@keyframes foil-halo-breathe {
+  0%, 100% { transform: scale(0.96); opacity: 0.78; }
+  50% { transform: scale(1.07); opacity: 1; }
+}
+
+/* Tier 1 & Tier 2: Balatro Gold Foil sheen across card face */
+.joker-foil {
+  position: absolute;
+  inset: 0;
+  border-radius: 6%;
+  z-index: 2;
+  overflow: hidden;
   pointer-events: none;
 }
-.joker-aura[data-aura='hot'] {
-  box-shadow: 0 0 0 2px #ffcf4d99, 0 0 14px #ffb83866;
-}
-.joker-aura[data-aura='blazing'] {
-  box-shadow: 0 0 0 2px #ffe066dd, 0 0 18px #ff9b2fcc, inset 0 0 8px #ffd24a66;
-  animation: blazing-pulse 1.3s ease-in-out infinite;
-}
-.joker-aura i {
+.joker-foil::before {
+  content: '';
   position: absolute;
-  bottom: 4px;
-  width: 4px;
-  height: 4px;
-  background: #ffe98a;
-  box-shadow: 0 0 0 1px #d96b1c;
-  opacity: 0;
-  animation: aura-spark 1.6s linear infinite;
+  inset: -45%;
+  background: linear-gradient(
+    118deg,
+    transparent 34%,
+    rgba(255, 245, 184, 0.14) 44%,
+    rgba(255, 232, 128, 0.38) 50%,
+    rgba(255, 245, 184, 0.12) 56%,
+    transparent 66%
+  );
+  animation: foil-sweep 3.6s ease-in-out infinite;
 }
-.joker-aura[data-aura='hot'] i:nth-child(n + 3) {
-  display: none;
+.joker-foil[data-tier='leader'] {
+  box-shadow: inset 0 0 0 2px rgba(255, 214, 84, 0.88), inset 0 0 8px rgba(255, 204, 72, 0.28);
 }
-.joker-aura i:nth-child(1) { left: 10%; animation-delay: 0s; }
-.joker-aura i:nth-child(2) { right: 10%; animation-delay: 0.55s; }
-.joker-aura i:nth-child(3) { left: 32%; animation-delay: 0.9s; }
-.joker-aura i:nth-child(4) { right: 30%; animation-delay: 1.25s; }
+.joker-foil[data-tier='blazing'] {
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 234, 130, 0.95),
+    inset 0 0 14px rgba(255, 168, 42, 0.55);
+}
+.joker-foil[data-tier='blazing']::before {
+  background: linear-gradient(
+    116deg,
+    transparent 18%,
+    rgba(255, 240, 152, 0.22) 30%,
+    rgba(255, 252, 224, 0.62) 38%,
+    rgba(255, 166, 48, 0.36) 45%,
+    transparent 53%,
+    rgba(255, 240, 150, 0.32) 62%,
+    rgba(255, 250, 210, 0.48) 67%,
+    transparent 76%
+  );
+  animation: foil-sweep 2.1s linear infinite;
+}
+@keyframes foil-sweep {
+  0%, 100% { transform: translateX(-24%) translateY(-6%); }
+  50% { transform: translateX(24%) translateY(6%); }
+}
 
-@keyframes blazing-pulse {
-  0%, 100% { box-shadow: 0 0 0 2px #ffe066cc, 0 0 14px #ff9b2faa; }
-  50% { box-shadow: 0 0 0 3px #fff199ee, 0 0 22px #ffae34ee; }
-}
-@keyframes aura-spark {
-  0% { transform: translateY(0) scale(0.8); opacity: 0; }
-  20% { opacity: 1; }
-  100% { transform: translateY(-48px) scale(0.4); opacity: 0; }
-}
-
-.streak-pip {
+/* Tier 2 (>=3 Streak): orbiting champagne-gold shimmer rim tightly hugging the card (no bleed on folded cards) */
+.foil-rim {
   position: absolute;
-  left: -4px;
-  bottom: -4px;
+  inset: -3px;
+  border-radius: 8%;
+  padding: 2.5px;
+  z-index: 3;
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--foil-angle),
+    #ffd147 0deg,
+    #fff9cf 46deg,
+    #ff9824 108deg,
+    #ffe36e 180deg,
+    #fffbe0 232deg,
+    #ff7c24 300deg,
+    #ffd147 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  filter: drop-shadow(0 0 6px rgba(255, 198, 56, 0.85));
+  animation: foil-rim-spin 3s linear infinite;
+}
+@keyframes foil-rim-spin {
+  to { --foil-angle: 385deg; }
+}
+
+/* Pixel 4-point diamond stars (Tier 1: 2 subtle stars; Tier 2: 6 rich twinkling stars with 2 hero stars) */
+.foil-sparkles {
+  position: absolute;
+  inset: -8px;
   z-index: 4;
-  padding: 2px 5px;
-  font-size: clamp(10px, 0.62em, 12px);
-  line-height: 1;
-  color: #201205;
-  background: #ffd454;
-  clip-path: var(--px-clip-xs);
-  box-shadow: 0 2px 0 #181020;
   pointer-events: none;
-  white-space: nowrap;
 }
-.streak-pip[data-blazing='true'] {
-  background: #ff9c38;
-  color: #fffdf2;
-  text-shadow: 0 1px 0 #4a1500;
+.foil-sparkles .sp {
+  position: absolute;
+  width: clamp(7px, 12%, 11px);
+  aspect-ratio: 1;
+  background: #fff8c8;
+  clip-path: polygon(50% 0, 64% 36%, 100% 50%, 64% 64%, 50% 100%, 36% 64%, 0 50%, 36% 36%);
+  filter: drop-shadow(0 0 3px #ffb730);
+  animation: star-twinkle 2.1s ease-in-out infinite;
+}
+.foil-sparkles .sp1 { top: 8%; right: 0; animation-delay: 0s; }
+.foil-sparkles .sp2 { bottom: 20%; left: -1px; width: clamp(6px, 10%, 9px); animation-delay: 0.9s; }
+.foil-sparkles[data-tier='blazing'] .sp {
+  animation-duration: 1.3s;
+}
+.foil-sparkles[data-tier='blazing'] .sp1 {
+  top: 2%;
+  right: -3px;
+  width: clamp(11px, 17%, 16px);
+  background: #fffef0;
+  filter: drop-shadow(0 0 5px #ffd24a) drop-shadow(0 0 2px #ff8c24);
+}
+.foil-sparkles[data-tier='blazing'] .sp2 {
+  bottom: 12%;
+  left: -4px;
+  width: clamp(10px, 15%, 14px);
+  background: #fff6be;
+  filter: drop-shadow(0 0 4px #ffb830);
+}
+.foil-sparkles .sp3 { top: 44%; right: -5px; width: clamp(7px, 11%, 10px); background: #ffd85e; animation-delay: 0.35s; }
+.foil-sparkles .sp4 { top: -2px; left: 10%; width: clamp(8px, 12%, 11px); background: #fffbe2; animation-delay: 0.7s; }
+.foil-sparkles .sp5 { bottom: -1px; right: 16%; width: clamp(7px, 10%, 10px); background: #ffe480; animation-delay: 1.05s; }
+.foil-sparkles .sp6 { top: 28%; left: -4px; width: clamp(6px, 9%, 8px); background: #ffbe4a; animation-delay: 0.55s; }
+@keyframes star-twinkle {
+  0%, 100% { transform: scale(0.7); opacity: 0.52; }
+  50% { transform: scale(1.22); opacity: 1; }
+}
+
+/* Tier 2 (>=3 Streak): rising golden pixel stardust embers */
+.foil-embers {
+  position: absolute;
+  inset: -6px;
+  z-index: 4;
+  pointer-events: none;
+}
+.foil-embers i {
+  position: absolute;
+  bottom: 6%;
+  width: clamp(3px, 5.5%, 4.5px);
+  aspect-ratio: 1;
+  background: #fff4b8;
+  box-shadow: 0 0 0 1px #e57a1c, 0 0 5px #ffaa33;
+  opacity: 0;
+  animation: foil-ember-rise 1.6s linear infinite;
+}
+.foil-embers i:nth-child(1) { left: 4%; animation-delay: 0s; }
+.foil-embers i:nth-child(2) { right: 5%; animation-delay: 0.28s; }
+.foil-embers i:nth-child(3) { left: 26%; animation-delay: 0.56s; width: clamp(2.5px, 4.5%, 3.5px); }
+.foil-embers i:nth-child(4) { right: 24%; animation-delay: 0.84s; }
+.foil-embers i:nth-child(5) { left: 52%; animation-delay: 1.12s; width: clamp(2.5px, 4.5%, 3.5px); background: #ffd866; }
+.foil-embers i:nth-child(6) { right: 44%; animation-delay: 1.38s; background: #fffbe0; }
+@keyframes foil-ember-rise {
+  0% { transform: translateY(0) scale(0.85); opacity: 0; }
+  16% { opacity: 1; }
+  100% { transform: translateY(-54px) scale(0.42); opacity: 0; }
 }
 .aura-modal-tag {
   color: var(--gold);
@@ -216,6 +326,12 @@
 }
 .table-callout[data-kind='bounty'] {
   background: linear-gradient(90deg, #c97c10, #e8a41e);
+}
+.table-callout[data-kind='squid'] {
+  background: linear-gradient(90deg, #b82564, #e44c8a);
+}
+.table-callout[data-kind='sidebet'] {
+  background: linear-gradient(90deg, #2d59b8, #6b3ec7);
 }
 @keyframes callout-pop {
   0% { transform: scale(0.74) translateY(-8px); opacity: 0; }
@@ -340,14 +456,19 @@
 .peek-bar::-webkit-scrollbar {
   display: none;
 }
-.peek-chip {
-  height: 34px;
-  padding: 0 10px;
+.actions.waiting .peek-chip {
+  flex: 0 0 auto;
+  min-width: max-content;
+  max-width: none;
+  min-height: 36px;
+  height: 36px;
+  padding: 0 12px;
   font-size: 14px;
   gap: 5px;
-  flex-shrink: 0;
+  white-space: nowrap;
   --clip: var(--px-clip-xs);
   --drop: 2px;
+  --by: 1px;
 }
 .peek-chip svg,
 .peek-pill svg {
@@ -502,16 +623,173 @@
 .record-bounty {
   color: #ffd76a;
 }
+.record-squid {
+  color: #ff9ac2;
+}
+.record-sidebet {
+  color: #8ee7ff;
+}
 .record-highlight {
   color: #ff9d82;
 }
 
+/* ===== Eliminated Side-Betting UI ===== */
+.sidebet-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  font-size: 13px;
+  color: #ffe399;
+  background: #3d2a16cc;
+  clip-path: var(--px-clip-xs);
+}
+.sidebet-live-pill svg {
+  width: 14px;
+  height: 14px;
+}
+.sidebet-pool {
+  background: #13222e;
+  border: 2px solid #48646e;
+  border-radius: 4px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.sidebet-pool-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  color: #c2dce0;
+}
+.sidebet-pool-head b {
+  font-family: var(--amount);
+  color: var(--gold);
+  font-size: 16px;
+}
+.sidebet-pool-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 96px;
+  overflow-y: auto;
+  font-size: 13px;
+}
+.sidebet-pool-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #e4f2f4;
+}
+.sidebet-pool-list em {
+  font-style: normal;
+  color: #8ee7ff;
+  margin-right: auto;
+}
+.sidebet-pool-list b {
+  font-family: var(--amount);
+  color: var(--gold);
+}
+.sidebet-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  color: #cbe2e6;
+}
+.sidebet-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sidebet-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  background: #1b2f3d;
+  border: 2px solid #4c6a74;
+  border-radius: 4px;
+  color: #e9f6f8;
+  font-size: 14px;
+}
+.sidebet-target .avatar {
+  width: 24px;
+}
+.sidebet-target.is-selected {
+  border-color: var(--gold);
+  background: #2b4454;
+  color: #ffffff;
+}
+.sidebet-target:disabled {
+  opacity: 0.4;
+}
+.sidebet-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sidebet-presets {
+  display: flex;
+  gap: 6px;
+}
+.sidebet-presets button {
+  flex: 1;
+  padding: 5px 6px;
+  font-size: 13px;
+  background: #203442;
+  color: #dceef2;
+  border: 2px solid #4e6c75;
+  border-radius: 4px;
+}
+.sidebet-presets button[aria-pressed='true'] {
+  border-color: var(--gold);
+  color: var(--gold);
+  background: #2a4252;
+}
+.sidebet-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.sidebet-input-row input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 10px;
+  font-family: var(--amount);
+  font-size: 18px;
+  color: #ffffff;
+  background: #11202c;
+  border: 2px solid #59767d;
+  border-radius: 4px;
+}
+.sidebet-input-row .block {
+  height: 38px;
+  padding: 0 14px;
+  gap: 5px;
+  white-space: nowrap;
+}
+.sidebet-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #a9c6cc;
+}
+
 /* Reduced motion & compact phone landscape tuning */
-.still .aura-crown,
 .still .aura-tilt,
 .still .aura-tilt .tilt-bolt,
-.still .joker-aura,
-.still .joker-aura i,
+.still .foil-halo,
+.still .joker-foil,
+.still .joker-foil::before,
+.still .foil-rim,
+.still .foil-sparkles .sp,
+.still .foil-embers i,
 .still .table-callout,
 .still .game[data-highlight='riverKill'] .rail,
 .still .show-hand.seven-two-claim,
@@ -519,7 +797,7 @@
 .still .peek-toast {
   animation: none;
 }
-.still .joker-aura i {
+.still .foil-embers i {
   display: none;
 }
 .still .runout-equity-bar i {
@@ -572,9 +850,10 @@
     height: 30px;
     font-size: 12px;
   }
-  .peek-chip {
+  .actions.waiting .peek-chip {
+    min-height: 30px;
     height: 30px;
-    padding: 0 8px;
+    padding: 0 9px;
     font-size: 13px;
   }
   .rabbit-btn {

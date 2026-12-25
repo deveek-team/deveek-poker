@@ -19,6 +19,7 @@ import { BOT_THINK_MS, playBot } from '@deveek/poker-engine/bots'
 import {
   applyBotSocialAction,
   planAllInReaction,
+  planBotSideBets,
   planPeekResponse,
   planResultReactions,
   planSlowTurnNudge,
@@ -120,8 +121,11 @@ export function roomClass(storage: Archive) {
             const target = this.table.players.find((q) => q.id === cmd.to)
             const pendingReq = target?.bot ? this.table.view(target.seat).peekRequests?.find((r) => r.fromId === p.id) : undefined
             if (pendingReq) this.scheduleSocial(planPeekResponse(this.table, pendingReq))
-          } else if (cmd.op === 'move' && prevHeat !== 'allin' && p.heat === 'allin') {
-            this.scheduleSocial(planAllInReaction(this.table, p))
+          } else if (cmd.op === 'sideBet') {
+            this.scheduleSocial(planBotSideBets(this.table, 'humanBet'))
+          } else if (cmd.op === 'move') {
+            if (prevHeat !== 'allin' && p.heat === 'allin') this.scheduleSocial(planAllInReaction(this.table, p))
+            if (cmd.move.type === 'fold') this.scheduleSocial(planBotSideBets(this.table, 'fold'))
           }
           this.updated(gift && {
             id: ++this.giftId,
@@ -333,9 +337,11 @@ export function roomClass(storage: Archive) {
           this.timer = setTimeout(() => {
             if (t.current !== p) return
             const prevHeat = p.heat
+            const wasFolded = p.folded
             if (p.bot) playBot(t)
             else t.timeout()
             if (prevHeat !== 'allin' && p.heat === 'allin') this.scheduleSocial(planAllInReaction(t, p))
+            if (!wasFolded && p.folded) this.scheduleSocial(planBotSideBets(t, 'fold'))
             this.updated()
           }, wait)
           if (!p.bot && t.players.some((q) => q.bot && q.online && !q.left)) {

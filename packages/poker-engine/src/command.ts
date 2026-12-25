@@ -58,6 +58,11 @@ export function execute(
     t.revokePeekAlways(p, cmd.viewerId)
     return
   }
+  if (cmd.op === 'sideBet') {
+    ensure(cmd.hand === t.hand, '牌局已更新')
+    t.placeSideBet(p, cmd.target, cmd.amount)
+    return
+  }
   if (cmd.op === 'move' || cmd.op === 'skill' || cmd.op === 'selectJoker') {
     ensure(cmd.turn === t.turn && (cmd.op === 'selectJoker' || cmd.hand === t.hand), '牌局已更新')
     ensure(Date.now() <= deadline, '行动已超时')
@@ -90,6 +95,10 @@ export function execute(
     case 'setSevenTwoBounty':
       ensure(t.phase === 'waiting', '请返回房间设置')
       t.rules = { ...t.rules, sevenTwoBounty: cmd.bounty }
+      break
+    case 'setSquidGame':
+      ensure(t.phase === 'waiting', '请返回房间设置')
+      t.setSquidGame(cmd.enabled)
       break
     case 'lobby':
       t.lobby()

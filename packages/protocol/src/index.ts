@@ -108,6 +108,7 @@ export const RulesSchema = z.object({
   seconds: z.union([z.literal(15), z.literal(30), z.literal(60)]),
   nextHandSeconds: nextHandSeconds.default(3),
   sevenTwoBounty: sevenTwoBounty.default(3),
+  squidGame: z.boolean().default(true),
   mode: z.enum(['classic', 'skills']).optional(),
 })
 export type Rules = z.infer<typeof RulesSchema>
@@ -173,7 +174,7 @@ export interface ItemThrow {
   startedAt: number
 }
 export type PeekDecision = 'reject' | 'allow' | 'always'
-export type PeekState = 'canRequest' | 'pending' | 'approved' | 'always' | 'rejected'
+export type PeekState = 'canRequest' | 'canInstant' | 'pending' | 'approved' | 'always' | 'rejected' | 'lockedByBet'
 export interface PeekRequest {
   id: number
   hand: number
@@ -216,6 +217,47 @@ export interface BountyAward {
   total: number
   payers: { id: number; seat: number; amount: number }[]
 }
+export interface SquidDebtItem {
+  toId: number
+  toName: string
+  amount: number
+}
+export interface SquidSettlement {
+  hand: number
+  loserId: number
+  loserSeat: number
+  loserName: string
+  unit: number
+  totalOwed: number
+  totalPaid: number
+  unpaid: number
+  transfers: { toId: number; toSeat: number; toName: string; squids: number; paid: number; owed: number }[]
+}
+export interface SquidRepayment {
+  id: number
+  fromId: number
+  fromName: string
+  total: number
+  transfers: { toId: number; toName: string; amount: number }[]
+}
+export interface SideBet {
+  id: number
+  bettorId: number
+  bettorSeat: number
+  bettorName: string
+  bettorJoker: JokerId
+  targetId: number
+  targetSeat: number
+  targetName: string
+  amount: number
+}
+export interface SideBetSettlement {
+  hand: number
+  status: 'settled' | 'refunded'
+  totalPool: number
+  reason?: string
+  payouts: { id: number; seat: number; name: string; targetName: string; staked: number; won: number; net: number }[]
+}
 export const EMOTES = [
   'bluff',
   'catch',
@@ -256,6 +298,18 @@ export const EMOTES = [
   'ufo',
   'magic',
   'money',
+  'capy-chill',
+  'capy-stack',
+  'capy-bath',
+  'capy-jester',
+  'capy-king',
+  'capy-chef',
+  'capy-wizard',
+  'capy-sleep',
+  'capy-frog',
+  'capy-rich',
+  'capy-rage',
+  'capy-cry',
 ] as const
 export type Emote = (typeof EMOTES)[number]
 export const EMOTE_MS = 3200
@@ -294,6 +348,7 @@ export const CommandSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('start') }),
   z.object({ op: z.literal('setNextHandSeconds'), seconds: nextHandSeconds }),
   z.object({ op: z.literal('setSevenTwoBounty'), bounty: sevenTwoBounty }),
+  z.object({ op: z.literal('setSquidGame'), enabled: z.boolean() }),
   z.object({ op: z.literal('lobby') }),
   z.object({ op: z.literal('rebuy') }),
   z.object({ op: z.literal('reviewRebuy'), id: key, approve: z.boolean() }),
@@ -303,6 +358,7 @@ export const CommandSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('requestPeek'), hand: key, to: key }),
   z.object({ op: z.literal('respondPeek'), id: key, decision: z.enum(['reject', 'allow', 'always']) }),
   z.object({ op: z.literal('revokePeekAlways'), viewerId: key }),
+  z.object({ op: z.literal('sideBet'), hand: key, target: key, amount: z.number().int().positive().max(1_000_000) }),
   z.object({ op: z.literal('selectJoker'), turn: key, joker: z.enum(SKILL_JOKERS) }),
   z.object({ op: z.literal('skill'), hand: key, turn: key, choice: z.string().max(8).optional() }),
   z.object({ op: z.literal('sync') }),
@@ -348,6 +404,11 @@ export interface PlayerView extends Profile {
   bestCards?: Card[]
   won: number
   bountyNet?: number
+  squidNet?: number
+  sideBetNet?: number
+  squids?: number
+  squidDebt?: number
+  squidDebts?: SquidDebtItem[]
   net: number
 }
 export interface Pot {
@@ -361,9 +422,11 @@ export interface Summary {
   amount: number
   board: Card[]
   pots: Pot[]
-  players: { id: number; bot: boolean; name: string; seat: number; net: number; won: number; bountyNet?: number }[]
+  players: { id: number; bot: boolean; name: string; seat: number; net: number; won: number; bountyNet?: number; squidNet?: number; sideBetNet?: number }[]
   log: string[]
   bounty?: BountyAward
+  squidSettlement?: SquidSettlement
+  sideBetResult?: SideBetSettlement
   highlight?: HandHighlight
 }
 export interface Ranking {
@@ -413,6 +476,14 @@ export interface Snapshot {
   rabbitBoard?: Card[]
   rabbitBy?: string
   bounty?: BountyAward
+  squidActive?: boolean
+  squidDangerSeats?: number[]
+  squidSettlement?: SquidSettlement
+  squidRepayment?: SquidRepayment
+  sideBets?: SideBet[]
+  canSideBet?: boolean
+  sideBetBlockedReason?: 'peeked' | 'lowChips'
+  sideBetResult?: SideBetSettlement
   runoutEquity?: RunoutEquity
   highlight?: HandHighlight
   peekRequests?: PeekRequest[]

@@ -195,13 +195,24 @@ export function PracticeDialog({
 }) {
   const [seats, setSeats] = useState(4)
   const [bounty, setBounty] = useState<SevenTwoBounty>(DEFAULT_RULES.sevenTwoBounty)
+  const [squidGame, setSquidGame] = useState<boolean>(DEFAULT_RULES.squidGame)
   const joining = net.status === 'joining' || net.status === 'reconnecting'
   return (
     <Modal title="单人练习" close={close}>
       <form
         onSubmit={async (e) => {
           e.preventDefault()
-          if (!joining && (await net.connect({ profile, practiceSeats: seats, practiceBounty: bounty }))) close()
+          if (
+            !joining &&
+            (await net.connect({
+              profile,
+              practiceSeats: seats,
+              practiceBounty: bounty,
+              practiceSquidGame: squidGame,
+            }))
+          ) {
+            close()
+          }
         }}
       >
         <SeatCount label="桌上人数" seats={seats} onSelect={setSeats} />
@@ -211,6 +222,13 @@ export function PracticeDialog({
           options={SEVEN_TWO_BOUNTIES}
           onSelect={setBounty}
           format={(n) => (n ? n + ' BB' : '关闭')}
+        />
+        <Choices
+          label="鱿鱼游戏"
+          value={squidGame ? 'on' : 'off'}
+          options={['on', 'off']}
+          onSelect={(v) => setSquidGame(v === 'on')}
+          format={(v) => (v === 'on' ? '开启 (1 BB/只)' : '关闭')}
         />
         <p>你和 {seats - 1} 位随机陪练</p>
         <button disabled={joining} className="block primary red">
@@ -352,6 +370,13 @@ export function HomeDialog({
               options={SEVEN_TWO_BOUNTIES}
               onSelect={(sevenTwoBounty) => setRules({ ...rules, sevenTwoBounty })}
               format={(n) => n ? n + ' BB' : '关闭'}
+            />
+            <Choices
+              label="鱿鱼游戏"
+              value={rules.squidGame ? 'on' : 'off'}
+              options={['on', 'off']}
+              onSelect={(v) => setRules({ ...rules, squidGame: v === 'on' })}
+              format={(v) => (v === 'on' ? '开启 (1 BB/只)' : '关闭')}
             />
           </>
         ) : page === 'profile' ? (
