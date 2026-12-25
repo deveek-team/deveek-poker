@@ -19,9 +19,18 @@ let browser
 try {
   browser = await chromium.launch({
     channel: process.env.PW_BUNDLED ? 'chromium' : 'chrome',
-    args: ['--enable-unsafe-swiftshader'],
+    args: ['--mute-audio', '--enable-unsafe-swiftshader'],
   })
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
+  await page.addInitScript(() => {
+    localStorage.setItem('poker-session:' + location.origin, JSON.stringify({
+      name: 'Preview',
+      token: '0'.repeat(64),
+    }))
+  })
+  await page.route('**/identity/session', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ name: 'Preview', joker: 'classic' }) }),
+  )
   await page.route('**/art/classic.png', (route) => route.fulfill({ contentType: 'image/png', body }))
   await page.goto(server.resolvedUrls.local[0])
   const joker = page.locator('.main-joker img')
@@ -38,7 +47,7 @@ try {
   await page.waitForTimeout(1400)
   for (const [name, width, height] of [
     ['desktop', 1280, 800],
-    ['mobile', 390, 844],
+    ['mobile', 844, 390],
   ]) {
     await page.setViewportSize({ width, height })
     await page.waitForTimeout(350)

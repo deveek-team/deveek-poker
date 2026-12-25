@@ -57,7 +57,7 @@
 ## 画面
 
 - **仅横屏**。不保留竖屏界面或转屏提示。手机与竖屏窗口由[外层横屏视口](apps/client/src/entry.ts)和[视口样式](apps/client/src/viewport.css)直接横向展示并保持同一帧牌桌，反复旋转不重置牌面；竖屏锁屏旋转状态下点击输入框时，由[正向输入桥接](apps/client/src/mobile-input.ts)在系统键盘上方弹出与键盘同向的原生输入条，保证输入法与表单操作正常。
-- **像素与层次**。深色流动底纹、奶油色牌面、无描边纯平像素阶梯按钮与硬底影。按钮、状态牌（「过牌」、本轮下注、全下）和弹窗统一采用《小丑牌（Balatro）》纯平高饱和色面、紧致像素阶梯圆角、纯白字硬投影和深板岩面板风格；弹窗配银白像素外框与底边厚度。像素图用最近邻缩放。降低背景亮度，让花色、筹码和操作先被看见。
+- **像素与层次**。深色流动底纹、奶油色牌面、无描边纯平像素阶梯按钮与硬底影。按钮、状态牌（「过牌」、本轮下注、全下）和弹窗统一采用纯平高饱和色面、紧致像素阶梯圆角、纯白字硬投影和深板岩面板风格；弹窗配银白像素外框与底边厚度。像素图用最近邻缩放。降低背景亮度，让花色、筹码和操作先被看见。
 - **字体**。界面和输入栏用[秋叶圆体 16](https://github.com/yzdnn/QiuYeYuanTi-16)，牌桌余额、底池、下注明细和筹码增减用 [Jersey 10](https://github.com/google/fonts/tree/main/ofl/jersey10)，房间号保留 Press Start 2P。两款新字体的完整 WOFF2 和许可文件随[客户端](apps/client/public/fonts/)离线缓存。[字体样式](apps/client/src/fonts.css)用 `size-adjust` 调整金额字高，保持筹码图标大小。
 - **登录**。登录页、登录中和大厅共用蓝绿色底纹、漂浮筹码和扫描线，切换时动画连续。左侧只展示完整头像，点牌打开小丑选择器。牌面上下沿分别与右侧的 Lulu Poker 字标和登录按钮对齐。右上角依次放服务器、静音和游戏设置按钮，窄屏字标靠左避让。输入时若键盘将窗口压到 240px 高或更低，暂时隐藏头像和工具栏，表单可滚动。登录页和大厅共用播放器和偏好设置。选择器末位的问号渐隐，噜噜渐显，关闭动效时立即揭晓。
 - **首页**。四张 A 扇形展开，中央小丑和左上头像都能打开资料。字标避开眼睛和关键道具。红色创建、蓝色加入，次级橙色练习与绿色榜单退居其次。
@@ -92,7 +92,7 @@
 
 重新生成全部音乐或运行 `pnpm assets` 需要带 libmp3lame 的 FFmpeg、FluidSynth 与 GM 音色库（默认查找 `.local/soundfonts/MuseScore_General.sf3`），可分别通过 `FFMPEG_PATH`、`FLUIDSYNTH_PATH` 和 `SOUNDFONT_PATH` 指定。可用 `node scripts/music.mjs --list` 查看曲目 ID，或传参单独重渲染（如 `node scripts/music.mjs classic`、`node scripts/music.mjs v2-1 v2-6 v2-all-in`）。检查两套配乐文件后，用 `pnpm exec playwright test -g "made hands animate|high card marks|two pair uses|two guests|flopped flush|all-in reveals|background music|cached practice"` 核对续播、切曲、版本切换与离线缓存。
 
-运行 `node scripts/sounds.mjs` 生成原创短音效，输出到 `apps/client/public/sounds/`。短音效统一在导出时做低通滤波，削弱尖锐泛音和摩擦噪声。鼠标悬浮保持安静。点击、开关和滑杆用柔和的低音轻敲，滑杆连续拖动时限制发声频率。切换头像和三选一用轻敲声，揭晓神秘小丑用低音和弦。牌桌动作按确认结果分别播放专属音效（跟注为双拨弦、下注为重印拍桌、加注为半音三连重锤、弃牌为甩牌刷风下沉、全下为黑焰末日铜管爆震），所有筹码传递（入池、退回、派彩、赠送）统一播放温润陶土筹码叠落声，派彩时本手净赚的玩家额外听到赢钱声。
+运行 `node scripts/sounds.mjs` 生成原创短音效，输出到 `apps/client/public/sounds/`。短音效统一在导出时做低通滤波，削弱尖锐泛音和摩擦噪声。鼠标悬浮保持安静。点击、开关和滑杆用柔和的低音轻敲，滑杆连续拖动时限制发声频率。切换头像和三选一用轻敲声，揭晓神秘小丑用低音和弦。牌桌动作按确认结果分别播放专属音效（跟注为双拨弦、下注为重印拍桌、加注为半音三连重锤、弃牌为甩牌刷风下沉、全下为黑焰末日铜管爆震），发送像素表情与文字气泡分别播放对应表情音效（`emote-*.wav`）与聊天提示音（`chat.wav`），所有筹码传递（入池、退回、派彩、赠送）统一播放温润陶土筹码叠落声，派彩时本手净赚的玩家额外听到赢钱声。
 
 总音量和静音作用于所有声音。音效音量保留各短音效的相对响度，音乐音量作用于[所有曲目](apps/client/src/music.ts)，包括全下和牌型音乐。核对单独调零、恢复、刷新和离线练习。
 
@@ -122,9 +122,9 @@
 
 ## 更新实机图
 
-README 只保留一张有代表性的网页实机图。改动影响图中内容时才替换它。仅调整其他页面时，按需本地检查即可。
+README 只保留一张有代表性的网页实机图 `docs/screenshots/table.png`，不允许它落后于最新代码。凡改动影响牌桌可见画面——包括工具栏按钮增删、座位与头像、底池与下注区、行动栏、牌面/花色/特效、筹码、字体、桌布底纹或视觉样式——**必须在最终界面代码定稿并完成 `pnpm build` 后**重拍并替换它；若重拍后又修改了界面，须再次构建并重拍，禁止使用中间版本的截图交付。仅调整不影响该图的其他页面时，按需在 `.local/previews/` 本地检查即可。
 
-在根目录构建并启动独立测试服务，另开终端运行抓图命令。需要本机 Chrome。
+在根目录构建并启动独立测试服务，另开终端运行抓图命令。需要本机 Chrome，抓图脚本默认以 `--mute-audio` 静音运行。
 
 ```sh
 pnpm build
@@ -135,4 +135,4 @@ PORT=26917 HOST=127.0.0.1 POKER_DB=:memory: DATABASE_URL="" node apps/server/dis
 APP_URL=http://127.0.0.1:26917 node design/card-effects/capture.mjs 2
 ```
 
-[抓图脚本](design/card-effects/capture.mjs)固定发牌，验证两对命中四张牌。检查 `.local/previews/card-effects/` 中的桌面图、手机横屏图和动图。确认画面完整后，仅用 `2.png` 替换 `docs/screenshots/table.png`，同步核对替代文字。需要看其他牌型时可传多个序号，省略参数会抓取全部。
+[抓图脚本](design/card-effects/capture.mjs)固定发牌，验证两对命中四张牌。肉眼核对 `.local/previews/card-effects/` 中的桌面图（`2.png`）、手机横屏图（`two-pair-mobile.png`）和动图（`2.gif`），确认与最新代码完全一致后，仅用 `2.png` 替换 `docs/screenshots/table.png`，并同步核对 `README.md` 的替代文字与相关文档。需要看其他牌型时可传多个序号，省略参数会抓取全部。

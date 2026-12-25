@@ -2,7 +2,7 @@ import { signInTestPlayer } from '../tests/test-token.ts'
 import { chromium } from '@playwright/test'
 import sharp from 'sharp'
 import { mkdirSync } from 'node:fs'
-const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] })
+const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio', '--enable-unsafe-swiftshader'] })
 const dir = '.local/previews/'
 mkdirSync(dir, { recursive: true })
 const page = await browser.newPage()

@@ -47,10 +47,10 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 
 | 改动 | 检查 |
 | --- | --- |
-| 文档、示例 | 检查相对链接和锚点，搜索旧路径，核对命令、默认值与示例图 |
+| 文档、示例 | 代码定稿后逐项对照最新实现复核受影响文档和 `docs/screenshots/table.png`，检查相对链接和锚点，搜索旧路径，核对命令、默认值、文案与示例图，确保无落后内容 |
 | 横屏限制 | 构建后运行 `pnpm exec playwright test -g "landscape only"`。手机竖屏打开默认自动旋转为横屏，不显示竖屏提示；旋转状态下点击输入框弹出与系统键盘同向的原生输入栏并实时同步；横竖屏反复旋转后牌桌和牌面完整保留 |
 | 引擎、协议、账号或网络 | `pnpm test`，仅引擎可用 `pnpm exec vitest run packages/poker-engine` |
-| 页面或素材 | `pnpm build` 后运行相关 `pnpm exec playwright test -g "用例名"`。增删静态资源时检查 `apps/client/dist/art/` 并跑 `-g "cached practice"` |
+| 页面或素材 | `pnpm build` 后运行相关 `pnpm exec playwright test -g "用例名"`。增删静态资源时检查 `apps/client/dist/art/` 并跑 `-g "cached practice"`；凡改动影响牌桌可见画面，必须在最终构建后按[更新实机图](../DESIGN.md#更新实机图)重拍并替换 `docs/screenshots/table.png`，同时更新受影响的文档 |
 | 全量构建、单测和 Chrome | `pnpm verify`。单独检查类型用 `pnpm typecheck` |
 | 其他浏览器 | 构建后用 `pnpm exec playwright install chromium`、`PW_BUNDLED=1 pnpm test:e2e`，或安装 `webkit` 后运行 `pnpm test:webkit` |
 | 牌力、模拟和负载 | `pnpm test:scale`。可单跑 `pnpm test:census`、`HANDS=100000 SEED=241222 pnpm test:simulation`，构建后可跑 `ROOMS=24 ROUNDS=5 pnpm test:rooms` |
