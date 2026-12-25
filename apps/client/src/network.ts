@@ -1,6 +1,7 @@
 import type { Room } from '@colyseus/sdk'
 import { Capacitor } from '@capacitor/core'
 import {
+  BOARD_PEEK_MS,
   CHAT_HISTORY_LIMIT,
   CHAT_MS,
   EMOTE_MS,
@@ -68,6 +69,7 @@ export type ClientSnapshot = Snapshot & {
   localLastThrowAt?: number
   localEmoteStarts?: Record<number, number>
   localChatStarts?: Record<number, number>
+  localBoardPeekStarts?: Record<number, number>
 }
 
 export interface PendingTracker {
@@ -145,12 +147,17 @@ function describePending(cmd: Command, prev?: WireSnapshot): PendingDescriptor |
         target: 'showHand',
         isResolved: (next) => next.hand !== cmd.hand || !next.canShowHand,
       }
-    case 'rabbitHunt':
+    case 'peekBoard': {
+      const prevStartedAt = prev?.boardPeeks?.find((p) => p.slot === cmd.slot)?.startedAt
       return {
-        scope: 'rabbitHunt',
-        target: 'rabbitHunt',
-        isResolved: (next) => next.hand !== cmd.hand || !next.canRabbitHunt,
+        scope: 'peekBoard:' + cmd.slot,
+        target: String(cmd.slot),
+        isResolved: (next) =>
+          next.hand !== cmd.hand ||
+          next.board.length > cmd.slot ||
+          Boolean(next.boardPeeks?.some((p) => p.slot === cmd.slot && p.startedAt !== prevStartedAt)),
       }
+    }
     case 'requestPeek':
       return {
         scope: 'requestPeek:' + cmd.to,
@@ -352,6 +359,16 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
           localLastThrowAt = Math.max(localLastThrowAt ?? -Infinity, startAt)
         }
       }
+      let localBoardPeekStarts: Record<number, number> | undefined
+      for (const pk of snapshot.boardPeeks ?? []) {
+        const prevPeek = sameRoom && previous.hand === snapshot.hand
+          ? previous.boardPeeks?.find((q) => q.slot === pk.slot)
+          : undefined
+        const prevStart = prevPeek?.startedAt === pk.startedAt
+          ? previous?.localBoardPeekStarts?.[pk.slot]
+          : undefined
+        ;(localBoardPeekStarts ??= {})[pk.slot] = prevStart ?? (now - Math.max(0, snapshot.now - pk.startedAt))
+      }
       return {
         ...rest,
         history,
@@ -362,6 +379,7 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
         localLastThrowAt,
         localEmoteStarts,
         localChatStarts,
+        localBoardPeekStarts,
         chipGifts: snapshot.chipGift ? [...(recent ?? []), snapshot.chipGift].slice(-12) : recent,
       }
     })
@@ -465,6 +483,34 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
     }, delay)
     return () => clearTimeout(timer)
   }, [chatStarts])
+  const boardPeekStarts = view?.localBoardPeekStarts
+  useEffect(() => {
+    if (!boardPeekStarts) return
+    const entries = Object.entries(boardPeekStarts)
+    if (!entries.length) return
+    const soonest = Math.min(...entries.map(([, at]) => at + BOARD_PEEK_MS))
+    const delay = Math.max(0, Math.ceil(soonest - performance.now()) + 4)
+    const timer = setTimeout(() => {
+      const cutoff = performance.now()
+      setView((v) => {
+        if (!v?.boardPeeks?.length || !v.localBoardPeekStarts) return v
+        const nextStarts: Record<number, number> = {}
+        const nextPeeks = v.boardPeeks.filter((pk) => {
+          const at = v.localBoardPeekStarts?.[pk.slot]
+          if (at === undefined || cutoff + 2 >= at + BOARD_PEEK_MS) return false
+          nextStarts[pk.slot] = at
+          return true
+        })
+        if (nextPeeks.length === v.boardPeeks.length) return v
+        return {
+          ...v,
+          boardPeeks: nextPeeks.length ? nextPeeks : undefined,
+          localBoardPeekStarts: Object.keys(nextStarts).length ? nextStarts : undefined,
+        }
+      })
+    }, delay)
+    return () => clearTimeout(timer)
+  }, [boardPeekStarts])
   const isActive = () => Boolean(room.current || local.current) || busy.current
   async function health() {
     if (isActive() || document.hidden) return

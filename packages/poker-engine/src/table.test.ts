@@ -592,24 +592,70 @@ describe('rules', () => {
     expect(t.bounty).toBeUndefined()
   })
 
-  it('supports rabbit hunt after an early fold without altering board, pots, or history', () => {
+  it('supports private direct board-card peeking after fold and during spectator play with side-bet lockout', () => {
     const t = new Table({ ...DEFAULT_RULES, sevenTwoBounty: 0 })
     const a = t.add({ name: '甲', joker: 'classic' })
     const b = t.add({ name: '乙', joker: 'classic' })
-    // Deal order: seat 1, seat 0, seat 1, seat 0, burn(3c), flop(Ah Kh Qh), burn(4d), turn(Jh), burn(5s), river(Th)
-    t.start(['As', 'Kd', 'Ac', 'Kc', '3c', 'Ah', 'Kh', 'Qh', '4d', 'Jh', '5s', 'Th'])
-    expect(() => execute(t, a, 0, 0, { op: 'rabbitHunt', hand: t.hand })).toThrow('本手结束')
+    const c = t.add({ name: '丙', joker: 'classic' })
+    // 3-player deal order (dealer=0 -> SB=1, BB=2, BTN=0): 1,2,0, 1,2,0, burn(3c), flop(Ah Kh Qh), burn(4d), turn(Jh), burn(5s), river(Th)
+    t.start(['As', 'Kd', 'Qd', 'Ac', 'Kc', 'Qc', '3c', 'Ah', 'Kh', 'Qh', '4d', 'Jh', '5s', 'Th'])
+    expect(t.view(a.seat).revealStyle).toBeDefined()
+    // Live player in active street cannot peek unrevealed board cards.
+    expect(t.view(a.seat).canPeekBoard).toBeUndefined()
+    expect(() => execute(t, a, 0, 0, { op: 'peekBoard', hand: t.hand, slot: 0 })).toThrow('仍在局中')
+
+    // Seat 0 (甲) acts first preflop and folds -> now spectator! Can peek unrevealed board cards privately.
+    play(t, 'fold')
+    expect(t.view(a.seat).canPeekBoard).toBe(true)
+    expect(t.view(a.seat).canSideBet).toBe(true)
+    execute(t, a, 0, 0, { op: 'peekBoard', hand: t.hand, slot: 3 })
+    // Only 甲 sees the peeked turn card (Jh); 乙 and 丙 never see it!
+    expect(t.view(a.seat).boardPeeks).toMatchObject([{ slot: 3, card: 'Jh' }])
+    expect(t.view(b.seat).boardPeeks).toBeUndefined()
+    expect(t.view(c.seat).boardPeeks).toBeUndefined()
+    // Having peeked an unrevealed board card locks 甲 out of side bets for this hand!
+    expect(t.view(a.seat).canSideBet).toBeUndefined()
+    expect(t.view(a.seat).sideBetBlockedReason).toBe('peeked')
+    expect(() => execute(t, a, 0, 0, { op: 'sideBet', hand: t.hand, target: b.id, amount: 20 })).toThrow('看过')
+
+    // Fold to end hand early -> all players can peek remaining unrevealed board cards privately.
     play(t, 'fold')
     expect(t.phase).toBe('result')
     expect(t.board).toEqual([])
-    expect(t.view(a.seat).canRabbitHunt).toBe(true)
-    execute(t, a, 0, 0, { op: 'rabbitHunt', hand: t.hand })
-    const view = t.view(b.seat)
-    expect(view.canRabbitHunt).toBeUndefined()
-    expect(view.board).toEqual([])
-    expect(view.rabbitBoard).toEqual(['Ah', 'Kh', 'Qh', 'Jh', 'Th'])
-    expect(view.rabbitBy).toBe('甲')
-    expect(() => execute(t, b, 0, 0, { op: 'rabbitHunt', hand: t.hand })).toThrow('余牌已公开')
+    expect(t.view(b.seat).canPeekBoard).toBe(true)
+    expect(t.view(c.seat).canPeekBoard).toBe(true)
+    execute(t, b, 0, 0, { op: 'peekBoard', hand: t.hand, slot: 0 })
+    execute(t, b, 0, 0, { op: 'peekBoard', hand: t.hand, slot: 4 })
+    expect(t.view(b.seat).boardPeeks).toMatchObject([
+      { slot: 0, card: 'Ah' },
+      { slot: 4, card: 'Th' },
+    ])
+    // Still private to 乙!
+    expect(t.view(c.seat).boardPeeks).toBeUndefined()
+  })
+
+  it('blocks board peeking after placing a side bet and prunes peeks once auto-dealt', () => {
+    const t = new Table({ ...DEFAULT_RULES, sevenTwoBounty: 0 })
+    const a = t.add({ name: '甲', joker: 'classic' })
+    const b = t.add({ name: '乙', joker: 'classic' })
+    t.add({ name: '丙', joker: 'classic' })
+    t.start(['As', 'Kd', 'Qd', 'Ac', 'Kc', 'Qc', '3c', 'Ah', 'Kh', 'Qh', '4d', 'Jh', '5s', 'Th'])
+    play(t, 'fold') // 甲 folds
+    execute(t, a, 0, 0, { op: 'sideBet', hand: t.hand, target: b.id, amount: 20 })
+    expect(t.view(a.seat).canPeekBoard).toBeUndefined()
+    expect(() => execute(t, a, 0, 0, { op: 'peekBoard', hand: t.hand, slot: 0 })).toThrow('外围对赌')
+
+    // Next hand: spectator peeks flop slot 0, then street advances -> peek is pruned because slot 0 is now on board.
+    play(t, 'fold')
+    t.start(['As', 'Kd', 'Qd', 'Ac', 'Kc', 'Qc', '3c', 'Ah', 'Kh', 'Qh', '4d', 'Jh', '5s', 'Th'])
+    const first = t.current!
+    play(t, 'fold')
+    execute(t, first, 0, 0, { op: 'peekBoard', hand: t.hand, slot: 0 })
+    expect(t.view(first.seat).boardPeeks).toMatchObject([{ slot: 0, card: 'Ah' }])
+    play(t, 'call', 'check')
+    expect(t.board).toEqual(['Ah', 'Kh', 'Qh'])
+    expect(t.view(first.seat).boardPeeks).toBeUndefined()
+    expect(() => execute(t, first, 0, 0, { op: 'peekBoard', hand: t.hand, slot: 0 })).toThrow('已翻开')
   })
 
   it('computes all-in live runout equities across streets and detects river-kill highlights', () => {

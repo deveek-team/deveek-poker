@@ -1,13 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync, preload } from 'react-dom'
-import { Bot, Dices, Eye, Flame, Gift, Rabbit, Sparkles, WifiOff, Zap } from 'lucide-react'
+import { Bot, Dices, Eye, Flame, Gift, Sparkles, WifiOff, Zap } from 'lucide-react'
 import { gsap } from 'gsap'
 import {
   DEFAULT_JOKER,
   HAND_NAMES,
   JOKER_SKILLS,
   STREETS,
-  TABLE_TIMING_MS,
   jokerOf,
   type Card,
   type PeekRequest,
@@ -17,6 +16,7 @@ import {
 } from '@deveek/protocol'
 import { Avatar, Face, fmt, delta, Modal } from './common'
 import { CardBack } from './PlayingCard'
+import { GAP_SECONDS, revealBoard, settleBoardDom } from './board-reveal'
 import { useCountdownWarning } from './countdown'
 import type { TableMusic } from './music-tracks'
 import { TurnFuse } from './TurnFuse'
@@ -36,75 +36,6 @@ import { chipAnchorRect, chipBalance, flyChips, playChipTransferSound, showChipD
 import './joker-actions.css'
 import './table-fun.css'
 import { JokerAction } from './JokerAction'
-
-function settleBoardDom(board: HTMLElement | null, from = 0) {
-  if (!board) return
-  const cards = Array.from(board.querySelectorAll<HTMLElement>('.board-card:not(.rabbit-card)')).slice(from)
-  for (const card of cards) {
-    gsap.killTweensOf(card)
-    gsap.set(card, { clearProps: 'transform' })
-    const face = card.querySelector<HTMLElement>('.face')
-    const back = card.querySelector<HTMLElement>('.back')
-    if (face) {
-      gsap.killTweensOf(face)
-      gsap.set(face, { clearProps: 'transform,visibility' })
-    }
-    if (back) {
-      gsap.killTweensOf(back)
-      gsap.set(back, { clearProps: 'transform,opacity,scale', visibility: 'hidden' })
-    }
-  }
-}
-
-const GAP_SECONDS = TABLE_TIMING_MS.gap / 1000
-// The five frames stay on the felt. Only the cards inside them move.
-function revealBoard(
-  board: HTMLElement,
-  from: number,
-  cue?: { index: number; reveal: () => void },
-  onStreet?: (revealedCount: number) => void,
-) {
-  const cards = Array.from(board.querySelectorAll<HTMLElement>('.board-card:not(.rabbit-card)'))
-  const sequence = gsap.timeline()
-  const hidden = cards.slice(from).map(card => card.querySelector('.face')!)
-  if (hidden.length) sequence.set(hidden, { visibility: 'hidden', immediateRender: true }, 0)
-  let at = GAP_SECONDS
-  for (const [first, count, ms] of [
-    [0, 3, TABLE_TIMING_MS.flop], [3, 1, TABLE_TIMING_MS.turn], [4, 1, TABLE_TIMING_MS.river],
-  ]) {
-    if (first < from || first + count > cards.length) continue
-    const duration = ms / 1000
-    const stagger = 0.21
-    const span = duration - (count - 1) * stagger
-    const hold = first === 4 ? 0.75 : first === 3 ? 0.33 : 0.2
-    const half = (span - hold - 0.08) / 2
-    const midpoint = at + hold + half
-    cards.slice(first, first + count).forEach((card, i) => {
-      const back = card.querySelector('.back')!
-      const face = card.querySelector('.face')!
-      const start = at + i * stagger
-      sequence.fromTo(back, { opacity: 0, scale: 0.965 }, {
-        opacity: 1, scale: 1, visibility: 'visible', duration: 0.17, immediateRender: false,
-      }, start)
-        .to(card, { yPercent: -1, duration: span / 2, repeat: 1, yoyo: true, ease: 'sine.inOut' }, start)
-        .to(back, { rotationY: 90, duration: half, ease: 'power1.in' }, start + hold)
-        .set(back, { visibility: 'hidden' }, midpoint + i * stagger)
-        .fromTo(face, { rotationY: -90 }, {
-          rotationY: 0, visibility: 'visible', duration: half, ease: 'power1.out',
-          immediateRender: false, clearProps: 'transform,visibility',
-        }, midpoint + i * stagger)
-    })
-    sequence.call(() => play(count === 3 ? 'deal' : 'flip'), [], midpoint)
-    if (onStreet) {
-      sequence.call(() => onStreet(first + count), [], midpoint + (count - 1) * stagger)
-    }
-    if (cue && cue.index >= first && cue.index < first + count) {
-      sequence.call(cue.reveal, [], midpoint + (cue.index - first) * stagger)
-    }
-    at += duration + GAP_SECONDS
-  }
-  return sequence
-}
 
 function DealerSeal({ staticView }: { staticView?: boolean }) {
   const clipId = useId()
@@ -343,6 +274,7 @@ function Seat({
   const postedBlind = p.last.startsWith('小盲 ') || p.last.startsWith('大盲 ')
   const showdown = done && p.rank !== undefined && p.status !== 'folded'
   const revealed = !own && p.cards.length > 0
+  const hasHiddenHand = !own && !revealed && (p.status === 'playing' || p.status === 'allin')
   const streakCount = p.winStreak ?? 0
   const foilTier = streakCount >= 3 ? 'blazing' : p.leader ? 'leader' : undefined
   const showBlazeEmbers = foilTier === 'blazing' && heat !== 'allin'
@@ -424,6 +356,12 @@ function Seat({
             {dealer && <DealerSeal key={'dealer-' + v.hand} />}
             <PlayerSpeechBubble p={p} v={v} motion={motion} />
           </div>
+          {hasHiddenHand && (
+            <div className="opp-backs" aria-hidden="true">
+              <CardBack className="card back opp-mini-back" />
+              <CardBack className="card back opp-mini-back" />
+            </div>
+          )}
           {revealed && (
             <div
               className={'reveal' + (p.peeked ? ' is-peeked' : '') + (runoutEquity ? ' runout-reveal' : '')}
@@ -631,7 +569,7 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
   const done = v.phase === 'result'
   const turnPending = pending.has('turn')
   const showHandPending = pending.has('showHand')
-  const rabbitPending = pending.has('rabbitHunt')
+  const [closingPeeks, setClosingPeeks] = useState<number[]>([])
   useCountdownWarning(v.turn, v.actor === v.me && v.deadline > 0 && !turnPending ? v.localDeadline : undefined)
   const [seen, setSeen] = useState(v)
   const [runout, setRunout] = useState<Snapshot>()
@@ -762,7 +700,6 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
   const paidSquidHand = useRef(done && v.squidSettlement ? v.hand : -1)
   const paidRepayId = useRef(v.squidRepayment?.id ?? 0)
   const highlightedHand = useRef(done && v.highlight ? v.hand : -1)
-  const rabbitSoundHand = useRef(done && v.rabbitBoard?.length ? v.hand : -1)
   const previousTable = useRef<ClientSnapshot | undefined>(undefined)
   const collectedAt = useRef(0)
   useLayoutEffect(() => {
@@ -775,12 +712,6 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
       effects.current = undefined
     }
   }, [motion, v.hand])
-  useLayoutEffect(() => {
-    if (settled && v.rabbitBoard?.length && rabbitSoundHand.current !== v.hand) {
-      rabbitSoundHand.current = v.hand
-      play('flip')
-    }
-  }, [settled, v.hand, v.rabbitBoard?.length])
   useLayoutEffect(() => {
     if (settled && v.highlight && highlightedHand.current !== v.hand) {
       highlightedHand.current = v.hand
@@ -965,9 +896,15 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
       setRunout(undefined)
       return
     }
-    settleBoardDom(board.current, 0)
-    const sequence = revealBoard(board.current!, runout.board.length, undefined, (count) => {
-      setRunoutBoard(count)
+    settleBoardDom(board.current)
+    const alreadyFaceUp = new Set(
+      (runout.boardPeeks ?? [])
+        .map((pk) => pk.slot)
+        .filter((slot) => slot >= runout.board.length && slot < v.board.length),
+    )
+    const sequence = revealBoard(board.current!, runout.board.length, v.revealStyle ?? 'slam', v.board, {
+      onStreet: (count) => setRunoutBoard(count),
+      alreadyFaceUp,
     })
     sequence.to({}, { duration: GAP_SECONDS })
     sequence.eventCallback('onComplete', () => {
@@ -979,17 +916,19 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
       settleBoardDom(board.current)
     }
   }, [motion, runout])
-  const previous = useRef({ hand: -1, count: 0, turn: -1 })
+  const previous = useRef({ hand: -1, count: 0, turn: -1, peeks: [] as number[] })
   const latestMove = v.players.reduce<PlayerView['lastMove']>(
     (latest, p) => p.lastMove && (!latest || p.lastMove.turn > latest.turn) ? p.lastMove : latest,
     undefined,
   )
   const actionKind = latestMove?.kind
   const actionTurn = latestMove?.turn
+  const peekSignature = (v.boardPeeks ?? []).map((pk) => `${pk.slot}:${pk.startedAt}`).join(',')
   useLayoutEffect(() => {
     const last = previous.current
     const fresh = last.hand !== v.hand
     const n = fresh ? 0 : last.count
+    const currentPeekSlots: number[] = (v.boardPeeks ?? []).map((pk) => pk.slot)
     const advanced = last.turn !== v.turn
     const action = !fresh && advanced && actionKind && actionTurn !== undefined && actionTurn >= last.turn
     if (!motion || fresh) {
@@ -997,6 +936,18 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
       boardReveal.current = undefined
       settleBoardDom(board.current)
       setBeforeReveal(undefined)
+      if (fresh) setClosingPeeks([])
+    }
+    // Flip-back visual feedback when a private 3s board peek expires on an unrevealed slot.
+    if (!fresh && motion) {
+      const expired = last.peeks.filter((slot) => slot >= v.board.length && !currentPeekSlots.includes(slot))
+      if (expired.length) {
+        play('flip', 0.9, 0.45)
+        setClosingPeeks((prev) => Array.from(new Set([...prev, ...expired])))
+        window.setTimeout(() => {
+          setClosingPeeks((prev) => prev.filter((slot) => !expired.includes(slot)))
+        }, 280)
+      }
     }
     if (!done && (fresh || (!motion && n !== v.board.length))) play(fresh || !n ? 'deal' : 'flip')
     if (action) play(actionKind)
@@ -1009,12 +960,16 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
         const cards = madeCards(HAND_NAMES.indexOf(self.rank), v.ownBestCards)
         index = Math.max(0, ...cards.map(card => v.board.indexOf(card)))
       }
-      const seq = revealBoard(board.current!, n, {
-        index,
-        reveal() {
-          if (previous.current.count !== v.board.length) return
-          // Commit the cards and start music within GSAP's reveal frame.
-          flushSync(() => setBeforeReveal(undefined))
+      const alreadyFaceUp = new Set(last.peeks.filter((slot) => slot >= n && slot < v.board.length))
+      const seq = revealBoard(board.current!, n, v.revealStyle ?? 'slam', v.board, {
+        alreadyFaceUp,
+        cue: {
+          index,
+          reveal() {
+            if (previous.current.count !== v.board.length) return
+            // Commit the cards and start music within GSAP's reveal frame.
+            flushSync(() => setBeforeReveal(undefined))
+          },
         },
       })
       seq.eventCallback('onComplete', () => {
@@ -1023,8 +978,8 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
       })
       boardReveal.current = seq
     }
-    previous.current = { hand: v.hand, count: v.board.length, turn: v.turn }
-  }, [v.hand, v.board.length, v.turn, motion, done, actionKind, actionTurn])
+    previous.current = { hand: v.hand, count: v.board.length, turn: v.turn, peeks: currentPeekSlots }
+  }, [v.hand, v.board.length, v.turn, motion, done, actionKind, actionTurn, peekSignature, v.revealStyle])
   useEffect(() => () => {
     boardReveal.current?.kill()
     boardReveal.current = undefined
@@ -1070,25 +1025,63 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
               <strong key={v.amount} data-impact={actionKind}>{fmt(v.amount)}</strong>
             </div>
           </div>
-          <div className="board" ref={board}>
+          <div className="board" ref={board} data-reveal-style={v.revealStyle ?? 'slam'}>
             {Array.from({ length: 5 }, (_, i) => {
-              const card = v.board[i]
-              const rabbitCard = !card && settled && v.rabbitBoard ? v.rabbitBoard[i - v.board.length] : undefined
+              const official = v.board[i]
+              const peek = !official ? v.boardPeeks?.find((pk) => pk.slot === i) : undefined
+              const displayCard = official ?? peek?.card
+              const state = official ? 'revealed' : peek ? 'peeked' : 'hidden'
+              const canClickPeek = !official && !settling && Boolean(v.canPeekBoard)
+              const peekPending = pending.has('peekBoard:' + i)
+              const isClosing = state === 'hidden' && closingPeeks.includes(i)
               return (
                 <div className={i === 4 ? 'board-slot river-slot' : 'board-slot'} key={i}>
-                  <div className="vacant" aria-hidden="true" />
-                  {card && (
-                    <div className="board-card" key={v.hand + '-' + card}>
-                      <Face card={card} best={bestCards?.includes(card)} handRank={rankOf(card)} hit={hit} />
-                      <CardBack className="back" />
-                    </div>
-                  )}
-                  {rabbitCard && (
-                    <div className="board-card rabbit-card" key={v.hand + '-rabbit-' + rabbitCard}>
-                      <Face card={rabbitCard} />
-                      <span className="rabbit-badge" aria-hidden="true">余牌</span>
-                    </div>
-                  )}
+                  <div
+                    className={
+                      'board-card'
+                      + (state === 'peeked' ? ' is-peeked' : '')
+                      + (isClosing ? ' peek-closing' : '')
+                      + (canClickPeek ? ' can-peek' : '')
+                    }
+                    data-state={state}
+                    data-slot={i}
+                    key={v.hand + '-' + i}
+                  >
+                    {displayCard && (
+                      <Face
+                        key={displayCard}
+                        card={displayCard}
+                        best={Boolean(official && bestCards?.includes(official))}
+                        handRank={official ? rankOf(official) : undefined}
+                        hit={official ? hit : undefined}
+                      />
+                    )}
+                    <CardBack className="back" />
+                    {state === 'peeked' && (
+                      <span className="board-peek-badge" aria-hidden="true">
+                        <Eye />
+                        偷看
+                      </span>
+                    )}
+                    {canClickPeek && (
+                      <button
+                        type="button"
+                        className="board-peek-trigger"
+                        disabled={peekPending}
+                        data-sound="none"
+                        aria-label={`偷看第 ${i + 1} 张未开公共牌`}
+                        title={
+                          done
+                            ? '点击私密偷看 3 秒'
+                            : '点击私密偷看 3 秒（看后本手不可参与外围对赌）'
+                        }
+                        onClick={() => {
+                          play('flip', 1.04, 0.85)
+                          send({ op: 'peekBoard', hand: v.hand, slot: i as 0 | 1 | 2 | 3 | 4 })
+                        }}
+                      />
+                    )}
+                  </div>
                 </div>
               )
             })}
@@ -1105,61 +1098,7 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
               )}
             </div>
           )}
-          {settled && (v.canRabbitHunt || v.rabbitBoard?.length) && (
-            <div className="information rabbit-bar">
-              {v.bounty && (
-                <div className="table-callout inline-callout" data-kind="bounty" role="status" key={'bounty-' + v.hand}>
-                  <Sparkles aria-hidden="true" />
-                  <strong>7-2 赏金</strong>
-                  <span>{v.bounty.winnerName} +{fmt(v.bounty.total)}</span>
-                </div>
-              )}
-              {v.squidSettlement && (
-                <div className="table-callout inline-callout" data-kind="squid" role="status" key={'squid-' + v.hand}>
-                  <Sparkles aria-hidden="true" />
-                  <strong>鱿鱼结算</strong>
-                  <span>
-                    {v.squidSettlement.loserName} 赔 {fmt(v.squidSettlement.totalPaid)}
-                    {v.squidSettlement.unpaid > 0 ? `（欠 ${fmt(v.squidSettlement.unpaid)}）` : ''}
-                  </span>
-                </div>
-              )}
-              {v.sideBetResult && (
-                <div className="table-callout inline-callout" data-kind="sidebet" role="status" key={'sb-' + v.hand}>
-                  <Dices aria-hidden="true" />
-                  <strong>{v.sideBetResult.status === 'refunded' ? '外围退回' : '外围开奖'}</strong>
-                  <span>
-                    {v.sideBetResult.status === 'refunded'
-                      ? v.sideBetResult.reason
-                      : v.sideBetResult.payouts
-                          .filter((p) => p.net > 0)
-                          .map((p) => `${p.name} +${fmt(p.net)}`)
-                          .join('、') || `池 ${fmt(v.sideBetResult.totalPool)}`}
-                  </span>
-                </div>
-              )}
-              {v.canRabbitHunt ? (
-                <button
-                  type="button"
-                  className="rabbit-btn"
-                  data-sound="flip"
-                  disabled={rabbitPending}
-                  data-pending={rabbitPending || undefined}
-                  onClick={() => send({ op: 'rabbitHunt', hand: v.hand })}
-                >
-                  <Rabbit aria-hidden="true" />
-                  偷看余牌
-                </button>
-              ) : (
-                <span className="rabbit-tag">
-                  <Rabbit aria-hidden="true" />
-                  {v.rabbitBy} 偷看了余牌
-                </span>
-              )}
-            </div>
-          )}
           {settled &&
-            !(v.canRabbitHunt || v.rabbitBoard?.length) &&
             (activeHighlight || v.bounty || v.squidSettlement || v.sideBetResult) && (
             <div className="table-banners" aria-live="polite">
               {v.bounty && (

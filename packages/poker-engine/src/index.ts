@@ -1,6 +1,8 @@
 import {
   betweenHands,
   boardRevealMs,
+  BOARD_PEEK_MS,
+  BOARD_REVEAL_STYLES,
   TABLE_TIMING_MS,
   CHAT_COOLDOWN_MS,
   CHAT_HISTORY_LIMIT,
@@ -20,6 +22,8 @@ import {
   THROW_MS,
   isSevenTwo,
   rankLabel,
+  type BoardCardPeek,
+  type BoardRevealStyle,
   type BountyAward,
   type ChatMessage,
   type Emote,
@@ -154,8 +158,8 @@ export class Table {
   private itemThrows: ItemThrow[] = []
   private nextThrowId = 1
   private lastThrowAt = new Map<number, number>()
-  private rabbitBoard: Card[] = []
-  private rabbitBy?: string
+  private revealStyle: BoardRevealStyle = 'slam'
+  private boardPeeks = new Map<number, Map<number, { card: Card; startedAt: number }>>()
   bounty?: BountyAward
   private runoutEquity?: RunoutEquity
   highlight?: HandHighlight
@@ -447,31 +451,50 @@ export class Table {
     this.record(p.name + ' · 亮牌 ' + p.shown.map(cardText).join(' '))
     return this.awardSevenTwo(p)
   }
-  rabbitHunt(p: Player) {
-    ensure(this.phase === 'result', '请等到本手结束')
-    ensure(p.online && !p.left && this.players.includes(p), '当前无法偷看余牌')
-    ensure(this.board.length < 5, '本手公共牌已全部发出')
-    ensure(!this.rabbitBoard.length, '本手余牌已公开')
-    const rem = this.deck.slice()
-    const extra: Card[] = []
-    let len = this.board.length
-    if (len === 0) {
-      rem.shift()
-      extra.push(...rem.splice(0, 3))
-      len = 3
+  private futureBoardCard(slot: number): Card | undefined {
+    if (slot < this.board.length || slot < 0 || slot > 4) return undefined
+    let idx: number
+    if (this.board.length === 0) {
+      idx = slot < 3 ? slot + 1 : slot === 3 ? 5 : 7
+    } else if (this.board.length === 3) {
+      idx = slot === 3 ? 1 : 3
+    } else if (this.board.length === 4) {
+      idx = 1
+    } else {
+      return undefined
     }
-    if (len === 3) {
-      rem.shift()
-      extra.push(...rem.splice(0, 1))
-      len = 4
+    return this.deck[idx]
+  }
+  private pruneBoardPeeks(slotBelow?: number, exactSlot?: number) {
+    for (const [pid, map] of this.boardPeeks) {
+      for (const slot of map.keys()) {
+        if ((slotBelow !== undefined && slot < slotBelow) || (exactSlot !== undefined && slot === exactSlot)) {
+          map.delete(slot)
+        }
+      }
+      if (!map.size) this.boardPeeks.delete(pid)
     }
-    if (len === 4) {
-      rem.shift()
-      extra.push(...rem.splice(0, 1))
+  }
+  peekBoard(p: Player, slot: 0 | 1 | 2 | 3 | 4, now = Date.now()) {
+    ensure(p.online && !p.left && this.players.includes(p), '当前无法偷看公共牌')
+    ensure(this.inActiveStreet() || this.phase === 'result', '当前无法偷看公共牌')
+    ensure(slot >= this.board.length && slot < 5, '该张公共牌已翻开')
+    if (this.inActiveStreet()) {
+      ensure(!live(p), '仍在局中，无法偷看未开公共牌')
+      ensure(!this.hasSideBet(p), '参与本手外围对赌后不可再偷看暗牌')
     }
-    this.rabbitBoard = extra
-    this.rabbitBy = p.name
-    this.record(p.name + ' · 偷看余牌 ' + extra.map(cardText).join(' '))
+    const card = this.futureBoardCard(slot)
+    ensure(card, '当前无法偷看公共牌')
+    let map = this.boardPeeks.get(p.id)
+    if (!map) {
+      map = new Map()
+      this.boardPeeks.set(p.id, map)
+    }
+    map.set(slot, { card, startedAt: now })
+    if (this.inActiveStreet()) {
+      p.sawHiddenCards = true
+    }
+    return card
   }
   requestPeek(from: Player, toId: number) {
     ensure(this.inActiveStreet(), '仅可在对局进行中申请看牌')
@@ -546,7 +569,7 @@ export class Table {
     ensure(this.inActiveStreet(), '外围对赌已封盘')
     ensure(from.online && !from.left && this.players.includes(from), '当前无法参与外围对赌')
     ensure(!live(from), '仍在局中，无法参与外围对赌')
-    ensure(!from.sawHiddenCards && !from.jokerPrivate, '已看过他人手牌，本手不可参与对赌')
+    ensure(!from.sawHiddenCards && !from.jokerPrivate, '已看过暗牌，本手不可参与对赌')
     const livePlayers = this.players.filter(live)
     ensure(livePlayers.length >= 2, '场上不足两位玩家，无法对赌')
     const target = this.players.find((q) => q.id === targetId && live(q) && q.online && !q.left)
@@ -687,8 +710,7 @@ export class Table {
     this.pendingSkill = undefined
     this.streetFrozen = false
     this.swapped = false
-    this.rabbitBoard = []
-    this.rabbitBy = undefined
+    this.boardPeeks.clear()
     this.bounty = undefined
     this.runoutEquity = undefined
     this.highlight = undefined
@@ -749,6 +771,8 @@ export class Table {
     this.lobby()
     this.deck = deck.slice()
     this.hand++
+    const pool = this.hand > 1 ? BOARD_REVEAL_STYLES.filter((s) => s !== this.revealStyle) : BOARD_REVEAL_STYLES
+    this.revealStyle = pool[Math.floor(Math.random() * pool.length)]
     this.phase = 'preflop'
     const floor = botRebuyFloor(this.rules)
     for (const p of participants) {
@@ -941,6 +965,7 @@ export class Table {
         this.reads = this.reads.filter((r) => r.forecastTarget !== targetStreet)
         this.publicDead.push(pending.card)
         this.deck[1] = this.deck.pop()!
+        this.pruneBoardPeeks(undefined, this.board.length)
         p.jokerPrivate = '占月 · 已公开烧掉 ' + cardText(pending.card)
         this.announce(p, '占月 · 公开烧掉 ' + cardText(pending.card) + '，换为新牌')
       }
@@ -1341,6 +1366,7 @@ export class Table {
     this.phase = street
     this.deck.shift() // burn
     this.board.push(...this.deck.splice(0, street === 'flop' ? 3 : 1))
+    this.pruneBoardPeeks(this.board.length)
     this.record('· ' + STREETS[street] + ' ·')
     this.swapped = false
     this.bet = 0
@@ -1804,6 +1830,26 @@ export class Table {
         canSideBet = true
       }
     }
+    const nowMs = Date.now()
+    const viewerPeeks = viewer ? this.boardPeeks.get(viewer.id) : undefined
+    const boardPeeks: BoardCardPeek[] = []
+    if (viewerPeeks) {
+      for (const [slot, entry] of viewerPeeks) {
+        if (slot < this.board.length || nowMs - entry.startedAt >= BOARD_PEEK_MS) {
+          viewerPeeks.delete(slot)
+          continue
+        }
+        boardPeeks.push({ slot: slot as 0 | 1 | 2 | 3 | 4, card: entry.card, startedAt: entry.startedAt })
+      }
+      if (!viewerPeeks.size && viewer) this.boardPeeks.delete(viewer.id)
+      boardPeeks.sort((a, b) => a.slot - b.slot)
+    }
+    const canPeekBoard =
+      this.board.length < 5 &&
+      Boolean(viewer?.online && !viewer.left) &&
+      (this.phase === 'result' || (activeStreet && !live(viewer!) && !viewerHasSideBet))
+        ? true
+        : undefined
     return {
       me,
       players,
@@ -1826,11 +1872,9 @@ export class Table {
       chat: this.chat.slice(),
       canShowHand: viewer?.cards.length === 2 && !this.draft ? !this.handPublic(viewer) : undefined,
       canClaimSevenTwo: viewer && this.canClaimSevenTwo(viewer) && !this.handPublic(viewer) ? true : undefined,
-      canRabbitHunt:
-        this.phase === 'result' && this.board.length < 5 && !this.rabbitBoard.length && Boolean(viewer?.online)
-          ? true
-          : undefined,
-      ...(this.rabbitBoard.length ? { rabbitBoard: this.rabbitBoard.slice(), rabbitBy: this.rabbitBy } : {}),
+      ...(canPeekBoard ? { canPeekBoard: true } : {}),
+      ...(boardPeeks.length ? { boardPeeks } : {}),
+      revealStyle: this.revealStyle,
       ...(this.bounty ? { bounty: this.bounty } : {}),
       ...(squidActive ? { squidActive: true } : {}),
       ...(squidDangerSeats ? { squidDangerSeats } : {}),

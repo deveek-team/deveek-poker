@@ -1697,9 +1697,11 @@ test('an all-in reveals the board before settling and shows each pot', async ({ 
     for (const player of [page, second, third]) {
       await expect(player.locator('.felt')).toHaveAttribute('data-rank', 'all-in')
     }
-    const frames = await page.locator('.board-slot .vacant').evaluateAll(slots =>
+    const frames = await page.locator('.board-slot').evaluateAll(slots =>
       slots.map(slot => slot.getBoundingClientRect().toJSON()))
     expect(frames).toHaveLength(5)
+    await expect(page.locator('.board .vacant')).toHaveCount(0)
+    await expect(page.locator('.board .board-card[data-state="hidden"] .back:visible')).toHaveCount(5)
     await button(third, '全下 1,980').click()
     await page.locator('.game[data-settling]').waitFor({ state: 'visible' })
     const early = await page.locator('.game').evaluate((game) => ({
@@ -1718,10 +1720,10 @@ test('an all-in reveals the board before settling and shows each pot', async ({ 
     await expect(second.locator('.river-slot .face')).toBeVisible()
     await expect(second.locator('.river-slot .back')).toBeHidden()
     await expect(second.locator('.board .back:visible')).toHaveCount(0)
-    const { stages, starts } = await page.evaluate(frames => new Promise<{ stages: string[]; starts: number[] }>((resolve, reject) => {
+    const { stages, marks } = await page.evaluate(frames => new Promise<{ stages: string[]; marks: number[] }>((resolve, reject) => {
       const seen = new Set<string>()
       const start = performance.now()
-      const starts: number[] = []
+      const marks: number[] = []
       function sample() {
         const slots = document.querySelectorAll('.game[data-settling] .board-slot')
         const elapsed = (performance.now() - start) / 1000
@@ -1729,31 +1731,34 @@ test('an all-in reveals the board before settling and shows each pot', async ({ 
           if (!document.querySelector('.best-card .hand-hit[data-phase="loop"]')) {
             return reject(new Error('Missing effect on first showdown frame'))
           }
-          return resolve({ stages: [...seen], starts: [...starts, elapsed] })
+          return resolve({ stages: [...seen], marks: [...marks, elapsed] })
         }
-        const visible = (el: Element) => getComputedStyle(el).visibility === 'visible'
-        const cards = Array.from(slots, slot => visible(slot.querySelector('.face')!) ? 'F'
-          : visible(slot.querySelector('.back')!) ? 'B' : '-').join('')
-        if ((!starts.length && cards[0] === 'B') || (!seen.has(cards) && ['FFFB-', 'FFFFB'].includes(cards))) starts.push(elapsed)
+        const visible = (el: Element | null) => Boolean(el && getComputedStyle(el).visibility === 'visible')
+        const cards = Array.from(slots, slot => visible(slot.querySelector('.face')) ? 'F'
+          : visible(slot.querySelector('.back')) ? 'B' : '-').join('')
+        if (!seen.has(cards) && ['FFFBB', 'FFFFB', 'FFFFF'].includes(cards)) marks.push(elapsed)
         seen.add(cards)
         for (const [i, slot] of Array.from(slots).entries()) {
-          const frame = slot.querySelector('.vacant')
-          if (!frame || !visible(frame)) return reject(new Error('Missing frame ' + i))
-          const rect = frame.getBoundingClientRect()
-          if (Math.abs(rect.x - frames[i].x) > 1 || Math.abs(rect.y - frames[i].y) > 1) {
-            return reject(new Error('Moved frame ' + i + ' at ' + elapsed))
+          const rect = slot.getBoundingClientRect()
+          if (Math.abs(rect.x - frames[i].x) > 10 || Math.abs(rect.y - frames[i].y) > 10) {
+            return reject(new Error('Moved slot ' + i + ' at ' + elapsed))
           }
         }
         requestAnimationFrame(sample)
       }
       sample()
     }), frames)
-    expect(stages).toEqual(expect.arrayContaining(['-----', 'BBB--', 'FFF--', 'FFFB-', 'FFFF-', 'FFFFB', 'FFFFF']))
-    expect(starts).toHaveLength(4)
-    for (const [i, seconds] of [1, 3.5, 6, 9].entries()) {
-      expect(Math.abs(starts[i] - seconds)).toBeLessThan(0.75)
-    }
-    expect(stages.some(s => s.startsWith('FBB') || s.startsWith('FFB'))).toBe(true)
+    expect(stages).toEqual(expect.arrayContaining(['BBBBB', 'FFFBB', 'FFFFB', 'FFFFF']))
+    expect(marks).toHaveLength(4)
+    // Flop completes ~1.7-2.2s, Turn reveals ~4.2-4.7s, River reveals ~7.2-7.8s, Settlement at ~9.0s.
+    expect(marks[0]).toBeGreaterThan(1.1)
+    expect(marks[0]).toBeLessThan(2.6)
+    expect(marks[1]).toBeGreaterThan(3.6)
+    expect(marks[1]).toBeLessThan(5.2)
+    expect(marks[2]).toBeGreaterThan(6.5)
+    expect(marks[2]).toBeLessThan(8.3)
+    expect(Math.abs(marks[3] - 9)).toBeLessThan(0.85)
+    expect(stages.some(s => s.endsWith('BB') && s !== 'BBBBB' && s !== 'FFFBB')).toBe(true)
     await expect(page.locator('.next-hand')).toContainText(/^([1-3] 秒后开始下一手|等待玩家加入或补码)$/)
     for (const p of [page, second]) {
       const pots = p.getByRole('group', { name: '底池结算' })
@@ -1844,7 +1849,7 @@ test('practice GTO advisor shows preflop and postflop advice, pauses timer, and 
   await button(page, '跟注 10').click()
 
   // Wait for flop and Hero's turn on the flop.
-  await expect(page.locator('.board .board-card')).toHaveCount(3, { timeout: 10000 })
+  await expect(page.locator('.board .board-card[data-state="revealed"]')).toHaveCount(3, { timeout: 10000 })
   await expect(gtoBtn).toBeVisible({ timeout: 10000 })
   await gtoBtn.click()
   await expect(modal).toContainText('翻后近似 GTO')
@@ -1876,11 +1881,10 @@ test('practice GTO advisor shows preflop and postflop advice, pauses timer, and 
   await expect(gtoBtn).toHaveCount(0)
 })
 
-test('rabbit hunt, 7-2 bounty claim, river-kill highlight, and cross-hand auras render cleanly', async ({ page }) => {
+test('direct board-card peek, 7-2 bounty claim, and cross-hand auras render cleanly', async ({ page }) => {
   // Hand 1 (2-player practice, hero seat 0 = BTN/SB, bot seat 1 = BB):
   // Deal order: bot, hero, bot, hero, burn, flop(3), burn, turn, burn, river.
-  // Hand 1: Hero has 7s 2d, Bot has 3c 8h -> Hero raises big, Bot folds -> Hero clicks 亮 7-2 领赏 and 偷看余牌!
-  // Hand 2: All-in river kill: Hero gets Ks Kd, Bot gets As Ad, board 2c 5h 9d | 3s | Kh -> 绝境河杀!
+  // Hand 1: Hero has 7s 2d, Bot has 3c 8h -> Hero raises big, Bot folds -> Hero clicks 亮 7-2 领赏 and clicks an unrevealed board card directly!
   await setPracticeDeck(page, [
     '3c', '7s', '8h', '2d', '4d', 'Ah', 'Qh', 'Jh', '5c', 'Th', '6d', '9h',
   ])
@@ -1896,16 +1900,22 @@ test('rabbit hunt, 7-2 bounty claim, river-kill highlight, and cross-hand auras 
   await button(page, '减少人数').click()
   await button(page, '开始练习').click()
 
+  // Preflop: 5 straight face-down cards are on the open felt (no empty vacant boxes), opponent holds 2 mini card backs.
+  await expect(page.locator('.board .vacant')).toHaveCount(0)
+  await expect(page.locator('.board .board-card[data-state="hidden"]')).toHaveCount(5)
+  await expect(page.locator('.seat .opp-backs')).toHaveCount(1)
+  // Live player cannot click unrevealed board cards during active play.
+  await expect(page.locator('.board-peek-trigger')).toHaveCount(0)
+
   // Hero holds 7s 2d -> raise huge to force bot fold with 83o.
   await button(page, '加注').click()
   await button(page, '全下').click()
   await button(page, '全下 2,000').click()
 
-  // Wait for fold settlement -> both 亮 7-2 领赏 and 偷看余牌 should be visible!
+  // Wait for fold settlement -> 亮 7-2 领赏 visible, old 偷看余牌 button gone, unrevealed cards directly clickable!
   const claimBtn = page.getByRole('button', { name: '亮 7-2 领赏' })
   await expect(claimBtn).toBeVisible({ timeout: 8000 })
-  const rabbitBtn = page.getByRole('button', { name: '偷看余牌' })
-  await expect(rabbitBtn).toBeVisible()
+  await expect(page.getByRole('button', { name: '偷看余牌' })).toHaveCount(0)
 
   await claimBtn.click()
   await expect(page.locator('.table-callout[data-kind="bounty"]')).toContainText('7-2 赏金')
@@ -1915,9 +1925,54 @@ test('rabbit hunt, 7-2 bounty claim, river-kill highlight, and cross-hand auras 
   await expect(page.locator('.aura-crown')).toHaveCount(0)
   await expect(page.locator('.streak-seal')).toHaveCount(0)
 
-  await rabbitBtn.click()
-  await expect(page.locator('.board .rabbit-card')).toHaveCount(5)
-  await expect(page.locator('.rabbit-tag')).toContainText('偷看了余牌')
+  // Click the 1st unrevealed board card directly -> opens privately for 3 seconds then auto-flips back!
+  const firstPeek = page.getByRole('button', { name: '偷看第 1 张未开公共牌' })
+  await expect(firstPeek).toBeVisible()
+  await firstPeek.click()
+  await expect(page.locator('.board-card[data-slot="0"]')).toHaveAttribute('data-state', 'peeked')
+  await expect(page.locator('.board-card[data-slot="0"] .board-peek-badge')).toContainText('偷看')
+  await expect(page.locator('.board-card[data-slot="1"]')).toHaveAttribute('data-state', 'hidden')
+})
+
+test('spectator board peek locks side bets, stays private, auto-flips back, and stays face-up on auto-reveal', async ({ browser, page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  const p2 = await browser.newPage({ viewport: { width: 844, height: 390 } })
+  const p3 = await browser.newPage({ viewport: { width: 844, height: 390 } })
+  try {
+    const code = await create(page)
+    await join(p2, code, '明月')
+    await join(p3, code, '清风')
+    await button(page, '开始游戏').click()
+
+    // Seat 0 (host / page) acts first preflop -> cannot peek while live.
+    await expect(page.locator('.board-peek-trigger')).toHaveCount(0)
+    await button(page, '弃牌').click()
+
+    // Now folded spectator: can side-bet OR click any unrevealed board card!
+    await expect(page.getByRole('button', { name: /外围对赌/ })).toBeVisible()
+    await page.getByRole('button', { name: '偷看第 1 张未开公共牌' }).click()
+    await page.getByRole('button', { name: '偷看第 4 张未开公共牌' }).click()
+    await expect(page.locator('.board-card[data-slot="0"]')).toHaveAttribute('data-state', 'peeked')
+    await expect(page.locator('.board-card[data-slot="3"]')).toHaveAttribute('data-state', 'peeked')
+    // Private only to host: p2 and p3 still see 5 face-down cards!
+    await expect(p2.locator('.board-card[data-state="peeked"]')).toHaveCount(0)
+    await expect(p3.locator('.board-card[data-state="peeked"]')).toHaveCount(0)
+    // Side-betting is now locked out for this hand!
+    await expect(page.getByRole('button', { name: /外围对赌/ })).toHaveCount(0)
+    await expect(page.locator('.peek-pill')).toContainText('已看牌·不可对赌')
+
+    // Within 3s, p2 calls and p3 checks -> Flop auto-reveals!
+    await button(p2, '跟注 10').click()
+    await button(p3, '过牌').click()
+    // Slot 0 was already face-up from peek -> MUST remain continuously visible without flipping back!
+    await expect(page.locator('.board-card[data-slot="0"]')).toHaveAttribute('data-state', 'revealed')
+    await expect(page.locator('.board-card[data-slot="0"] .face')).toBeVisible()
+    await expect(page.locator('.board-card[data-slot="0"] .back')).toBeHidden()
+    // Meanwhile slot 3 (turn, still unrevealed) auto-flips back to hidden after 3s!
+    await expect(page.locator('.board-card[data-slot="3"]')).toHaveAttribute('data-state', 'hidden', { timeout: 5000 })
+  } finally {
+    await Promise.all([p2.close(), p3.close()])
+  }
 })
 
 test('eliminated player peek requests support reject, allow, and always auto-reveal without leaking', async ({ browser, page }) => {

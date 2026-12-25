@@ -83,3 +83,23 @@ export function CardBack({ className = 'card back' }: { className?: string }) {
     </div>
   )
 }
+
+let reelPaperUid = 0
+export function cardFaceMarkup(card: string): string {
+  const rank = card[0] === 'T' ? '10' : card[0]
+  const suit = card[1]
+  const gid = 'rv-paper-' + (++reelPaperUid)
+  const idx = indices[rank === '9' ? '6' : rank]
+  const rot9 = rank === '9' ? ' transform="rotate(180 5 6.5)"' : ''
+  return `<div class="card rv-reel-face ${suit}">
+    <svg class="card-print card-paper" viewBox="-20 -24 40 51" aria-hidden="true">
+      <defs><linearGradient id="${gid}" x2=".22" y2="1"><stop stop-color="#fffcf5"/><stop offset="1" stop-color="#f7f1e6"/></linearGradient></defs>
+      <rect x="-19.3" y="-23.25" width="38.6" height="49" rx="2.65" fill="#c9beac" stroke="#10172bc9" stroke-width=".95"/>
+      <rect x="-19.3" y="-23" width="38.6" height="47.35" rx="2.65" fill="url(#${gid})" stroke="#fff" stroke-width=".55"/>
+    </svg>
+    <svg class="card-print" viewBox="-20 -24 40 51" fill="currentColor" aria-hidden="true">
+      <g class="card-top"><g transform="translate(-16 -20) scale(.9 .94)"><path fill-rule="evenodd" d="${idx}"${rot9}/></g></g>
+      <path class="card-pip" d="${symbols[suit]}" transform="translate(0 2.4) ${suitScale(suit, .82)}"/>
+    </svg>
+  </div>`
+}

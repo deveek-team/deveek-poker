@@ -40,9 +40,9 @@ export function execute(
     t.showHand(p)
     return
   }
-  if (cmd.op === 'rabbitHunt') {
+  if (cmd.op === 'peekBoard') {
     ensure(cmd.hand === t.hand, '牌局已更新')
-    t.rabbitHunt(p)
+    t.peekBoard(p, cmd.slot)
     return
   }
   if (cmd.op === 'requestPeek') {

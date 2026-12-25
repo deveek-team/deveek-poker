@@ -623,3 +623,256 @@ function addBraaam(buf, startSec, freqs, amp, decay, {
   for (let i = 0; i < buf.length; i++) buf[i] += sp[i] * 0.42
   writeWav44('allin', addRoom(buf, 0.24), { targetPeak: 0.90, lpHz: 4200, drive: 1.38 })
 }
+
+// ===== 5-Set In-Place Board Reveal Studio DSP Cues (44.1 kHz, <= 3.8 kHz low-pass) =====
+function addRevealChime(buf, startSec, freq, amp, decay = 12) {
+  const s0 = Math.floor(startSec * HD_RATE)
+  for (let i = 0; s0 + i < buf.length; i++) {
+    const t = i / HD_RATE
+    if (t > 0.46) break
+    const env = Math.min(1, t * 240) * Math.exp(-t * decay)
+    const tone = Math.sin(TAU * freq * t) + 0.22 * Math.sin(TAU * freq * 2.01 * t) * Math.exp(-t * 20)
+    buf[s0 + i] += tone * env * amp
+  }
+}
+
+// 1. reveal-lift: airy upward hoist before flip or slam
+{
+  const rand = rng(6101)
+  const buf = makeBuf(0.24)
+  let lp = 0, bp = 0
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / HD_RATE, u = Math.min(1, t / 0.22)
+    const env = Math.sin(Math.PI * u)
+    const fc = 380 + 1350 * u
+    const f = 2 * Math.sin(Math.PI * Math.min(fc, HD_RATE * 0.4) / HD_RATE)
+    bp += f * (rand() * env - lp - 0.65 * bp); lp += f * bp
+    buf[i] += bp * 0.62 + Math.sin(TAU * (125 + 150 * u * u) * t) * env * 0.34
+  }
+  writeWav44('reveal-lift', addRoom(buf, 0.12), { targetPeak: 0.72, lpHz: 3200, drive: 1.15 })
+}
+
+// 2. reveal-squeeze: slow tactile linen corner-peel friction
+{
+  const rand = rng(6102)
+  const buf = makeBuf(0.84)
+  let lp = 0, bp = 0
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / HD_RATE, u = Math.min(1, t / 0.82)
+    const env = Math.sin(Math.PI * u) * (0.72 + 0.28 * Math.sin(TAU * 6.5 * t))
+    const fc = 820 + 980 * u
+    const f = 2 * Math.sin(Math.PI * Math.min(fc, HD_RATE * 0.4) / HD_RATE)
+    bp += f * (rand() * env - lp - 0.75 * bp); lp += f * bp
+    buf[i] += bp * 0.65 + Math.sin(TAU * 72 * t) * Math.sin(Math.PI * u) * 0.18
+  }
+  writeWav44('reveal-squeeze', addRoom(buf, 0.12), { targetPeak: 0.64, lpHz: 2900, drive: 1.1 })
+}
+
+// 3. reveal-snap: crisp thumb-release flick pop after river squeeze
+{
+  const rand = rng(6103)
+  const buf = makeBuf(0.24)
+  addSnap(buf, 0.000, 1780, 1.05, rand, 115)
+  addPunch(buf, 0.004, 380, 130, 0.7, 28)
+  addRevealChime(buf, 0.014, 523.25, 0.34, 18)
+  writeWav44('reveal-snap', addRoom(buf, 0.14), { targetPeak: 0.82, lpHz: 3800, drive: 1.2 })
+}
+
+// 4. reveal-slam: Balatro heavy felt-stamp thud (Flop 1-2-3 & Turn)
+{
+  const rand = rng(6201)
+  const buf = makeBuf(0.36)
+  addPunch(buf, 0.000, 208, 48, 1.08, 13)
+  addSnap(buf, 0.000, 900, 1.04, rand, 95)
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / HD_RATE
+    const env = Math.min(1, t * 540) * Math.exp(-t * 12)
+    const ch = Math.sin(TAU * 130.81 * t) * 0.66 + Math.sin(TAU * 196 * t) * 0.46 + Math.sin(TAU * 261.63 * t) * 0.22 * Math.exp(-t * 15)
+    buf[i] += Math.tanh(ch * 1.25) * env * 0.68
+  }
+  writeWav44('reveal-slam', addRoom(buf, 0.15), { targetPeak: 0.86, lpHz: 3500, drive: 1.3 })
+}
+
+// 5. reveal-charge: rising low-pass sub-brass tension swell (Set 2 River)
+{
+  const rand = rng(6202)
+  const buf = makeBuf(0.84)
+  let ph = 0, lp = 0, bp = 0
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / HD_RATE, u = Math.min(1, t / 0.80)
+    ph += TAU * (72 + 52 * u * u) / HD_RATE
+    const env = Math.min(1, t * 12) * (0.3 + 0.7 * u * u) * (t > 0.78 ? Math.max(0, 1 - (t - 0.78) / 0.06) : 1)
+    const vib = 0.84 + 0.16 * Math.sin(TAU * (8 + 14 * u) * t)
+    const raw = (Math.sin(ph) + 0.55 * Math.sin(ph * 2) + 0.3 * Math.sin(ph * 3) + 0.18 * rand()) * env * vib
+    const fc = 260 + 1480 * u * u
+    const f = 2 * Math.sin(Math.PI * Math.min(fc, HD_RATE * 0.4) / HD_RATE)
+    bp += f * (raw - lp - 0.75 * bp); lp += f * bp
+    buf[i] += lp * 0.85
+  }
+  writeWav44('reveal-charge', addRoom(buf, 0.16), { targetPeak: 0.74, lpHz: 2800, drive: 1.15 })
+}
+
+// 6. reveal-boss: River guillotine boss slam + warm fifth resonance
+{
+  const rand = rng(6203)
+  const buf = makeBuf(0.56)
+  addPunch(buf, 0.000, 245, 38, 1.25, 9.5)
+  addPunch(buf, 0.022, 145, 42, 0.65, 11)
+  addSnap(buf, 0.000, 1120, 1.35, rand, 78)
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / HD_RATE
+    const env = Math.min(1, t * 600) * Math.exp(-t * 7.2)
+    const ch =
+      Math.sin(TAU * 98 * t) * 0.62 +
+      Math.sin(TAU * 146.83 * t) * 0.58 +
+      Math.sin(TAU * 196 * t) * 0.46 +
+      Math.sin(TAU * 293.66 * t) * 0.30 * Math.exp(-t * 10)
+    buf[i] += Math.tanh(ch * 1.45) * env * 0.78
+  }
+  addRevealChime(buf, 0.032, 587.33, 0.24, 14)
+  addRevealChime(buf, 0.068, 783.99, 0.20, 13)
+  writeWav44('reveal-boss', addRoom(buf, 0.20), { targetPeak: 0.88, lpHz: 3600, drive: 1.34 })
+}
+
+// 7. reveal-fan: warm harp/marimba upward fan arpeggio (Set 3 Flop)
+{
+  const buf = makeBuf(0.38)
+  addRevealChime(buf, 0.000, 523.25, 0.52, 16)
+  addRevealChime(buf, 0.055, 659.25, 0.55, 15)
+  addRevealChime(buf, 0.110, 783.99, 0.62, 13)
+  writeWav44('reveal-fan', addRoom(buf, 0.16), { targetPeak: 0.74, lpHz: 3600, drive: 1.1 })
+}
+
+// 8. reveal-magic: crisp finger-snap + bell chime (Set 3 Flop/Turn)
+{
+  const rand = rng(6301)
+  const buf = makeBuf(0.32)
+  addSnap(buf, 0.000, 1650, 0.65, rand, 130)
+  addRevealChime(buf, 0.010, 659.25, 0.55, 15)
+  addRevealChime(buf, 0.050, 987.77, 0.46, 13)
+  writeWav44('reveal-magic', addRoom(buf, 0.15), { targetPeak: 0.76, lpHz: 3700, drive: 1.12 })
+}
+
+// 9. reveal-whir: fluttering card-edge air spin (Set 3 Turn)
+{
+  const rand = rng(6302)
+  const buf = makeBuf(0.62)
+  let lp = 0, bp = 0
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / HD_RATE, u = Math.min(1, t / 0.6)
+    const env = Math.sin(Math.PI * u) * (0.5 + 0.5 * Math.sin(TAU * (15 - 8 * u) * t))
+    const fc = 900 + 1200 * (1 - u)
+    const f = 2 * Math.sin(Math.PI * Math.min(fc, HD_RATE * 0.4) / HD_RATE)
+    bp += f * (rand() * env - lp - 0.65 * bp); lp += f * bp
+    buf[i] += bp * 0.8
+  }
+  writeWav44('reveal-whir', addRoom(buf, 0.13), { targetPeak: 0.66, lpHz: 3400, drive: 1.1 })
+}
+
+// 10. reveal-phantom: accelerating illusion spin shimmer (Set 3 River)
+{
+  const rand = rng(6303)
+  const buf = makeBuf(1.0)
+  let lp = 0, bp = 0
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / HD_RATE, u = Math.min(1, t / 0.96)
+    const env = Math.min(1, t * 10) * (0.25 + 0.75 * u) * (0.5 + 0.5 * Math.sin(TAU * (7 + 22 * u * u) * t))
+    const fc = 700 + 2000 * u * u
+    const f = 2 * Math.sin(Math.PI * Math.min(fc, HD_RATE * 0.4) / HD_RATE)
+    bp += f * (rand() * env - lp - 0.7 * bp); lp += f * bp
+    buf[i] += bp * 0.65 + Math.sin(TAU * (260 + 260 * u * u) * t) * env * 0.22
+  }
+  writeWav44('reveal-phantom', addRoom(buf, 0.16), { targetPeak: 0.68, lpHz: 3400, drive: 1.12 })
+}
+
+// 11. reveal-parry: crisp 1-frame parry snap + crystalline chord (Set 3 River)
+{
+  const rand = rng(6304)
+  const buf = makeBuf(0.48)
+  addPunch(buf, 0.000, 260, 88, 0.75, 16)
+  addSnap(buf, 0.000, 2100, 0.95, rand, 120)
+  addRevealChime(buf, 0.005, 587.33, 0.45, 9.5)
+  addRevealChime(buf, 0.015, 880.0, 0.48, 9.0)
+  addRevealChime(buf, 0.030, 1174.66, 0.42, 8.5)
+  writeWav44('reveal-parry', addRoom(buf, 0.20), { targetPeak: 0.84, lpHz: 3800, drive: 1.18 })
+}
+
+// 12. reveal-slash: low-passed katana light-blade sweep (Set 4 Flop/Turn)
+{
+  const rand = rng(6401)
+  const buf = makeBuf(0.28)
+  let lp = 0, bp = 0
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / HD_RATE, u = Math.min(1, t / 0.24)
+    const env = Math.sin(Math.PI * u) * Math.exp(-t * 5)
+    const fc = 2800 - 1650 * u
+    const f = 2 * Math.sin(Math.PI * Math.min(fc, HD_RATE * 0.4) / HD_RATE)
+    bp += f * (rand() * env - lp - 0.5 * bp); lp += f * bp
+    buf[i] += bp * 0.95 + Math.sin(TAU * (1280 - 420 * u) * t) * env * 0.26
+  }
+  addSnap(buf, 0.015, 2200, 0.8, rand, 140)
+  writeWav44('reveal-slash', addRoom(buf, 0.14), { targetPeak: 0.78, lpHz: 3800, drive: 1.18 })
+}
+
+// 13. reveal-focus: high-Q steel sheath focus resonance (Set 4 River)
+{
+  const buf = makeBuf(0.85)
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / HD_RATE, u = Math.min(1, t / 0.82)
+    const env = Math.sin(Math.PI * u) * (0.35 + 0.65 * u)
+    buf[i] += (Math.sin(TAU * (880 + 44 * u) * t) * 0.42 + Math.sin(TAU * 1320 * t) * 0.2) * env
+  }
+  writeWav44('reveal-focus', addRoom(buf, 0.18), { targetPeak: 0.56, lpHz: 3200, drive: 1.05 })
+}
+
+// 14. reveal-flash: iaijutsu flash finisher cut (Set 4 River)
+{
+  const rand = rng(6402)
+  const buf = makeBuf(0.42)
+  addPunch(buf, 0.000, 220, 48, 0.95, 13)
+  addSnap(buf, 0.000, 2400, 1.15, rand, 110)
+  let lp = 0, bp = 0
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / HD_RATE, u = Math.min(1, t / 0.28)
+    const env = Math.exp(-t * 8.5)
+    const fc = 3000 - 1900 * u
+    const f = 2 * Math.sin(Math.PI * Math.min(fc, HD_RATE * 0.4) / HD_RATE)
+    bp += f * (rand() * env - lp - 0.48 * bp); lp += f * bp
+    buf[i] += bp * 0.85
+  }
+  addRevealChime(buf, 0.010, 1046.5, 0.32, 10)
+  writeWav44('reveal-flash', addRoom(buf, 0.18), { targetPeak: 0.86, lpHz: 3800, drive: 1.24 })
+}
+
+// 15. reveal-coil & reveal-boing & reveal-jackpot (Set 5 Arcade)
+{
+  const buf = makeBuf(0.28)
+  let ph = 0
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / HD_RATE, u = Math.min(1, t / 0.26)
+    ph += TAU * (310 - 165 * u) / HD_RATE
+    buf[i] += (Math.sin(ph) + 0.18 * Math.sin(ph * 2)) * Math.sin(Math.PI * u) * 0.7
+  }
+  writeWav44('reveal-coil', addRoom(buf, 0.10), { targetPeak: 0.66, lpHz: 2800, drive: 1.1 })
+}
+{
+  const buf = makeBuf(0.24)
+  let ph = 0
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / HD_RATE, u = Math.min(1, t / 0.22)
+    ph += TAU * (195 + 310 * Math.sin(u * Math.PI * 0.65)) / HD_RATE
+    buf[i] += (Math.sin(ph) + 0.2 * Math.sin(ph * 2)) * Math.min(1, t * 400) * Math.exp(-t * 14)
+  }
+  writeWav44('reveal-boing', addRoom(buf, 0.12), { targetPeak: 0.76, lpHz: 3400, drive: 1.12 })
+}
+{
+  const rand = rng(6501)
+  const buf = makeBuf(0.45)
+  addPunch(buf, 0.000, 220, 82, 0.72, 16)
+  addSnap(buf, 0.000, 1500, 0.65, rand, 130)
+  addRevealChime(buf, 0.000, 523.25, 0.48, 12)
+  addRevealChime(buf, 0.048, 659.25, 0.52, 11)
+  addRevealChime(buf, 0.096, 783.99, 0.58, 9.5)
+  addRevealChime(buf, 0.144, 1046.5, 0.52, 8.5)
+  writeWav44('reveal-jackpot', addRoom(buf, 0.16), { targetPeak: 0.84, lpHz: 3800, drive: 1.18 })
+}

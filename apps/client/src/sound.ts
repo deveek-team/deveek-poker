@@ -40,6 +40,23 @@ const volume = {
   'emote-love': 0.76,
   'emote-party': 0.8,
   chat: 0.72,
+  'reveal-lift': 0.74,
+  'reveal-squeeze': 0.72,
+  'reveal-snap': 0.88,
+  'reveal-slam': 0.94,
+  'reveal-charge': 0.82,
+  'reveal-boss': 0.98,
+  'reveal-fan': 0.8,
+  'reveal-magic': 0.84,
+  'reveal-whir': 0.76,
+  'reveal-phantom': 0.78,
+  'reveal-parry': 0.9,
+  'reveal-slash': 0.86,
+  'reveal-focus': 0.72,
+  'reveal-flash': 0.94,
+  'reveal-coil': 0.74,
+  'reveal-boing': 0.82,
+  'reveal-jackpot': 0.9,
 }
 const samples = new Map<Sound | HandSound, { cue: Howl; base: number }>()
 let effectsGain = 0

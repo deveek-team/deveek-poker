@@ -627,8 +627,7 @@ footer .suits {
     transform: translateY(-7px);
   }
 }
-.card,
-.vacant {
+.card {
   width: 100%;
   aspect-ratio: 0.715;
   position: relative;

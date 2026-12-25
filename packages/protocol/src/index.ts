@@ -91,6 +91,14 @@ export const NEXT_HAND_SECONDS = [3, 5, 10, 0] as const // 0 keeps manual dealin
 export const SEVEN_TWO_BOUNTIES = [0, 1, 2, 3, 5] as const // 0 disables 7-2 bounty game
 export type SevenTwoBounty = (typeof SEVEN_TWO_BOUNTIES)[number]
 export const TABLE_TIMING_MS = { gap: 1000, flop: 1500, turn: 1500, river: 2000, settlement: 2500 } as const
+export const BOARD_PEEK_MS = 3000
+export const BOARD_REVEAL_STYLES = ['dealer', 'slam', 'joker', 'katana', 'arcade'] as const
+export type BoardRevealStyle = (typeof BOARD_REVEAL_STYLES)[number]
+export interface BoardCardPeek {
+  slot: 0 | 1 | 2 | 3 | 4
+  card: Card
+  startedAt: number
+}
 
 // Include the pause before each street, never replay cards already on the table.
 export function boardRevealMs(from: number, to: number) {
@@ -354,7 +362,11 @@ export const CommandSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('reviewRebuy'), id: key, approve: z.boolean() }),
   z.object({ op: z.literal('giftChips'), to: key, amount: z.number().int().positive(), turn: key }),
   z.object({ op: z.literal('showHand'), hand: key }),
-  z.object({ op: z.literal('rabbitHunt'), hand: key }),
+  z.object({
+    op: z.literal('peekBoard'),
+    hand: key,
+    slot: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
+  }),
   z.object({ op: z.literal('requestPeek'), hand: key, to: key }),
   z.object({ op: z.literal('respondPeek'), id: key, decision: z.enum(['reject', 'allow', 'always']) }),
   z.object({ op: z.literal('revokePeekAlways'), viewerId: key }),
@@ -472,9 +484,9 @@ export interface Snapshot {
   chat: ChatMessage[]
   canShowHand?: boolean
   canClaimSevenTwo?: boolean
-  canRabbitHunt?: boolean
-  rabbitBoard?: Card[]
-  rabbitBy?: string
+  canPeekBoard?: boolean
+  boardPeeks?: BoardCardPeek[]
+  revealStyle?: BoardRevealStyle
   bounty?: BountyAward
   squidActive?: boolean
   squidDangerSeats?: number[]

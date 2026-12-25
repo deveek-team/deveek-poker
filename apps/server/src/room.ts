@@ -110,6 +110,11 @@ export function roomClass(storage: Archive) {
             return
           }
           const cmd = input.data
+          if (cmd.op === 'peekBoard') {
+            execute(this.table, p, this.owner, this.deadline, cmd)
+            this.sync(client, p)
+            return
+          }
           const beforeThrows = this.table.view(p.seat).itemThrows?.length ?? 0
           const prevHeat = p.heat
           const gift = execute(this.table, p, this.owner, this.deadline, cmd)

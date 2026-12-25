@@ -35,7 +35,7 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 1. [客户端](../apps/client/src/network.ts)提交手数、轮次和动作。[协议](../packages/protocol/src/index.ts)定义命令、规则、技能与快照。
 2. [联机房间](../apps/server/src/room.ts)从连接识别玩家，管理计时、重连、补码审批与[陪练主动社交](../packages/poker-engine/src/bot-social.ts)调度（道具反击、全下/结算/河杀/7-2 领赏、看牌回应与淘汰陪练外围对赌），并在 7-2 赏金于弃牌后补领时通过 `archive.update` 同步更新战绩与紧凑快照。
 3. [牌桌引擎](../packages/poker-engine/src/index.ts)推进牌局（含鱿鱼游戏跨手堆叠/落单结算/补码优先还债与淘汰外围彩池分账），[牌力计算](../packages/poker-engine/src/cards.ts)参与结算，[胜率与高光](../packages/poker-engine/src/equity.ts)在全下跑马和摊牌时计算逐街胜率、转牌逆转张数以及河杀/冤家牌判定。[陪练](../packages/poker-engine/src/bots.ts)按自己的视角结合[求解器](../packages/poker-engine/src/bot-strategy.ts)、[翻前 GTO](../packages/poker-engine/src/gto-preflop.ts)、鱿鱼危险态意识和[24 小丑风格](../packages/poker-engine/src/bot-styles.ts)决策。[本地练习](../apps/client/src/practice.ts)复用引擎、命令与[陪练主动社交](../packages/poker-engine/src/bot-social.ts)，并通过独立 Web Worker 调用[GTO 建议](../packages/poker-engine/src/gto.ts)（仅读取玩家可见状态，查看时暂停本地倒计时）。
-4. 按座位分别调用 `Table.view(seat)`。对手只看到按规则公开的牌，包含主动亮牌、技能亮牌、摊牌，以及淘汰出局后获对方「同意」或主动触发「总是（直接看）」的私密观牌。引擎严格强制单手看牌与外围对赌互斥；牌堆、私密提示、他人看牌请求与未获授权的底牌不得泄露给其他座位。
+4. 按座位分别调用 `Table.view(seat)`。每手由引擎随机选定一种原位开牌风格 `revealStyle` 下发全桌。对手只看到按规则公开的牌，包含主动亮牌、技能亮牌、摊牌，以及淘汰出局后获对方「同意」或主动触发「总是（直接看）」的私密观牌；点看桌上未开公共牌（`peekBoard`）按真实切牌顺序仅向本人私密下发 3 秒（若 3 秒内恰好自动翻牌则保持正面转正）。引擎严格强制单手看牌（他人手牌或未开公共牌）与外围对赌双向互斥；牌堆、私密提示、他人看牌请求与未获授权的底牌或未开公共牌不得泄露给其他座位。
 5. [下注显示](../apps/client/src/Wagers.tsx)用 `bet` 表示本轮投入，`invested` 表示整手投入，`chips` 表示余额。`last` 只显示动作。[加注](../apps/client/src/Actions.tsx)传本轮目标总额。
 6. 登录和恢复会话时可通过可选的 `joker` 字段读写 `poker_users.joker`。离线修改的头像缓存在本机，下一次登录或恢复会话时同步。普通模式入座和重返时采用玩家头像；陪练在单人练习、普通模式和超级模式均从 24 张非默认小丑中随机分配对应角色，普通模式仅无技能，超级模式由真人三选一选牌、陪练直接沿用自身小丑与技能。
 

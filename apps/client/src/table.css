@@ -477,8 +477,26 @@
   border-width: 1px;
   border-radius: 3px;
 }
-.game :is(.board, .inhand, .reveal) .face,
-.game .board .vacant {
+.opp-backs {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+.opp-backs .opp-mini-back {
+  width: clamp(16px, 2cqw, 25px);
+  aspect-ratio: 40 / 51;
+  border-radius: 3px;
+  border: 1px solid #eac083;
+  background: #a62e40;
+  box-shadow: 0 2px 3px #0610218c;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.opp-backs .opp-mini-back + .opp-mini-back {
+  margin-left: calc(clamp(16px, 2cqw, 25px) * -0.34);
+}
+.game :is(.board, .inhand, .reveal) .face {
   aspect-ratio: 40 / 51;
 }
 .game.showdown :is(.board, .inhand, .reveal) .face:not(.best-card, [data-hand-rank]) {
@@ -659,11 +677,12 @@
 }
 .board {
   --card-gap: 8px;
+  position: relative;
   width: min(96%, 67dvh, 650px);
   gap: 1.7%;
   text-shadow: none;
 }
-.board > * {
+.board > .board-slot {
   width: 18.64%;
 }
 .board-slot {
@@ -671,16 +690,15 @@
   flex-shrink: 0;
   aspect-ratio: 40 / 51;
 }
-.board-slot .vacant {
-  position: absolute;
-  inset: 0;
-  height: 100%;
-  border-radius: 6%;
-}
 .board-card {
   position: absolute;
   inset: 1.5%;
-  perspective: 480px;
+  perspective: 520px;
+  transform-style: preserve-3d;
+}
+.board-card .face {
+  position: absolute;
+  inset: 0;
 }
 .board-slot .back {
   position: absolute;
@@ -690,22 +708,29 @@
   border-radius: 6%;
   border: 1px solid #eac083;
   background: #a62e40;
-  box-shadow: 0 2px 3px #06102170;
+  box-shadow: 0 3px 5px #0610218a;
   pointer-events: none;
 }
-.vacant {
-  display: grid;
-  place-items: center;
-  border: 1px solid #a2d4ca62;
-  background: #11273291;
-  box-shadow: inset 0 0 0 3px #12233277, 0 3px #0817238a;
+.board-card[data-state='hidden'] .back {
+  visibility: visible;
 }
-.vacant::after {
-  content: '';
-  width: 15%;
-  aspect-ratio: 1;
-  transform: rotate(45deg);
-  border: 1px solid #a2d4ca60;
+.board-card[data-state='hidden'] .face {
+  visibility: hidden;
+}
+.board-card[data-state='revealed'] .back,
+.board-card[data-state='peeked'] .back {
+  visibility: hidden;
+}
+.board-card[data-state='revealed'] .face,
+.board-card[data-state='peeked'] .face {
+  visibility: visible;
+}
+.board-fx-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 12;
 }
 .information {
   min-height: 32px;
@@ -1463,7 +1488,7 @@
   .many .board {
     --card-height: min(12dvh, 18cqh);
   }
-  .board > * {
+  .board > .board-slot {
     width: var(--community-card);
     border-width: 1px;
     border-radius: 4px;
@@ -1580,6 +1605,22 @@
   }
   .seat:has(.reveal) .player-data {
     max-width: 100%;
+  }
+  .opp-backs {
+    position: absolute;
+    right: -4px;
+    bottom: -2px;
+    z-index: 2;
+  }
+  .east .opp-backs {
+    right: auto;
+    left: -4px;
+  }
+  .opp-backs .opp-mini-back {
+    width: 13px;
+  }
+  .opp-backs .opp-mini-back + .opp-mini-back {
+    margin-left: -4px;
   }
 }
 @media (max-height: 380px) {
