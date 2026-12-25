@@ -1,0 +1,421 @@
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import { MessageSquareText, SendHorizontal, Smile } from 'lucide-react'
+import {
+  CHAT_COOLDOWN_MS,
+  CHAT_MAX_LENGTH,
+  EMOTES,
+  EMOTE_COOLDOWN_MS,
+  type ChatMessage,
+  type Emote,
+  type PlayerChat,
+  type PlayerEmote,
+  type PlayerView,
+} from '@deveek/protocol'
+import { Avatar, Modal } from './common'
+import type { ClientSnapshot } from './network'
+import type { Send } from './Seats'
+import { play } from './sound'
+import './emotes.css'
+
+export const EMOTE_META: Record<
+  Emote,
+  {
+    label: string
+    sound:
+      | 'emote-bluff'
+      | 'emote-catch'
+      | 'emote-spotlight'
+      | 'emote-allin'
+      | 'emote-rich'
+      | 'emote-cry'
+      | 'emote-sweat'
+      | 'emote-gg'
+      | 'emote-sleep'
+    frames: number
+    frameWidth: number
+    frameHeight: number
+  }
+> = {
+  bluff: { label: '偷鸡', sound: 'emote-bluff', frames: 4, frameWidth: 24, frameHeight: 24 },
+  catch: { label: '抓鸡', sound: 'emote-catch', frames: 16, frameWidth: 32, frameHeight: 32 },
+  spotlight: { label: '抓现行', sound: 'emote-spotlight', frames: 16, frameWidth: 32, frameHeight: 32 },
+  allin: { label: '梭哈', sound: 'emote-allin', frames: 16, frameWidth: 32, frameHeight: 32 },
+  rich: { label: '赢麻了', sound: 'emote-rich', frames: 16, frameWidth: 32, frameHeight: 32 },
+  cry: { label: '破防了', sound: 'emote-cry', frames: 16, frameWidth: 32, frameHeight: 32 },
+  sweat: { label: '汗流浃背', sound: 'emote-sweat', frames: 16, frameWidth: 32, frameHeight: 32 },
+  gg: { label: '666', sound: 'emote-gg', frames: 16, frameWidth: 32, frameHeight: 32 },
+  sleep: { label: '等睡着', sound: 'emote-sleep', frames: 16, frameWidth: 32, frameHeight: 32 },
+}
+
+export const emoteIcon = (emote: Emote) => `/art/emote-${emote}.png`
+
+export function EmoteSprite({ emote }: { emote: Emote }) {
+  const { frames, frameWidth, frameHeight } = EMOTE_META[emote]
+  return (
+    <span
+      className="emote-sprite"
+      data-emote={emote}
+      data-frames={frames}
+      style={{ '--frame-w': `${frameWidth}px`, '--frame-h': `${frameHeight}px` } as CSSProperties}
+      aria-hidden="true"
+    >
+      <img src={emoteIcon(emote)} width={frameWidth * frames} height={frameHeight} draggable={false} alt="" />
+    </span>
+  )
+}
+
+function useCooldown(start: number | undefined, durationMs: number) {
+  const remaining = start !== undefined ? start + durationMs - performance.now() : 0
+  const [cooling, setCooling] = useState(remaining > 0)
+  useEffect(() => {
+    if (start === undefined) {
+      setCooling(false)
+      return
+    }
+    const left = start + durationMs - performance.now()
+    if (left <= 0) {
+      setCooling(false)
+      return
+    }
+    setCooling(true)
+    const timer = window.setTimeout(() => setCooling(false), Math.ceil(left) + 10)
+    return () => clearTimeout(timer)
+  }, [start, durationMs])
+  return cooling
+}
+
+function ChatCompose({
+  v,
+  send,
+  onSent,
+  placeholder = '发气泡说一句…',
+  label = '发送消息',
+}: {
+  v: ClientSnapshot
+  send: Send
+  onSent?: () => void
+  placeholder?: string
+  label?: string
+}) {
+  const [draft, setDraft] = useState('')
+  const self = v.players.find((p) => p.seat === v.me)
+  const cooling = useCooldown(self ? v.localChatStarts?.[self.id] : undefined, CHAT_COOLDOWN_MS)
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    const text = draft.trim()
+    if (!text || cooling) return
+    setDraft('')
+    send({ op: 'chat', text })
+    onSent?.()
+  }
+  return (
+    <form className="chat-compose" onSubmit={submit}>
+      <input
+        type="text"
+        aria-label={label}
+        placeholder={cooling ? '稍候…' : placeholder}
+        maxLength={CHAT_MAX_LENGTH}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+      />
+      <button
+        className="block blue"
+        type="submit"
+        data-sound="none"
+        disabled={cooling || !draft.trim()}
+        aria-label="发送"
+        title="发送"
+      >
+        <SendHorizontal size={16} aria-hidden />
+      </button>
+    </form>
+  )
+}
+
+export function EmoteMenu({ v, send, close }: { v: ClientSnapshot; send: Send; close: () => void }) {
+  const self = v.players.find((p) => p.seat === v.me)
+  const cooling = useCooldown(self ? v.localEmoteStarts?.[self.id] : undefined, EMOTE_COOLDOWN_MS)
+  return (
+    <div className="emote-menu" role="group" aria-label="表情与快捷聊天">
+      <div className="emote-heading">
+        <span role="status">{cooling ? '稍候…' : '表情与聊天'}</span>
+      </div>
+      <div className="emote-grid">
+        {EMOTES.map((emote) => (
+          <button
+            className="block"
+            type="button"
+            key={emote}
+            data-emote={emote}
+            data-sound="none"
+            disabled={cooling}
+            title={'发送「' + EMOTE_META[emote].label + '」表情'}
+            onClick={() => {
+              close()
+              send({ op: 'emote', emote })
+            }}
+          >
+            <EmoteSprite emote={emote} />
+            <span>{EMOTE_META[emote].label}</span>
+          </button>
+        ))}
+      </div>
+      <ChatCompose v={v} send={send} onSent={close} />
+    </div>
+  )
+}
+
+export function EmoteTool({ v, send }: { v: ClientSnapshot; send: Send }) {
+  const [open, setOpen] = useState(false)
+  const wrap = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (wrap.current && event.target instanceof Node && !wrap.current.contains(event.target)) {
+        setOpen(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [open])
+  useEffect(() => {
+    if (v.draft) setOpen(false)
+  }, [Boolean(v.draft)])
+  return (
+    <div className="emote-tool" ref={wrap}>
+      <button
+        type="button"
+        className={'tool block' + (open ? ' orange' : '')}
+        aria-label="发送表情"
+        title="表情与聊天"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        onClick={() => setOpen((was) => !was)}
+      >
+        <Smile />
+      </button>
+      {open && (
+        <div className="emote-popover">
+          <EmoteMenu v={v} send={send} close={() => setOpen(false)} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function ChatHistoryTool({ unread, open }: { unread: number; open: () => void }) {
+  return (
+    <button
+      type="button"
+      className="tool block chat-history-tool"
+      aria-label="聊天记录"
+      title={unread > 0 ? `聊天记录（${unread} 条新消息）` : '聊天记录'}
+      aria-haspopup="dialog"
+      onClick={open}
+    >
+      <MessageSquareText />
+      {unread > 0 && (
+        <span className="chat-badge" aria-hidden="true">
+          {unread > 9 ? '9+' : unread}
+        </span>
+      )}
+    </button>
+  )
+}
+
+function formatTime(sentAt: number) {
+  const d = new Date(sentAt)
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0')
+}
+
+function ChatHistoryItem({ msg, own }: { msg: ChatMessage; own: boolean }) {
+  return (
+    <li className={'chat-row' + (own ? ' is-me' : '')}>
+      <Avatar id={msg.joker} />
+      <div className="chat-row-main">
+        <div className="chat-row-meta">
+          <strong>{msg.name}{own ? ' · 我' : ''}</strong>
+          <time dateTime={new Date(msg.sentAt).toISOString()}>{formatTime(msg.sentAt)}</time>
+        </div>
+        {msg.kind === 'emote' && msg.emote ? (
+          <div className="chat-row-pill is-emote">
+            <EmoteSprite emote={msg.emote} />
+            <span>{EMOTE_META[msg.emote].label}</span>
+          </div>
+        ) : (
+          <div className="chat-row-pill">{msg.text}</div>
+        )}
+      </div>
+    </li>
+  )
+}
+
+export function ChatHistoryDialog({
+  v,
+  send,
+  close,
+}: {
+  v: ClientSnapshot
+  send: Send
+  close: () => void
+}) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const meId = v.players.find((p) => p.seat === v.me)?.id
+  const latestId = v.chat.at(-1)?.id ?? 0
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [latestId])
+  return (
+    <Modal title="牌桌聊天" className="records chat-dialog" close={close}>
+      <div className="records-scroll chat-log-scroll" ref={scrollRef} role="log" aria-label="牌桌历史聊天记录">
+        {v.chat.length ? (
+          <ol className="chat-log-list">
+            {v.chat.map((msg) => (
+              <ChatHistoryItem key={msg.id} msg={msg} own={msg.playerId === meId} />
+            ))}
+          </ol>
+        ) : (
+          <div className="records-empty">本桌还没有聊天记录，发一句话或表情暖暖场吧</div>
+        )}
+      </div>
+      {!v.draft && <ChatCompose v={v} send={send} placeholder="在牌桌说点什么…" label="牌桌聊天输入" />}
+    </Modal>
+  )
+}
+
+function SpeechTail() {
+  return (
+    /* Curved pixel-art comic speech tail using unified paths so rotated edges never crack */
+    <svg
+      className="emote-tail"
+      viewBox="0 0 8 6"
+      width={16}
+      height={12}
+      shapeRendering="crispEdges"
+      aria-hidden="true"
+    >
+      <path d="M1,1 H7 V3 H6 V4 H5 V5 H4 V6 H1 V4 H2 V2 H1 Z" fill="#171329" />
+      <path d="M2,0 H6 V3 H5 V4 H4 V5 H2 V4 H3 V2 H2 Z" fill="#fff9ec" />
+      <rect x="2" y="4" width="2" height="1" fill="#ead7b7" />
+    </svg>
+  )
+}
+
+function SpeechBubbleShell({
+  kind,
+  emote,
+  start,
+  motion,
+  children,
+}: {
+  kind: 'emote' | 'text'
+  emote?: Emote
+  start: number
+  motion: boolean
+  children: ReactNode
+}) {
+  const elapsed = motion ? Math.max(0, Math.round(performance.now() - start)) : 0
+  return (
+    <div
+      className="emote-bubble"
+      data-kind={kind}
+      data-emote={emote}
+      style={elapsed ? { animationDelay: `-${elapsed}ms` } : undefined}
+      aria-hidden="true"
+    >
+      <div className="emote-bubble-float">
+        <div className="emote-pop-sparks" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </div>
+        <div className="emote-bubble-body">{children}</div>
+        <SpeechTail />
+      </div>
+    </div>
+  )
+}
+
+export function EmoteBubble({
+  event,
+  start,
+  motion,
+}: {
+  event: PlayerEmote
+  start: number
+  motion: boolean
+}) {
+  const heard = useRef<number>(undefined)
+  useLayoutEffect(() => {
+    if (heard.current === event.startedAt) return
+    heard.current = event.startedAt
+    if (performance.now() - start < 900) play(EMOTE_META[event.emote].sound)
+  }, [event.startedAt, event.emote, start])
+  return (
+    <SpeechBubbleShell kind="emote" emote={event.emote} start={start} motion={motion}>
+      <EmoteSprite emote={event.emote} />
+    </SpeechBubbleShell>
+  )
+}
+
+export function ChatBubble({
+  event,
+  start,
+  motion,
+}: {
+  event: PlayerChat
+  start: number
+  motion: boolean
+}) {
+  const heard = useRef<number>(undefined)
+  useLayoutEffect(() => {
+    if (heard.current === event.id) return
+    heard.current = event.id
+    if (performance.now() - start < 900) play('chat')
+  }, [event.id, start])
+  return (
+    <SpeechBubbleShell kind="text" start={start} motion={motion}>
+      <span className="chat-bubble-text">{event.text}</span>
+    </SpeechBubbleShell>
+  )
+}
+
+export function PlayerSpeechBubble({
+  p,
+  v,
+  motion,
+}: {
+  p: PlayerView
+  v: ClientSnapshot
+  motion: boolean
+}) {
+  if (p.emote && v.localEmoteStarts?.[p.id] !== undefined) {
+    return (
+      <EmoteBubble
+        key={'e-' + p.emote.startedAt}
+        event={p.emote}
+        start={v.localEmoteStarts[p.id]}
+        motion={motion}
+      />
+    )
+  }
+  if (p.chat && v.localChatStarts?.[p.id] !== undefined) {
+    return (
+      <ChatBubble
+        key={'c-' + p.chat.id}
+        event={p.chat}
+        start={v.localChatStarts[p.id]}
+        motion={motion}
+      />
+    )
+  }
+  return null
+}

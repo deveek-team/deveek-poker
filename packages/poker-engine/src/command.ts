@@ -23,6 +23,14 @@ export function execute(
     t.throwItem(p, cmd.to, cmd.item)
     return
   }
+  if (cmd.op === 'emote') {
+    t.sendEmote(p, cmd.emote)
+    return
+  }
+  if (cmd.op === 'chat') {
+    t.sendChat(p, cmd.text)
+    return
+  }
   if (cmd.op === 'sitOut') {
     t.sitOut(p, cmd.away)
     return

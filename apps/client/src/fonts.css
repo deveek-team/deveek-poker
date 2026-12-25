@@ -1,9 +1,22 @@
+:root {
+  --text: 'QiuYeYuanTi 16', sans-serif;
+  --amount: 'Jersey 10', var(--text);
+}
+
 @font-face {
-  font-family: 'Fusion Pixel 12px Monospaced SC';
+  font-family: 'QiuYeYuanTi 16';
   font-style: normal;
   font-display: swap;
   font-weight: 400;
-  src: url('@fontsource/fusion-pixel-12px-monospaced-sc/files/fusion-pixel-12px-monospaced-sc-latin-400-normal.woff2') format('woff2');
+  src: url('/fonts/QiuYeYuanTi-16.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Jersey 10';
+  font-display: swap;
+  /* Match the height of Chinese text without scaling em-sized chip artwork. */
+  size-adjust: 168%;
+  src: url('/fonts/Jersey10.woff2') format('woff2');
 }
 
 @font-face {

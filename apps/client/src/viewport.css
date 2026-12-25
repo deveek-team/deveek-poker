@@ -43,7 +43,7 @@ body:has(> .landscape-viewport) {
   justify-content: flex-end;
   padding: 12px max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   background: rgba(4, 10, 24, 0.72);
-  font: 18px/1.3 'Fusion Pixel 12px Monospaced SC', sans-serif;
+  font: 18px/1.3 var(--text);
   color: #fff7df;
   box-sizing: border-box;
 }
@@ -107,7 +107,7 @@ body:has(> .landscape-viewport) {
   background: #1e2d31;
   color: #fff7df;
   caret-color: #ffda54;
-  font: 18px/1.3 'Fusion Pixel 12px Monospaced SC', sans-serif;
+  font: 18px/1.3 var(--text);
   box-shadow: inset 0 3px 0 rgba(8, 14, 17, 0.45);
   box-sizing: border-box;
 }
@@ -129,7 +129,7 @@ body:has(> .landscape-viewport) {
   border-radius: 4px;
   background: #44595e;
   color: #fff7df;
-  font: 15px/1 'Fusion Pixel 12px Monospaced SC', sans-serif;
+  font: 15px/1 var(--text);
   cursor: pointer;
   box-shadow: 0 3px 0 rgba(8, 14, 17, 0.45);
 }
@@ -146,7 +146,7 @@ body:has(> .landscape-viewport) {
   min-height: 40px;
   padding: 0 18px;
   color: #ffffff;
-  font: 16px/1 'Fusion Pixel 12px Monospaced SC', sans-serif;
+  font: 16px/1 var(--text);
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.34);
   cursor: pointer;
   box-shadow: 0 3px 0 rgba(8, 14, 17, 0.48);

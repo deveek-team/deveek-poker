@@ -33,11 +33,6 @@ cpSync('apps/client/dist', join(dest, 'apps/client/dist'), { recursive: true })
 for (const name of ['start.command', 'start.mjs', 'README.md'])
   copyFileSync('scripts/portable/' + name, join(dest, name))
 chmodSync(join(dest, 'start.command'), 0o755)
-for (const font of ['press-start-2p', 'fusion-pixel-12px-monospaced-sc']) {
-  copyFileSync(
-    'apps/client/node_modules/@fontsource/' + font + '/LICENSE',
-    join(dest, 'LICENSE-' + font + '.txt'),
-  )
-}
+copyFileSync('apps/client/node_modules/@fontsource/press-start-2p/LICENSE', join(dest, 'LICENSE-press-start-2p.txt'))
 execFileSync('zip', ['-qr', '-FS', join(out, 'LuluPoker.zip'), 'LuluPoker'], { cwd: build })
 console.log('Portable app staged at ' + dest)

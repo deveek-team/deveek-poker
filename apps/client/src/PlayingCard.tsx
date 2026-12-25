@@ -16,17 +16,26 @@ const indices: Record<string, string> = {
   A: 'M5 0H8V2H9V5H10V8H11V11H13V13H7V11H8V10H4V11H5V13H0V11H1V9H2V7H3V5H4V2H5ZM6 4V6H5V8H8V7H7V4Z',
 }
 
+// A 21 × 21 grid gives each tip a single pixel and each edge ten equal steps.
+const diamond = 'M-.5-10.5H.5' + 'v1h1'.repeat(10) + 'v1h-1'.repeat(10)
+  + 'v1h-1' + 'v-1h-1'.repeat(10) + 'v-1h1'.repeat(10) + 'Z'
+
+function suitScale(suit: string, scale = 1) {
+  // Keep the diamond's original 20 × 24 proportions.
+  return suit === 'd' ? `scale(${scale * 20 / 21} ${scale * 24 / 21})` : `scale(${scale})`
+}
+
 const symbols: Record<string, string> = {
-  s: 'M-1-12H1V-10H2V-9H3V-8H4V-7H5V-6H6V-5H7V-4H8V-3H9V-2H10V0H11V5H10V6H9V7H8V8H4V7H3V6H1V8H2V10H4V11H5V12H-5V11H-4V10H-2V8H-1V6H-3V7H-4V8H-8V7H-9V6H-10V5H-11V0H-10V-2H-9V-3H-8V-4H-7V-5H-6V-6H-5V-7H-4V-8H-3V-9H-2V-10H-1Z',
-  h: 'M-8-10H-4V-9H-2V-8H-1V-7H1V-8H2V-9H4V-10H8V-9H10V-7H11V-2H10V0H9V2H8V3H7V4H6V5H5V6H4V7H3V8H2V9H1V11H-1V9H-2V8H-3V7H-4V6H-5V5H-6V4H-7V3H-8V2H-9V0H-10V-2H-11V-7H-10V-9H-8Z',
-  d: 'M-1-12H1V-10H2V-9H3V-7H4V-6H5V-5H6V-4H7V-3H8V-2H9V-1H10V1H9V2H8V3H7V4H6V5H5V6H4V7H3V9H2V10H1V12H-1V10H-2V9H-3V7H-4V6H-5V5H-6V4H-7V3H-8V2H-9V1H-10V-1H-9V-2H-8V-3H-7V-4H-6V-5H-5V-6H-4V-7H-3V-9H-2V-10H-1Z',
+  s: 'M-1-11H1V-10H2V-9H3V-8H4V-7H5V-6H6V-5H7V-4H8V-3H9V-2H10V0H11V5H10V6H9V7H8V8H4V7H3V6H1V8H2V10H4V11H5V12H-5V11H-4V10H-2V8H-1V6H-3V7H-4V8H-8V7H-9V6H-10V5H-11V0H-10V-2H-9V-3H-8V-4H-7V-5H-6V-6H-5V-7H-4V-8H-3V-9H-2V-10H-1Z',
+  h: 'M-8-10H-4V-9H-2V-8H-1V-7H1V-8H2V-9H4V-10H8V-9H10V-7H11V-2H10V0H9V2H8V3H7V4H6V5H5V6H4V7H3V8H2V9H1V10H-1V9H-2V8H-3V7H-4V6H-5V5H-6V4H-7V3H-8V2H-9V0H-10V-2H-11V-7H-10V-9H-8Z',
+  d: diamond,
   c: 'M-2-12H2V-11H4V-10H5V-8H6V-5H5V-3H4V-2H6V-3H9V-2H11V0H12V5H11V6H10V7H9V8H5V7H3V6H2V5H1V8H2V10H4V11H5V12H-5V11H-4V10H-2V8H-1V5H-2V6H-3V7H-5V8H-9V7H-10V6H-11V5H-12V0H-11V-2H-9V-3H-6V-2H-4V-3H-5V-5H-6V-8H-5V-10H-4V-11H-2Z',
 }
 
 export function Suit({ s }: { s: string }) {
   return (
     <svg className={'suit ' + s} viewBox="-12 -12 24 24" fill="currentColor" aria-hidden="true">
-      <path d={symbols[s]} />
+      <path d={symbols[s]} transform={suitScale(s)} />
     </svg>
   )
 }
@@ -55,7 +64,7 @@ export function CardPrint({ rank, suit }: { rank: string; suit: string }) {
             />
           </g>
         </g>
-        <path className="card-pip" d={symbols[suit]} transform="translate(0 2.4) scale(.82)" />
+        <path className="card-pip" d={symbols[suit]} transform={`translate(0 2.4) ${suitScale(suit, .82)}`} />
       </svg>
     </>
   )
@@ -68,7 +77,7 @@ export function CardBack({ className = 'card back' }: { className?: string }) {
         <path fill="#a62e40" d="M0 0H40V56H0Z" />
         <path fill="none" stroke="#ffdf95" d="M3 3H37V53H3ZM20 7L36 28L20 49L4 28Z" />
         <path fill="#591e38" stroke="#fff2cb" d="M20 12L32 28L20 44L8 28Z" />
-        <path fill="#ffe5a0" d={symbols.d} transform="translate(20 28) scale(.525)" />
+        <path fill="#ffe5a0" d={symbols.d} transform={`translate(20 28) ${suitScale('d', .525)}`} />
         <path fill="#fff2cb" d="M6 6h4v4H6zM30 6h4v4h-4zM6 46h4v4H6zM30 46h4v4h-4z" />
       </svg>
     </div>

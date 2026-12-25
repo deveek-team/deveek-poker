@@ -160,7 +160,9 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 
 整包发布客户端。保留 `/`、`/index.html`、`/sw.js`、`/version.json` 的 `Cache-Control: no-store`，首次切换时清掉 CDN 旧缓存。首页末尾显示网页来源的构建哈希前七位。
 
-[更新检查](../apps/client/src/updates.ts)在启动、回到前台、恢复联网和前台每分钟触发。[离线缓存](../apps/client/service-worker.js)就绪后，空闲首页自动刷新，牌局、重连和弹窗等到回首页再更新。
+[更新检查](../apps/client/src/updates.ts)在生产网页启动、回到前台、恢复联网和前台每分钟触发。检查或更新失败后依次间隔 10 秒、30 秒、60 秒重试，之后保持每分钟一次。首页版本号旁会出现警告，点版本号可手动检查或重试。
+
+有 Service Worker 控制页面时，等新版[离线缓存](../apps/client/service-worker.js)接管后再刷新。「修复缓存」按构建清单校验当前版本，仅重新下载缺失或损坏的文件，校验通过后才写入。无 Service Worker 控制的网页（如局域网 HTTP）先验证带构建号的入口 HTML 与 `/version.json` 一致，再用该地址加载。两种路径都只在空闲首页刷新，牌局、重连和弹窗等到回首页再更新。
 
 ### Docker
 

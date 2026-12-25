@@ -41,6 +41,7 @@
   background: var(--pill-face);
 }
 .wager b {
+  font-family: var(--amount);
   line-height: 1;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.34);
 }
@@ -233,6 +234,14 @@
     min-width: 62px;
   }
 }
+@media (min-width: 760px) and (380px < height <= 560px) {
+  .player-name,
+  .wager.checked,
+  .bets-open,
+  .show-hand {
+    font-size: 14px;
+  }
+}
 .bets-summary {
   display: flex;
   align-items: center;
@@ -240,6 +249,7 @@
   color: #daeee4;
 }
 .bets-summary b {
+  font-family: var(--amount);
   color: #92ffde;
 }
 dialog:has(.bets-list) {
@@ -262,6 +272,9 @@ dialog:has(.bets-list) {
 }
 .bets-list th {
   font-weight: 400;
+}
+.bets-list td {
+  font-family: var(--amount);
 }
 .bets-list :is(th, td) {
   padding: 6px 4px;

@@ -10,7 +10,6 @@
     "@colyseus/sdk": "0.18.10",
     "@deveek/poker-engine": "workspace:*",
     "@deveek/protocol": "workspace:*",
-    "@fontsource/fusion-pixel-12px-monospaced-sc": "5.3.1",
     "@fontsource/press-start-2p": "5.3.1",
     "gsap": "^3.13.0",
     "howler": "^2.2.4",

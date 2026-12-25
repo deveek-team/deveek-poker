@@ -5,9 +5,7 @@
   scrollbar-width: thin;
 }
 :root {
-  font:
-    20px/1.3 'Fusion Pixel 12px Monospaced SC',
-    sans-serif;
+  font: 20px/1.3 var(--text);
   --display: 'Press Start 2P', monospace;
   --paper: #fff7df;
   --gold: #ffda54;
@@ -189,6 +187,11 @@ strong {
   display: block;
   width: 100%;
   height: 100%;
+}
+.felt.fallback:not(.quiet) {
+  background-image: url(/art/felt.png);
+  background-position: center;
+  background-size: cover;
 }
 .app:not(.still) .felt.fallback {
   transition: background-color 1.6s ease-in-out;
@@ -445,6 +448,30 @@ dialog.changelog {
 .changelog .panel {
   max-height: inherit;
 }
+.update-controls {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-top: 2px solid #4e686f;
+  padding-top: 8px;
+  font-size: 16px;
+  color: #b3d1da;
+}
+.update-controls [role='status'] {
+  margin-right: auto;
+  color: #8ff2cb;
+}
+.update-controls [role='status'].offline {
+  color: var(--gold);
+}
+.update-controls button {
+  min-height: 44px;
+  gap: 6px;
+}
+.update-controls .block {
+  font-size: 17px;
+  padding: 0 14px;
+}
 .release-list {
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -471,7 +498,7 @@ dialog.changelog {
   color: var(--gold);
 }
 .release-list h3 span {
-  font: 16px/1.4 'Fusion Pixel 12px Monospaced SC', sans-serif;
+  font: 16px/1.4 var(--text);
   color: #8ff2cb;
 }
 .release-list ul {
@@ -765,12 +792,22 @@ footer .suits {
   }
 }
 .floaters {
+  /* Keep the same side lanes around the login form and the home artwork. */
+  --side: max(0px, 46.5% - 352px);
+  --inset: max(var(--side) * 0.25, var(--side) - 128px);
   inset: 0;
   position: absolute;
+  z-index: -1;
   pointer-events: none;
+}
+@media (max-height: 600px), (max-width: 760px) {
+  .floaters {
+    --side: max(0px, 47% - 285px);
+  }
 }
 .float {
   width: min(7.3%, 100px);
+  max-width: calc(var(--side) * 0.6);
   position: absolute;
   animation: bob 6s ease-in-out infinite;
   animation-delay: calc(var(--n) * -2.5s);
@@ -780,14 +817,14 @@ footer .suits {
   filter: drop-shadow(2px 6px #0c163374);
 }
 .f0 {
-  left: 10%;
+  left: min(10%, var(--inset));
   top: 24%;
 }
 .f0 img {
   transform: rotate(-34deg);
 }
 .f1 {
-  right: 13%;
+  right: min(13%, var(--inset) * 1.2);
   top: 32%;
   width: min(4.45%, 64px);
 }
@@ -795,7 +832,7 @@ footer .suits {
   transform: rotate(32deg);
 }
 .f2 {
-  left: 15%;
+  left: min(15%, var(--inset) * 1.2);
   bottom: 18%;
   width: min(5%, 74px);
 }
@@ -803,7 +840,7 @@ footer .suits {
   transform: rotate(40deg);
 }
 .f3 {
-  right: 9%;
+  right: min(9%, var(--inset));
   bottom: 20%;
   width: min(8%, 114px);
 }

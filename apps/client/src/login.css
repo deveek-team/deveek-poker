@@ -8,8 +8,6 @@
   justify-content: safe center;
   gap: clamp(20px, 7vw, 108px);
   padding: var(--top) var(--right) var(--bottom) var(--left);
-  background: #0a434c url(/art/felt.png) center/cover;
-  box-shadow: inset 0 0 120px #041526ba;
   text-shadow: 0 3px var(--ink);
 }
 .login-joker {
@@ -32,8 +30,6 @@
 .login h1 {
   margin: 0 auto 16px;
   width: min(100%, 65dvh);
-  /* Skip the four transparent rows at the top of the 55-pixel wordmark. */
-  translate: 0 -7.27%;
 }
 .login .block.primary {
   height: 44px;

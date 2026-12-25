@@ -72,8 +72,11 @@ wav('button', 0.127, t => softTap(t, 195, 38) + 0.38 * softTap(t - 0.026, 286, 4
 wav('toggle', 0.14, t => 0.8 * softTap(t, 233, 48) + 0.58 * softTap(t - 0.042, 349, 44), 2.0)
 wav('tick', 0.072, t => softTap(t, 290, 68), 2.0)
 wav('check', 0.21, t => knock(t, 196, 48) + 0.78 * knock(t - 0.09, 222, 45), 3.5)
-wav('chip', 0.235, t => 0.71 * clink(t, 510) + 0.87 * clink(t - 0.032, 385)
-  + 0.59 * clink(t - 0.083, 650) + 0.4 * clink(t - 0.126, 460), 3.8)
+// Keep the legacy RNG offset for downstream cues before writing the 44.1 kHz chip cue below.
+for (let i = 0; i < Math.floor(0.235 * rate); i++) {
+  const t = i / rate
+  clink(t, 510); clink(t - 0.032, 385); clink(t - 0.083, 650); clink(t - 0.126, 460)
+}
 
 // Filtered friction, followed by the snap of the edge hitting the felt.
 let smooth = 0
@@ -108,31 +111,11 @@ wav('splat', 0.235, t => knock(t, 114, 31) + 0.96 * rustle(t, 0.13)
 wav('boom', 0.54, t => knock(t, 83, 9) + 0.71 * knock(t - 0.04, 127, 13)
   + noise() * Math.exp(-t * 12) + rustle(t, 0.38) * 0.48, 2.5)
 
-// Preserve the original noise sequence for the table effects.
+// Preserve the original noise sequence for quench and downstream cues.
 seed = 1
 for (let i = 0; i < Math.floor(0.185 * rate); i++) noise()
-wav('call', 0.28, (t) => {
-  const tap = (u, f) => u < 0 ? 0 :
-    (0.7 * osc(f, u) + 0.27 * osc(f * 1.71, u) + 0.16 * osc(f * 3.43, u)) *
-      Math.min(1, u * 600) * Math.exp(-u * 48)
-  return tap(t, 470) + tap(t - 0.084, 348) * 0.73
-}, 4.8)
-wav('bet', 0.28, (t) => {
-  const body = osc(146 - t * 105, t) * Math.exp(-t * 28)
-  const strike = (osc(510, t) + 0.24 * osc(1530, t)) * Math.exp(-t * 19)
-  return body * 0.8 + strike * 0.53 + noise() * Math.exp(-t * 82) * 0.24
-}, 3.4)
-wav('raise', 0.43, (t) => {
-  const up = 196 * 2 ** Math.min(1.25, Math.floor(t / 0.082) * 0.42)
-  const tone = 0.64 * osc(up, t) + 0.21 * osc(up * 1.5, t) + 0.16 * osc(up * 3, t)
-  const gate = Math.min(1, (t % 0.082) * 500, (0.082 - t % 0.082) * 195)
-  return tone * gate * Math.exp(-Math.max(0, t - 0.21) * 13) * (0.88 + 0.12 * osc(29, t))
-}, 4.0)
-wav('fold', 0.32, (t) => {
-  const paper = (noise() - noise() * 0.65) * (1 - Math.abs(osc(10, t))) * Math.exp(-t * 13)
-  const drop = osc(248 - 250 * t, t) * Math.exp(-t * 9)
-  return paper * 0.58 + drop * 0.47
-}, 4.8)
+for (let i = 0; i < Math.floor(0.28 * rate); i++) noise()
+for (let i = 0; i < Math.floor(0.32 * rate); i++) { noise(); noise() }
 // Leave 10% headroom for the mix and softly tame peaks across all cues.
 function limitPeak(pcm) {
   const knee = 0.62 * 32768
@@ -141,15 +124,7 @@ function limitPeak(pcm) {
   if (excess <= 0) return pcm
   return Math.sign(pcm) * (knee + range * Math.tanh(excess / range))
 }
-wav('allin', 1.08, (t) => {
-  const thump = (osc(76 - 24 * t, t) + 0.34 * osc(155 - 26 * t, t)) * Math.exp(-t * 5.8)
-  const flare = (osc(110 + 190 * t, t) + 0.45 * osc(166 + 285 * t, t)) *
-    Math.min(1, t * 15) * Math.exp(-t * 3.9)
-  const sparks = t < 0.86 ? noise() * (0.28 + 0.24 * osc(54, t)) * Math.exp(-t * 4.5) : 0
-  const u = Math.max(0, t - 0.19)
-  const impact = (osc(60 - 12 * u, u) + 0.30 * osc(132, u)) * Math.exp(-u * 6.5)
-  return thump * 1.43 + flare * 0.62 + sparks + impact * 0.86
-}, 2.35)
+for (let i = 0; i < Math.floor(0.86 * rate); i++) noise()
 wav('quench', 0.69, (t) => {
   const pour = noise() * Math.min(1, t * 17) * Math.exp(-Math.max(0, t - 0.12) * 6.2)
   const splash = (osc(165 - 100 * t, t) + 0.35 * osc(311 - 240 * t, t)) * Math.exp(-t * 13)
@@ -202,3 +177,421 @@ handCues.forEach(({ wave, chords, step, tail, decay, bass }, index) => {
   })
   wav(`hand-${index + 1}`, duration, (t) => samples[Math.round(t * rate)] / peak, 2.8)
 })
+
+// Playful retro-pixel chicken emote cues (placed last so existing cues keep identical noise).
+function cluck(t, f0, f1, decay) {
+  if (t < 0) return 0
+  const env = Math.min(1, t * 240) * Math.exp(-t * decay)
+  const sweep = f0 + (f1 - f0) * (1 - Math.exp(-t * 36))
+  const phase = f0 * t + ((f1 - f0) / 36) * (t * 36 - (1 - Math.exp(-t * 36)))
+  return (0.72 * osc(1, phase) + 0.28 * osc(2.02, phase) + 0.1 * osc(sweep * 3, t) * Math.exp(-t * 42)) * env
+}
+wav('emote-bluff', 0.34, (t) =>
+  0.55 * softTap(t, 330, 38)
+  + 0.62 * softTap(t - 0.085, 349.23, 38)
+  + 0.72 * cluck(t - 0.17, 460, 620, 26), 2.5)
+wav('emote-catch', 0.4, (t) =>
+  0.65 * knock(t, 280, 34)
+  + 0.42 * softTap(t - 0.03, 460, 42)
+  + 0.62 * cluck(t - 0.08, 560, 900, 22)
+  + 0.58 * cluck(t - 0.19, 660, 1020, 20), 2.5)
+wav('emote-spotlight', 0.46, (t) =>
+  0.7 * knock(t, 145, 22)
+  + 0.48 * chime(t - 0.04, 659.25)
+  + 0.46 * chime(t - 0.17, 493.88)
+  + 0.5 * cluck(t - 0.25, 580, 860, 24), 2.4)
+wav('emote-allin', 0.44, (t) =>
+  0.6 * knock(t, 220, 26)
+  + 0.46 * chime(t - 0.02, 523.25)
+  + 0.5 * chime(t - 0.09, 659.25)
+  + 0.55 * chime(t - 0.16, 783.99)
+  + 0.55 * cluck(t - 0.2, 540, 880, 20), 2.3)
+wav('emote-rich', 0.46, (t) =>
+  0.52 * chime(t, 783.99)
+  + 0.52 * chime(t - 0.07, 987.77)
+  + 0.56 * chime(t - 0.14, 1174.66)
+  + 0.6 * chime(t - 0.22, 1567.98), 2.2)
+wav('emote-cry', 0.44, (t) =>
+  0.55 * cluck(t, 640, 420, 18)
+  + 0.55 * cluck(t - 0.12, 500, 310, 17)
+  + 0.48 * softTap(t - 0.26, 360, 34), 2.4)
+wav('emote-sweat', 0.36, (t) =>
+  0.52 * softTap(t, 520, 44)
+  + 0.56 * softTap(t - 0.09, 440, 42)
+  + 0.62 * cluck(t - 0.18, 420, 340, 26), 2.4)
+wav('emote-gg', 0.4, (t) =>
+  0.58 * knock(t, 360, 48)
+  + 0.58 * knock(t - 0.095, 395, 48)
+  + 0.55 * chime(t - 0.17, 880)
+  + 0.55 * chime(t - 0.24, 1174.66), 2.3)
+wav('emote-sleep', 0.48, (t) =>
+  0.48 * cluck(t, 390, 290, 14)
+  + 0.44 * cluck(t - 0.17, 320, 240, 13)
+  + 0.58 * softTap(t - 0.35, 680, 56), 2.3)
+wav('chat', 0.18, (t) =>
+  0.62 * softTap(t, 392, 46)
+  + 0.54 * softTap(t - 0.048, 523.25, 42), 2.1)
+
+// High-definition 44.1 kHz studio DSP cues for chip transfer and table actions.
+// Each cue uses smooth dual-pole low-pass filtering (<= 4.4 kHz) to avoid harsh highs
+// while keeping clear rhythmic, harmonic, and timbral separation across all actions.
+const HD_RATE = 44100
+const TAU = Math.PI * 2
+
+function rng(seed = 1) {
+  let s = seed >>> 0
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0
+    return s / 2147483648 - 1
+  }
+}
+
+function makeBuf(lenSec) {
+  return new Float32Array(Math.floor(lenSec * HD_RATE))
+}
+
+function biquad(buf, type, fc, Q = 0.707) {
+  const out = new Float32Array(buf.length)
+  const w0 = TAU * Math.min(fc, HD_RATE * 0.45) / HD_RATE
+  const c = Math.cos(w0), s = Math.sin(w0)
+  const alpha = s / (2 * Q)
+  let b0, b1, b2, a0, a1, a2
+  if (type === 'lp') {
+    b0 = (1 - c) / 2; b1 = 1 - c; b2 = (1 - c) / 2
+    a0 = 1 + alpha; a1 = -2 * c; a2 = 1 - alpha
+  } else if (type === 'hp') {
+    b0 = (1 + c) / 2; b1 = -(1 + c); b2 = (1 + c) / 2
+    a0 = 1 + alpha; a1 = -2 * c; a2 = 1 - alpha
+  } else {
+    b0 = alpha; b1 = 0; b2 = -alpha
+    a0 = 1 + alpha; a1 = -2 * c; a2 = 1 - alpha
+  }
+  b0 /= a0; b1 /= a0; b2 /= a0; a1 /= a0; a2 /= a0
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0
+  for (let i = 0; i < buf.length; i++) {
+    const x0 = buf[i]
+    const y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+    out[i] = y0
+    x2 = x1; x1 = x0; y2 = y1; y1 = y0
+  }
+  return out
+}
+
+function addRoom(buf, mix = 0.14) {
+  const taps = [
+    { ms: 9.2, g: 0.56 },
+    { ms: 17.5, g: 0.34 },
+    { ms: 28.0, g: 0.20 },
+  ]
+  const wet = new Float32Array(buf.length)
+  for (const tap of taps) {
+    const d = Math.round((tap.ms / 1000) * HD_RATE)
+    for (let i = d; i < buf.length; i++) wet[i] += buf[i - d] * tap.g
+  }
+  const damped = biquad(wet, 'lp', 2000, 0.7)
+  const out = new Float32Array(buf.length)
+  for (let i = 0; i < buf.length; i++) out[i] = buf[i] + damped[i] * mix
+  return out
+}
+
+function writeWav44(name, buf, { targetPeak = 0.85, lpHz = 3800, drive = 1.1 } = {}) {
+  let x = biquad(buf, 'hp', 28, 0.707)
+  if (lpHz) {
+    x = biquad(x, 'lp', lpHz, 0.707)
+    x = biquad(x, 'lp', lpHz * 1.16, 0.707)
+  }
+  const fadeIn = Math.min(Math.floor(0.002 * HD_RATE), x.length)
+  const fadeOut = Math.min(Math.floor(0.016 * HD_RATE), x.length)
+  for (let i = 0; i < fadeIn; i++) x[i] *= i / fadeIn
+  for (let i = 0; i < fadeOut; i++) x[x.length - 1 - i] *= i / fadeOut
+  let peak = 1e-6
+  for (let i = 0; i < x.length; i++) peak = Math.max(peak, Math.abs(x[i]))
+  const scale = (targetPeak * drive) / peak
+  const knee = 0.72
+  const ceil = Math.min(0.92, targetPeak + 0.04)
+  const range = Math.max(0.05, ceil - knee)
+
+  const n = x.length
+  const data = Buffer.alloc(44 + 2 * n)
+  data.write('RIFF')
+  data.writeUInt32LE(data.length - 8, 4)
+  data.write('WAVEfmt ', 8)
+  data.writeUInt32LE(16, 16)
+  data.writeUInt16LE(1, 20)
+  data.writeUInt16LE(1, 22)
+  data.writeUInt32LE(HD_RATE, 24)
+  data.writeUInt32LE(HD_RATE * 2, 28)
+  data.writeUInt16LE(2, 32)
+  data.writeUInt16LE(16, 34)
+  data.write('data', 36)
+  data.writeUInt32LE(n * 2, 40)
+  for (let i = 0; i < n; i++) {
+    const v = x[i] * scale
+    const a = Math.abs(v)
+    const limited = a <= knee ? v : Math.sign(v) * (knee + range * Math.tanh((a - knee) / range))
+    const pcm = Math.max(-32767, Math.min(32767, Math.round(limited * 32767)))
+    data.writeInt16LE(pcm, 44 + i * 2)
+  }
+  writeFileSync(dir + '/' + name + '.wav', data)
+}
+
+function addWarmChipHit(buf, startSec, pitch, amp, rand, { warm = 0.6, bright = 0.45, felt = 0.14 } = {}) {
+  const start = Math.floor(startSec * HD_RATE)
+  const len = Math.floor(0.042 * HD_RATE)
+  const tmp = new Float32Array(len)
+  for (let i = 0; i < len; i++) {
+    const t = i / HD_RATE
+    const atk = Math.sin(Math.min(1, t / 0.0011) * Math.PI * 0.5)
+    const exc = rand() * atk * Math.exp(-t * 400) + (t > 0.0036 ? rand() * Math.exp(-(t - 0.0036) * 560) * 0.36 : 0)
+    tmp[i] = exc
+  }
+  const lowBody = biquad(tmp, 'bp', 1060 * pitch, 2.3)
+  const midClick = biquad(tmp, 'bp', 2020 * pitch, 2.7)
+  const topCrisp = biquad(tmp, 'bp', 3050 * pitch, 2.0)
+  const p1 = rand() * TAU, p2 = rand() * TAU
+  for (let i = 0; i < len && start + i < buf.length; i++) {
+    const t = i / HD_RATE
+    const atk = Math.sin(Math.min(1, t / 0.0014) * Math.PI * 0.5)
+    const body = (
+      Math.sin(TAU * 880 * pitch * t + p1) * Math.exp(-t * 175) * (0.58 + warm * 0.28) +
+      Math.sin(TAU * 1620 * pitch * t + p2) * Math.exp(-t * 230) * (0.52 + bright * 0.22) +
+      Math.sin(TAU * 2520 * pitch * t) * Math.exp(-t * 320) * (0.26 * bright)
+    )
+    const feltThump = felt > 0 ? Math.sin(TAU * (225 + 90 * Math.exp(-t * 160)) * t) * Math.exp(-t * 135) * felt : 0
+    buf[start + i] += (
+      lowBody[i] * (1.18 + warm * 0.52) +
+      midClick[i] * (1.15 + bright * 0.45) +
+      topCrisp[i] * (0.34 * bright) +
+      body * 0.68 +
+      feltThump
+    ) * atk * amp
+  }
+}
+
+function addPunch(buf, startSec, fStart, fEnd, amp, decay = 15) {
+  const s0 = Math.floor(startSec * HD_RATE)
+  let ph = 0
+  for (let i = 0; s0 + i < buf.length; i++) {
+    const t = i / HD_RATE
+    if (t > 0.35) break
+    const f = fEnd + (fStart - fEnd) * Math.exp(-t * 42)
+    ph += TAU * f / HD_RATE
+    const env = Math.min(1, t * 1400) * Math.exp(-t * decay)
+    buf[s0 + i] += Math.tanh(Math.sin(ph) * 1.55) * env * amp
+  }
+}
+
+function addSnap(buf, startSec, fc, amp, rand, decay = 120) {
+  const s0 = Math.floor(startSec * HD_RATE)
+  const len = Math.floor(0.055 * HD_RATE)
+  const n = new Float32Array(len)
+  for (let i = 0; i < len; i++) n[i] = rand() * Math.exp(-(i / HD_RATE) * decay)
+  const f = biquad(n, 'bp', fc, 1.5)
+  for (let i = 0; i < len && s0 + i < buf.length; i++) buf[s0 + i] += f[i] * amp
+}
+
+function addBraaam(buf, startSec, freqs, amp, decay, {
+  grit = 2.4, cutoffStart = 2100, cutoffEnd = 900, attack = 0.008, hold = 0.04, maxDur = 0.9, detuneSpread = 0.009, pitchDrop = 0.0,
+} = {}) {
+  const s0 = Math.floor(startSec * HD_RATE)
+  const len = Math.min(buf.length - s0, Math.floor(maxDur * HD_RATE))
+  if (len <= 0) return
+  const raw = new Float32Array(len)
+  for (const [f0, w] of freqs) {
+    for (const dt of [1 - detuneSpread, 1, 1 + detuneSpread]) {
+      let ph = 0
+      for (let i = 0; i < len; i++) {
+        const t = i / HD_RATE
+        const f = f0 * dt * (1 - pitchDrop * Math.min(1, t / 0.35))
+        ph += TAU * f / HD_RATE
+        const s =
+          Math.sin(ph) +
+          0.66 * Math.sin(ph * 2) +
+          0.44 * Math.sin(ph * 3) +
+          0.28 * Math.sin(ph * 4) +
+          0.16 * Math.sin(ph * 5) +
+          0.09 * Math.sin(ph * 6)
+        raw[i] += s * w * 0.34
+      }
+    }
+  }
+  let lp = 0, bp = 0
+  for (let i = 0; i < len; i++) {
+    const t = i / HD_RATE
+    const env = Math.min(1, t / attack) * (t < hold ? 1 : Math.exp(-(t - hold) * decay))
+    const sat = Math.tanh(raw[i] * grit) * env
+    const fc = cutoffEnd + (cutoffStart - cutoffEnd) * Math.exp(-t * 5.5)
+    const f = 2 * Math.sin(Math.PI * Math.min(fc, HD_RATE * 0.4) / HD_RATE)
+    const hp = sat - lp - 0.85 * bp
+    bp += f * hp
+    lp += f * bp
+    buf[s0 + i] += lp * amp
+  }
+}
+
+// Chip transfer (C1): 5 dry warm clay poker chip clacks over a subtle felt brush.
+{
+  const rand = rng(701)
+  const buf = makeBuf(0.38)
+  const brush = makeBuf(0.38)
+  for (let i = 0; i < brush.length; i++) {
+    const t = i / HD_RATE
+    brush[i] = t < 0.14 ? rand() * Math.sin(Math.PI * t / 0.14) * 0.12 : 0
+  }
+  const fBrush = biquad(brush, 'bp', 980, 1.1)
+  for (let i = 0; i < buf.length; i++) buf[i] += fBrush[i]
+  const hits = [
+    [0.004, 0.94, 0.88], [0.044, 1.02, 1.00], [0.086, 0.98, 0.94],
+    [0.154, 1.06, 1.06], [0.206, 1.00, 0.86],
+  ]
+  for (const [at, p, a] of hits) addWarmChipHit(buf, at, p, a, rand, { warm: 0.6, bright: 0.58, felt: 0.12 })
+  writeWav44('chip', addRoom(buf, 0.11), { targetPeak: 0.84, lpHz: 4400, drive: 1.55 })
+}
+
+// Call (L3): calm midnight jazz acoustic double-pluck (D4 -> G4).
+{
+  const rand = rng(3003)
+  const buf = makeBuf(0.32)
+  const plucks = [
+    [0.000, 293.66, 0.88, 19],
+    [0.074, 392.00, 1.00, 13.5],
+  ]
+  for (const [at, f, amp, dec] of plucks) {
+    const s0 = Math.floor(at * HD_RATE)
+    for (let i = 0; s0 + i < buf.length; i++) {
+      const t = i / HD_RATE
+      const atk = Math.min(1, t * 900)
+      const s =
+        Math.sin(TAU * f * t) * 0.78 +
+        Math.sin(TAU * f * 2 * t) * 0.36 * Math.exp(-t * 16) +
+        Math.sin(TAU * f * 3 * t) * 0.16 * Math.exp(-t * 32) +
+        Math.sin(TAU * f * 4 * t) * 0.08 * Math.exp(-t * 50)
+      const nail = rand() * Math.exp(-t * 420) * 0.14
+      buf[s0 + i] += (s + nail) * atk * Math.exp(-t * dec) * amp
+    }
+  }
+  writeWav44('call', addRoom(buf, 0.16), { targetPeak: 0.80, lpHz: 3800, drive: 1.12 })
+}
+
+// Bet (B1 boosted): heavy crimson table stamp with warm C3+G3 low anchor.
+{
+  const rand = rng(4001)
+  const buf = makeBuf(0.37)
+  addPunch(buf, 0.000, 185, 50, 1.05, 13.5)
+  addSnap(buf, 0.000, 860, 0.95, rand, 95)
+  const s0 = Math.floor(0.005 * HD_RATE)
+  for (let i = 0; s0 + i < buf.length; i++) {
+    const t = i / HD_RATE
+    const env = Math.min(1, t * 550) * Math.exp(-t * 12.5)
+    const ch =
+      Math.sin(TAU * 130.81 * t) * 0.68 +
+      Math.sin(TAU * 196.00 * t) * 0.50 +
+      Math.sin(TAU * 261.63 * t) * 0.28 * Math.exp(-t * 15)
+    buf[s0 + i] += Math.tanh(ch * 1.25) * env * 0.74
+  }
+  addWarmChipHit(buf, 0.010, 0.82, 0.36, rand, { warm: 0.9, bright: 0.25, felt: 0.22 })
+  writeWav44('bet', addRoom(buf, 0.14), { targetPeak: 0.89, lpHz: 3600, drive: 1.38 })
+}
+
+// Raise (R3): relentless semitone three-hit dark brass & sub hammer (D -> Eb -> E).
+{
+  const rand = rng(1003)
+  const buf = makeBuf(0.48)
+  addPunch(buf, 0.000, 185, 52, 0.78, 22)
+  addSnap(buf, 0.000, 1250, 0.85, rand, 180)
+  addBraaam(buf, 0.000, [[146.83, 0.7], [220.0, 0.55]], 0.82, 22, { grit: 2.3, cutoffStart: 1650, cutoffEnd: 900, maxDur: 0.068 })
+  addPunch(buf, 0.068, 205, 50, 0.92, 20)
+  addSnap(buf, 0.068, 1500, 1.1, rand, 160)
+  addBraaam(buf, 0.068, [[155.56, 0.72], [233.08, 0.58]], 0.92, 20, { grit: 2.5, cutoffStart: 1950, cutoffEnd: 1000, maxDur: 0.070 })
+  addPunch(buf, 0.138, 250, 42, 1.12, 11)
+  addSnap(buf, 0.138, 1750, 1.5, rand, 120)
+  addBraaam(buf, 0.138, [
+    [82.41, 0.56], [123.47, 0.48], [164.81, 0.74],
+    [174.61, 0.36], [246.94, 0.62], [329.63, 0.48],
+  ], 1.1, 6.0, { grit: 2.8, cutoffStart: 2350, cutoffEnd: 860, attack: 0.005, hold: 0.05 })
+  writeWav44('raise', addRoom(buf, 0.17), { targetPeak: 0.89, lpHz: 3750, drive: 1.3 })
+}
+
+// Fold (F1): smooth linen card swoosh across felt followed by a cool downward ash fade.
+{
+  const rand = rng(5001)
+  const buf = makeBuf(0.36)
+  let lp = 0, bp = 0
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / HD_RATE
+    const env = t < 0.18 ? Math.sin(Math.PI * t / 0.18) * Math.exp(-t * 4.8) : 0
+    const fc = 680 + 2250 * Math.exp(-t * 14)
+    const f = 2 * Math.sin(Math.PI * Math.min(fc, HD_RATE * 0.4) / HD_RATE)
+    const x = rand() * env
+    const hp = x - lp - 0.68 * bp
+    bp += f * hp; lp += f * bp
+    buf[i] += bp * 1.05
+  }
+  for (let i = 0; i < Math.floor(0.04 * HD_RATE); i++) {
+    const t = i / HD_RATE
+    buf[i] += Math.sin(TAU * (520 - 180 * t * 18) * t) * Math.exp(-t * 125) * 0.22
+  }
+  let ph = 0
+  for (let i = Math.floor(0.055 * HD_RATE); i < buf.length; i++) {
+    const t = i / HD_RATE - 0.055
+    ph += TAU * (178 + 130 * Math.exp(-t * 8.5)) / HD_RATE
+    const env = Math.min(1, t * 42) * Math.exp(-t * 9.5)
+    buf[i] += (Math.sin(ph) + 0.09 * Math.sin(3 * ph)) * env * 0.65
+  }
+  writeWav44('fold', addRoom(buf, 0.13), { targetPeak: 0.76, lpHz: 3800, drive: 1.15 })
+}
+
+// All In (A1): ignition pull -> 31 Hz seismic sub collapse, roaring dark flame, apocalyptic BRAAAM, and embers.
+{
+  const rand = rng(2001)
+  const buf = makeBuf(1.18)
+  let lpS = 0, bpS = 0
+  for (let i = 0; i < Math.floor(0.050 * HD_RATE); i++) {
+    const u = (i / HD_RATE) / 0.050
+    const fc = 300 + 2200 * u * u
+    const f = 2 * Math.sin(Math.PI * Math.min(fc, HD_RATE * 0.4) / HD_RATE)
+    const x = rand() * (0.2 + 0.8 * u * u)
+    const hp = x - lpS - 0.55 * bpS
+    bpS += f * hp; lpS += f * bpS
+    buf[i] += bpS * 0.55
+  }
+  const boom = 0.048
+  let phSub = 0
+  for (let i = Math.floor(boom * HD_RATE); i < buf.length; i++) {
+    const t = (i / HD_RATE) - boom
+    phSub += TAU * (31 + 124 * Math.exp(-t * 16)) / HD_RATE
+    buf[i] += Math.tanh(Math.sin(phSub) * 1.65) * Math.min(1, t * 500) * Math.exp(-t * 2.9) * 0.92
+  }
+  addPunch(buf, boom, 260, 42, 0.95, 11)
+  addSnap(buf, boom, 1400, 1.5, rand, 85)
+  addPunch(buf, 0.215, 165, 36, 0.68, 8.5)
+  let lp = 0, bp = 0
+  for (let i = Math.floor(boom * HD_RATE); i < buf.length; i++) {
+    const t = (i / HD_RATE) - boom
+    const env = Math.min(1, t * 24) * Math.exp(-Math.max(0, t - 0.18) * 2.4)
+    const fc = 200 + 1850 * Math.sin(Math.PI * Math.min(1, t / 0.58)) * Math.exp(-t * 1.25)
+    const f = 2 * Math.sin(Math.PI * Math.min(fc, HD_RATE * 0.4) / HD_RATE)
+    const x = rand() * env
+    const hp = x - lp - 0.62 * bp
+    bp += f * hp; lp += f * bp
+    buf[i] += bp * 0.72
+  }
+  addBraaam(buf, boom + 0.015, [
+    [49.00, 0.45], [65.41, 0.68], [98.00, 0.56], [130.81, 0.72],
+    [138.59, 0.40], [196.00, 0.56], [261.63, 0.42], [311.13, 0.30],
+  ], 1.08, 2.7, { grit: 2.9, cutoffStart: 2350, cutoffEnd: 620, attack: 0.032, hold: 0.22, maxDur: 1.1, detuneSpread: 0.012, pitchDrop: 0.025 })
+  const sparkBuf = makeBuf(1.18)
+  for (let k = 0; k < 34; k++) {
+    const at = 0.14 + (k / 34) * 0.86 + rand() * 0.015
+    const s0 = Math.floor(at * HD_RATE)
+    const fSp = 1350 + Math.abs(rand()) * 1900
+    const amp = (0.24 + Math.abs(rand()) * 0.34) * Math.exp(-(at - 0.14) * 1.25)
+    for (let i = 0; i < Math.floor(0.013 * HD_RATE) && s0 + i < sparkBuf.length; i++) {
+      const t = i / HD_RATE
+      sparkBuf[s0 + i] += (Math.sin(TAU * fSp * t) * 0.5 + rand() * 0.65) * Math.exp(-t * 320) * amp
+    }
+  }
+  const sp = biquad(biquad(sparkBuf, 'hp', 1000, 0.7), 'lp', 3400, 0.7)
+  for (let i = 0; i < buf.length; i++) buf[i] += sp[i] * 0.42
+  writeWav44('allin', addRoom(buf, 0.24), { targetPeak: 0.90, lpHz: 4200, drive: 1.38 })
+}

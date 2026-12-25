@@ -362,6 +362,7 @@
   gap: 1px;
 }
 .player-name {
+  font-size: min(16px, 1em);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -375,6 +376,7 @@
   margin-right: 3px;
 }
 .balance {
+  font-family: var(--amount);
   color: var(--gold);
   gap: 4px;
   font-size: 1.06em;
@@ -529,7 +531,7 @@
   z-index: 6;
   pointer-events: none;
   white-space: nowrap;
-  font: clamp(10px, 2.25dvh, 16px)/1.2 var(--display);
+  font: clamp(11px, 2.25dvh, 16px)/1.2 var(--amount);
   text-shadow: 0 2px #0c151c, 1px 0 #0c151c, -1px 0 #0c151c, 0 -1px #0c151c;
 }
 .chip-delta.up {
@@ -569,7 +571,7 @@
 }
 .street {
   color: var(--table-muted);
-  font-size: 17px;
+  font-size: 16px;
 }
 .street strong {
   color: var(--paper);
@@ -581,7 +583,7 @@
 }
 .pot strong {
   color: #ffdd7c;
-  font: clamp(12px, 2.4dvh, 23px)/1.15 var(--display);
+  font: clamp(14px, 2.5dvh, 23px)/1.15 var(--amount);
   animation: pot-tick 650ms ease-out 375ms;
 }
 .pot strong:is([data-impact='bet'], [data-impact='raise']) {
@@ -909,6 +911,13 @@
   padding: 0 14px;
   font-size: 17px;
 }
+.player-name,
+.block,
+.bets-open,
+.street strong,
+.local-game {
+  -webkit-text-stroke: 0.38px;
+}
 .actions.moves .block svg {
   width: 1em;
   height: 1em;
@@ -1121,7 +1130,7 @@
     height: 44px;
     --by: 2px;
     padding: 0 14px;
-    font-size: 17px;
+    font-size: 20px;
   }
   .actions.moves .gto-trigger,
   .actions.moves .joker-activate {
@@ -1130,7 +1139,7 @@
     height: 44px;
     --by: 2px;
     padding: 0 14px;
-    font-size: 15px;
+    font-size: 16px;
   }
   .actions.moves .blue {
     min-width: max-content;
@@ -1443,7 +1452,7 @@
   }
   .actions.moves .block {
     max-width: 122px;
-    font-size: 15px;
+    font-size: 16px;
   }
   .actions.moves .gto-trigger,
   .actions.moves .joker-activate {
@@ -1452,7 +1461,7 @@
     height: 44px;
     --by: 4px;
     padding: 0 10px;
-    font-size: 13px;
+    font-size: 14px;
     gap: 4px;
   }
   .actions.moves .blue {

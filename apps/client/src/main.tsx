@@ -9,17 +9,19 @@ import {
   Coffee,
   Signal,
   ScrollText,
+  TriangleAlert,
   WifiOff,
 } from 'lucide-react'
 import type { Profile, Session } from '@deveek/protocol'
 import './fonts.css'
 import './theme.css'
 import './table.css'
-import { Changelog, Home, HomeDialog, PracticeDialog, type HomePage } from './Home'
+import { Changelog, FloatingChips, Home, HomeDialog, PracticeDialog, type HomePage } from './Home'
 import { Code, Lobby } from './Seats'
 import { RebuyDialog } from './Rebuy'
 import { Table } from './Table'
 import { ThrowEffect } from './ThrowItems'
+import { ChatHistoryDialog, ChatHistoryTool, EmoteTool } from './Emotes'
 import { Felt, type FeltTheme } from './Felt'
 import { Settings, SettingsTools, Leave, Rules, Diagnostics, type Preferences } from './Extras'
 import { History, Leaderboard } from './History'
@@ -43,7 +45,8 @@ function useSaved<T>(key: string, initial: T): [T, (value: T) => void] {
   useEffect(() => localStorage.setItem(key, JSON.stringify(v)), [key, v])
   return [v, set]
 }
-type Page = HomePage | 'practice' | 'settings' | 'history' | 'leaderboard' | 'rules' | 'leave' | 'rebuy' | 'away' | 'changelog'
+type Page = HomePage | 'practice' | 'settings' | 'history' | 'chat' | 'leaderboard' | 'rules' | 'leave' | 'rebuy' | 'away' | 'changelog'
+type RoomScene = { playing: boolean; rank: FeltTheme }
 const invite = new URLSearchParams(location.search).get('room') || ''
 function Root() {
   const [prefs, change] = useSaved<Preferences>('poker-prefs', {
@@ -58,31 +61,39 @@ function Root() {
   useEffect(listenForControls, [])
   useEffect(installMobileInputBridge, [])
   const [handMusic, setHandMusic] = useState<TableMusic>()
-  const [inRoom, setInRoom] = useState(false)
+  const [room, setRoom] = useState<RoomScene>()
   const [canReload, setCanReload] = useState(false)
-  useWebUpdates(canReload)
+  const updates = useWebUpdates(canReload)
   useBackgroundMusic(prefs.sound && (prefs.music ?? true), musicPack(prefs.musicPack),
-    handMusic, prefs.musicVolume, inRoom)
+    handMusic, prefs.musicVolume, !!room)
   return (
-    <AccountGate prefs={prefs} change={change}>{(session, logout) => (
-      <App
-        session={session}
-        logout={logout}
-        setHandMusic={setHandMusic}
-        setInRoom={setInRoom}
-        setCanReload={setCanReload}
-        prefs={prefs}
-        change={change}
-      />
-    )}</AccountGate>
+    <div className={[
+      'app', prefs.crt && 'crt', !prefs.motion && 'still', room && 'inside', room?.playing && 'at-table',
+    ].filter(Boolean).join(' ')}>
+      <Felt motion={prefs.motion} quiet={!!room} rank={room?.rank ?? -1} />
+      {!room && <FloatingChips />}
+      <AccountGate prefs={prefs} change={change}>{(session, logout) => (
+        <App
+          session={session}
+          logout={logout}
+          setHandMusic={setHandMusic}
+          setRoom={setRoom}
+          setCanReload={setCanReload}
+          updates={updates}
+          prefs={prefs}
+          change={change}
+        />
+      )}</AccountGate>
+    </div>
   )
 }
-function App({ session, logout, setHandMusic, setInRoom, setCanReload, prefs, change }: {
+function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, prefs, change }: {
   session: Session
   logout: () => void
   setHandMusic: (music?: TableMusic) => void
-  setInRoom: (active: boolean) => void
+  setRoom: (room?: RoomScene) => void
   setCanReload: (idle: boolean) => void
+  updates: ReturnType<typeof useWebUpdates>
   prefs: Preferences
   change: (prefs: Preferences) => void
 }) {
@@ -96,14 +107,20 @@ function App({ session, logout, setHandMusic, setInRoom, setCanReload, prefs, ch
   const [notice, notify] = useState('')
   const [feltRank, setFeltRank] = useState<FeltTheme>(-1)
   const [afterSettings, remember]=useState<HomePage>()
+  const [readChatId, setReadChatId] = useState(0)
   const net = usePoker(notify, session, logout)
   const v = net.view
   const self = v?.players.find((p) => p.seat === v.me)
   const close = () => open(undefined)
   const openRebuy = () => open('rebuy')
   const playing = v && v.phase !== 'waiting' && v.phase !== 'draft'
+  const latestChatId = v?.chat.at(-1)?.id ?? 0
+  const unreadChat = v && page !== 'chat'
+    ? v.chat.filter((m) => m.id > readChatId && m.playerId !== self?.id).length
+    : 0
   const reconnect = net.status === 'reconnecting'
   const idle = !v && !page && (net.status === 'ready' || net.status === 'offline')
+  const updateFailed = updates?.status === 'failed' || updates?.status === 'repairFailed'
   useEffect(() => {
     setCanReload(idle)
     return () => setCanReload(false)
@@ -119,21 +136,23 @@ function App({ session, logout, setHandMusic, setInRoom, setCanReload, prefs, ch
   }, [notice])
   useEffect(() => {
     if (v) close()
+    setReadChatId(v?.chat.at(-1)?.id ?? 0)
   }, [v?.code])
   useEffect(() => {
-    setInRoom(Boolean(v))
-    return () => setInRoom(false)
-  }, [Boolean(v), setInRoom])
+    if (page === 'chat' && latestChatId > readChatId) setReadChatId(latestChatId)
+  }, [page, latestChatId, readChatId])
+  const inRoom = !!v
+  useLayoutEffect(() => {
+    if (inRoom) setRoom({ playing: !!playing, rank: playing ? feltRank : -1 })
+    return () => setRoom(undefined)
+  }, [inRoom, playing, feltRank, setRoom])
   useEffect(() => {
-    if (v?.actor === v?.me && v) open((p) => (p === 'history' || p === 'rules' || p === 'rebuy' ? undefined : p))
+    if (v?.actor === v?.me && v) {
+      open((p) => (p === 'history' || p === 'chat' || p === 'rules' || p === 'rebuy' ? undefined : p))
+    }
   }, [v?.actor, v?.turn])
-  const game = (
-    <div
-      className={[
-        'app', prefs.crt && 'crt', !prefs.motion && 'still', v && 'inside', playing && 'at-table',
-      ].filter(Boolean).join(' ')}
-    >
-      <Felt motion={prefs.motion} quiet={!!v} rank={playing ? feltRank : -1} />
+  return (
+    <>
       {v ? (
         <>
           {v.phase === 'waiting' || v.phase === 'draft' ? (
@@ -175,6 +194,8 @@ function App({ session, logout, setHandMusic, setInRoom, setCanReload, prefs, ch
         />
       )}
       <nav className="tools">
+        {v && !v.draft && <EmoteTool v={v} send={net.send} />}
+        {v && <ChatHistoryTool unread={unreadChat} open={() => { setReadChatId(latestChatId); open('chat') }} />}
         {v && <Tool title="牌局记录" icon={LogIcon} action={() => open('history')} />}
         <Tool title="牌型速查" icon={BookOpen} action={() => open('rules')} />
         <SettingsTools prefs={prefs} change={change} open={() => open('settings')} />
@@ -203,12 +224,12 @@ function App({ session, logout, setHandMusic, setInRoom, setCanReload, prefs, ch
           </div>
           <button
             className="version"
-            title="更新日志"
-            aria-label={versionLabel + ' 更新日志'}
+            title={updateFailed ? '更新失败，点此重试' : '更新日志'}
+            aria-label={versionLabel + ' 更新日志' + (updateFailed ? ' 更新失败' : '')}
             aria-haspopup="dialog"
             onClick={() => open('changelog')}
           >
-            <ScrollText size={16} />
+            {updateFailed ? <TriangleAlert size={18} color="var(--gold)" /> : <ScrollText size={16} />}
             {versionLabel}
           </button>
         </footer>
@@ -217,12 +238,13 @@ function App({ session, logout, setHandMusic, setInRoom, setCanReload, prefs, ch
         <HomeDialog profile={profile} page={page} close={close} save={save} net={net} initialCode={invite} />
       )}
       {!v && page === 'practice' && <PracticeDialog close={close} profile={profile} net={net} />}
-      {!v && page === 'changelog' && <Changelog close={close} />}
+      {!v && page === 'changelog' && <Changelog close={close} updates={updates} />}
       {page === 'settings' && <Settings close={()=>{
         open(endpoint()?afterSettings:undefined)
         remember(undefined)
       }} prefs={prefs} change={change} showServer={!v} />}
       {page === 'history' && v && <History close={close} v={v} />}
+      {page === 'chat' && v && <ChatHistoryDialog close={close} v={v} send={net.send} />}
       {page === 'leaderboard' && !v && <Leaderboard close={close} name={profile.name} />}
       {page === 'rules' && <Rules close={close} />}
       {(page === 'leave' || page === 'away') && v && (
@@ -253,8 +275,7 @@ function App({ session, logout, setHandMusic, setInRoom, setCanReload, prefs, ch
           page ? (document.querySelector('dialog[open]') ?? document.body) : document.body,
         )}
       {debug && <Diagnostics net={net} />}
-    </div>
+    </>
   )
-  return game
 }
 createRoot(document.getElementById('root')!).render(<Root />)

@@ -5,6 +5,7 @@ import { Avatar, fmt, Modal } from './common'
 import { canGift, GiftDialog } from './GiftChips'
 import { MyChips } from './Rebuy'
 import { ThrowMenu } from './ThrowItems'
+import { EmoteMenu, PlayerSpeechBubble } from './Emotes'
 import { JokerDraft } from './Jokers'
 import { useGiftEffects } from './chip-effects'
 import { emptyPending, type ClientSnapshot, type PendingTracker } from './network'
@@ -53,6 +54,7 @@ export function Lobby({ v, send, pending = emptyPending, motion, openRebuy }: {
 }) {
   const [gift, setGift] = useState<{ id: number; turn: number }>()
   const [targetId, setTargetId] = useState<number>()
+  const [emoteModal, setEmoteModal] = useState(false)
   const target = v.players.find(q => q.id === targetId && q.online)
   const lobby = useRef<HTMLElement>(null)
   useGiftEffects(lobby, v, motion)
@@ -109,11 +111,18 @@ export function Lobby({ v, send, pending = emptyPending, motion, openRebuy }: {
       <div className="roster">
         {v.players.map((q) => (
           <div className={'entry ' + (q.seat === v.me ? 'own' : '')} data-player-id={q.id} key={q.id}>
-            {q.seat !== v.me && q.online && !v.draft ? (
-              <button className="throw-target" aria-label={'向 ' + q.name + ' 丢道具'} onClick={() => setTargetId(q.id)}>
-                <Avatar id={q.joker} />
-              </button>
-            ) : <Avatar id={q.joker} />}
+            <div className="entry-portrait">
+              {q.seat !== v.me && q.online && !v.draft ? (
+                <button className="throw-target" aria-label={'向 ' + q.name + ' 丢道具'} onClick={() => setTargetId(q.id)}>
+                  <Avatar id={q.joker} />
+                </button>
+              ) : q.seat === v.me && !v.draft ? (
+                <button className="throw-target" aria-label="点击头像发表情" onClick={() => setEmoteModal(true)}>
+                  <Avatar id={q.joker} />
+                </button>
+              ) : <Avatar id={q.joker} />}
+              <PlayerSpeechBubble p={q} v={v} motion={motion} />
+            </div>
             <div className="identity">
               <strong>
                 {q.seat === v.host && <Crown />}
@@ -198,6 +207,11 @@ export function Lobby({ v, send, pending = emptyPending, motion, openRebuy }: {
       {target && !v.draft && (
         <Modal title={target.name} close={() => setTargetId(undefined)} small>
           <ThrowMenu v={v} to={target.id} send={send} close={() => setTargetId(undefined)} />
+        </Modal>
+      )}
+      {emoteModal && !v.draft && (
+        <Modal title="表情与聊天" close={() => setEmoteModal(false)} small>
+          <EmoteMenu v={v} send={send} close={() => setEmoteModal(false)} />
         </Modal>
       )}
       {recipient && <GiftDialog v={v} to={recipient} send={send} close={() => setGift(undefined)} />}

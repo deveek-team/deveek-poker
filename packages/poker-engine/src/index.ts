@@ -2,7 +2,13 @@ import {
   betweenHands,
   boardRevealMs,
   TABLE_TIMING_MS,
+  CHAT_COOLDOWN_MS,
+  CHAT_HISTORY_LIMIT,
+  CHAT_MAX_LENGTH,
+  CHAT_MS,
   DEFAULT_JOKER,
+  EMOTE_COOLDOWN_MS,
+  EMOTE_MS,
   HAND_NAMES,
   HISTORY_LIMIT,
   JOKER_RECOVERY,
@@ -11,7 +17,11 @@ import {
   STREETS,
   THROW_MS,
   rankLabel,
+  type ChatMessage,
+  type Emote,
   type ItemThrow,
+  type PlayerChat,
+  type PlayerEmote,
   type ThrowItem,
   type Move,
   type Choices,
@@ -68,7 +78,7 @@ const newHand = () => ({
 export function player(seat: number, profile: Profile, chips: number, bot = false, id = seat) {
   return {
     ...newHand(), ...profile, id, seat, chips, bot, online: true, left: false, away: false, jokerWait: 0,
-    handsPlayed: 0, sessionNet: 0,
+    handsPlayed: 0, sessionNet: 0, emote: undefined as PlayerEmote | undefined, chat: undefined as PlayerChat | undefined,
   }
 }
 export type Player = ReturnType<typeof player>
@@ -95,6 +105,8 @@ export class Table {
   log: string[] = []
   pots: Pot[] = []
   history: Summary[] = []
+  chat: ChatMessage[] = []
+  private nextChatId = 1
   private rangeActions: RangeAction[] = []
   private reads: Read[] = []
   private publicDead: Card[] = []
@@ -191,12 +203,63 @@ export class Table {
     const event = this.itemThrow
     return event && Date.now() < event.startedAt + THROW_MS[event.item] ? event : undefined
   }
+  private activeEmote(p: Player) {
+    const event = p.emote
+    return event && Date.now() < event.startedAt + EMOTE_MS ? event : undefined
+  }
+  private activeChat(p: Player) {
+    const event = p.chat
+    return event && Date.now() < event.startedAt + CHAT_MS ? event : undefined
+  }
+  private pushChat(entry: ChatMessage) {
+    this.chat.push(entry)
+    if (this.chat.length > CHAT_HISTORY_LIMIT) {
+      this.chat.splice(0, this.chat.length - CHAT_HISTORY_LIMIT)
+    }
+  }
   throwItem(from: Player, to: number, item: ThrowItem) {
     ensure(!this.draft && from.online && !from.left && this.players.includes(from), '当前无法投掷')
     ensure(!this.activeThrow, '请等道具动画结束')
     const target = this.players.find((p) => p.id === to)
     ensure(target?.online && !target.left && target !== from, '请选择其他在线玩家')
     this.itemThrow = { from: from.id, to, item, startedAt: Date.now() }
+  }
+  sendEmote(from: Player, emote: Emote) {
+    ensure(!this.draft && from.online && !from.left && this.players.includes(from), '当前无法发送表情')
+    const now = Date.now()
+    const active = this.activeEmote(from)
+    ensure(!active || now >= active.startedAt + EMOTE_COOLDOWN_MS, '发送太快了，请稍候')
+    from.emote = { emote, startedAt: now }
+    from.chat = undefined
+    this.pushChat({
+      id: this.nextChatId++,
+      playerId: from.id,
+      name: from.name,
+      joker: from.joker,
+      kind: 'emote',
+      emote,
+      sentAt: now,
+    })
+  }
+  sendChat(from: Player, rawText: string) {
+    ensure(!this.draft && from.online && !from.left && this.players.includes(from), '当前无法发送消息')
+    const text = rawText.replace(/[\p{Cc}]+/gu, ' ').replace(/\s+/g, ' ').trim()
+    ensure(text.length > 0 && text.length <= CHAT_MAX_LENGTH, '消息不能为空且不超过 ' + CHAT_MAX_LENGTH + ' 字')
+    const now = Date.now()
+    const active = this.activeChat(from)
+    ensure(!active || now >= active.startedAt + CHAT_COOLDOWN_MS, '发言太快了，请稍候')
+    const id = this.nextChatId++
+    from.chat = { id, text, startedAt: now }
+    from.emote = undefined
+    this.pushChat({
+      id,
+      playerId: from.id,
+      name: from.name,
+      joker: from.joker,
+      kind: 'text',
+      text,
+      sentAt: now,
+    })
   }
   showHand(p: Player) {
     ensure(this.phase !== 'draft' && p.cards.length === 2, '当前没有可展示的手牌')
@@ -255,6 +318,8 @@ export class Table {
   leave(p: Player) {
     p.online = false
     p.left = true
+    p.emote = undefined
+    p.chat = undefined
     this.sitOut(p, true)
     if (!p.cards.length) this.remove(p)
   }
@@ -1028,6 +1093,8 @@ export class Table {
             : undefined
         : undefined
       if (own) ownBestCards = solved?.best
+      const emote = this.activeEmote(p)
+      const chat = this.activeChat(p)
       return {
         id: p.id,
         handsPlayed: p.handsPlayed,
@@ -1045,6 +1112,8 @@ export class Table {
         heat: p.heat,
         last: p.last,
         lastMove: p.lastMove,
+        ...(emote ? { emote } : {}),
+        ...(chat ? { chat } : {}),
         cards,
         jokerWait: this.rules.mode === 'skills' && p.joker !== DEFAULT_JOKER ? p.jokerWait : undefined,
         won: p.won,
@@ -1107,6 +1176,7 @@ export class Table {
       choices: this.actor === me && this.current ? this.choices() : undefined,
       log: this.log.slice(),
       history: this.history.slice(),
+      chat: this.chat.slice(),
       canShowHand: viewer?.cards.length === 2 && !this.draft ? !this.handPublic(viewer) : undefined,
       pots: this.pots,
       draft: this.draft && {

@@ -1,6 +1,21 @@
 import type { Room } from '@colyseus/sdk'
 import { Capacitor } from '@capacitor/core'
-import { HISTORY_LIMIT, THROW_MS, usernameKey, type ChipGift, type Command, type Profile, type Session, type Rules, type Snapshot, type Summary } from '@deveek/protocol'
+import {
+  CHAT_HISTORY_LIMIT,
+  CHAT_MS,
+  EMOTE_MS,
+  HISTORY_LIMIT,
+  THROW_MS,
+  usernameKey,
+  type ChatMessage,
+  type ChipGift,
+  type Command,
+  type Profile,
+  type Session,
+  type Rules,
+  type Snapshot,
+  type Summary,
+} from '@deveek/protocol'
 import type { GtoPosition } from '@deveek/poker-engine/gto'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { openPractice } from './practice'
@@ -38,9 +53,20 @@ export function messageOf(e: unknown) {
   return '无法连接牌桌，请检查网络和服务器地址'
 }
 
-type WireSnapshot = Omit<Snapshot, 'history'> & { history?: Summary[]; historyDelta?: Summary }
+type WireSnapshot = Omit<Snapshot, 'history' | 'chat'> & {
+  history?: Summary[]
+  historyDelta?: Summary
+  chat?: ChatMessage[]
+  chatDelta?: ChatMessage[]
+}
 
-export type ClientSnapshot = Snapshot & { localDeadline: number; chipGifts?: ChipGift[]; localThrowStart?: number }
+export type ClientSnapshot = Snapshot & {
+  localDeadline: number
+  chipGifts?: ChipGift[]
+  localThrowStart?: number
+  localEmoteStarts?: Record<number, number>
+  localChatStarts?: Record<number, number>
+}
 
 export interface PendingTracker {
   has: (scope: string) => boolean
@@ -243,15 +269,40 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
         ?? (snapshot.historyDelta
           ? [snapshot.historyDelta, ...prevHistory.filter((h) => h.hand !== snapshot.historyDelta!.hand)].slice(0, HISTORY_LIMIT)
           : prevHistory)
-      const { historyDelta: _delta, ...rest } = snapshot
+      const prevChat = sameRoom ? previous.chat : []
+      const chat = snapshot.chat
+        ?? (snapshot.chatDelta?.length
+          ? [...prevChat, ...snapshot.chatDelta.filter((m) => !prevChat.some((old) => old.id === m.id))].slice(-CHAT_HISTORY_LIMIT)
+          : prevChat)
+      const { historyDelta: _delta, chatDelta: _chatDelta, ...rest } = snapshot
+      let localEmoteStarts: Record<number, number> | undefined
+      let localChatStarts: Record<number, number> | undefined
+      for (const p of snapshot.players) {
+        const prevPlayer = sameRoom ? previous.players.find((q) => q.id === p.id) : undefined
+        if (p.emote) {
+          const prevStart = prevPlayer?.emote?.startedAt === p.emote.startedAt
+            ? previous?.localEmoteStarts?.[p.id]
+            : undefined
+          ;(localEmoteStarts ??= {})[p.id] = prevStart ?? (now - (snapshot.now - p.emote.startedAt))
+        }
+        if (p.chat) {
+          const prevStart = prevPlayer?.chat?.id === p.chat.id
+            ? previous?.localChatStarts?.[p.id]
+            : undefined
+          ;(localChatStarts ??= {})[p.id] = prevStart ?? (now - (snapshot.now - p.chat.startedAt))
+        }
+      }
       return {
         ...rest,
         history,
+        chat,
         localDeadline,
         // Keep the same animation clock across turns and resume mid-flight on reconnect.
         localThrowStart: snapshot.itemThrow && (previous?.itemThrow?.startedAt === snapshot.itemThrow.startedAt
           ? previous.localThrowStart
           : now - (snapshot.now - snapshot.itemThrow.startedAt)),
+        localEmoteStarts,
+        localChatStarts,
         chipGifts: snapshot.chipGift ? [...(recent ?? []), snapshot.chipGift].slice(-12) : recent,
       }
     })
@@ -265,6 +316,76 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
     }, Math.ceil(start + THROW_MS[item] - performance.now()))
     return () => clearTimeout(timer)
   }, [start, item])
+  const emoteStarts = view?.localEmoteStarts
+  useEffect(() => {
+    if (!emoteStarts) return
+    const entries = Object.entries(emoteStarts)
+    if (!entries.length) return
+    const soonest = Math.min(...entries.map(([, at]) => at + EMOTE_MS))
+    const delay = Math.max(0, Math.ceil(soonest - performance.now()) + 4)
+    const timer = setTimeout(() => {
+      const cutoff = performance.now()
+      setView((v) => {
+        if (!v?.localEmoteStarts) return v
+        let changed = false
+        const nextStarts: Record<number, number> = {}
+        const nextPlayers = v.players.map((p) => {
+          const at = v.localEmoteStarts?.[p.id]
+          if (p.emote && at !== undefined) {
+            if (cutoff + 2 >= at + EMOTE_MS) {
+              changed = true
+              const { emote: _expired, ...rest } = p
+              return rest
+            }
+            nextStarts[p.id] = at
+          }
+          return p
+        })
+        if (!changed) return v
+        return {
+          ...v,
+          players: nextPlayers,
+          localEmoteStarts: Object.keys(nextStarts).length ? nextStarts : undefined,
+        }
+      })
+    }, delay)
+    return () => clearTimeout(timer)
+  }, [emoteStarts])
+  const chatStarts = view?.localChatStarts
+  useEffect(() => {
+    if (!chatStarts) return
+    const entries = Object.entries(chatStarts)
+    if (!entries.length) return
+    const soonest = Math.min(...entries.map(([, at]) => at + CHAT_MS))
+    const delay = Math.max(0, Math.ceil(soonest - performance.now()) + 4)
+    const timer = setTimeout(() => {
+      const cutoff = performance.now()
+      setView((v) => {
+        if (!v?.localChatStarts) return v
+        let changed = false
+        const nextStarts: Record<number, number> = {}
+        const nextPlayers = v.players.map((p) => {
+          const at = v.localChatStarts?.[p.id]
+          if (p.chat && at !== undefined) {
+            if (cutoff + 2 >= at + CHAT_MS) {
+              changed = true
+              const { chat: _expired, ...rest } = p
+              return rest
+            }
+            nextStarts[p.id] = at
+          }
+          return p
+        })
+        if (!changed) return v
+        return {
+          ...v,
+          players: nextPlayers,
+          localChatStarts: Object.keys(nextStarts).length ? nextStarts : undefined,
+        }
+      })
+    }, delay)
+    return () => clearTimeout(timer)
+  }, [chatStarts])
   const isActive = () => Boolean(room.current || local.current) || busy.current
   async function health() {
     if (isActive() || document.hidden) return

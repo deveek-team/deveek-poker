@@ -163,8 +163,37 @@ export interface ItemThrow {
   item: ThrowItem
   startedAt: number
 }
+export const EMOTES = ['bluff', 'catch', 'spotlight', 'allin', 'rich', 'cry', 'sweat', 'gg', 'sleep'] as const
+export type Emote = (typeof EMOTES)[number]
+export const EMOTE_MS = 3200
+export const EMOTE_COOLDOWN_MS = 1500
+export interface PlayerEmote {
+  emote: Emote
+  startedAt: number
+}
+export const CHAT_MAX_LENGTH = 50
+export const CHAT_MS = 4500
+export const CHAT_COOLDOWN_MS = 1000
+export const CHAT_HISTORY_LIMIT = 100
+export interface PlayerChat {
+  id: number
+  text: string
+  startedAt: number
+}
+export interface ChatMessage {
+  id: number
+  playerId: number
+  name: string
+  joker: JokerId
+  kind: 'text' | 'emote'
+  text?: string
+  emote?: Emote
+  sentAt: number
+}
 export const CommandSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('throwItem'), to: key, item: z.enum(THROW_ITEMS) }),
+  z.object({ op: z.literal('emote'), emote: z.enum(EMOTES) }),
+  z.object({ op: z.literal('chat'), text: z.string().trim().min(1).max(CHAT_MAX_LENGTH) }),
   z.object({ op: z.literal('sitOut'), away: z.boolean() }),
   z.object({ op: z.literal('move'), hand: key, turn: key, maxTo: key.optional(), move: MoveSchema }),
   z.object({ op: z.literal('addBot') }),
@@ -207,6 +236,8 @@ export interface PlayerView extends Profile {
   heat?: 'burning' | 'allin'
   last: string
   lastMove?: PokerAction
+  emote?: PlayerEmote
+  chat?: PlayerChat
   cards: Card[]
   jokerWait?: number
   rank?: string
@@ -268,6 +299,7 @@ export interface Snapshot {
   pots: Pot[]
   log: string[]
   history: Summary[]
+  chat: ChatMessage[]
   canShowHand?: boolean
   chipGift?: ChipGift
   itemThrow?: ItemThrow

@@ -1,0 +1,711 @@
+.emote-tool {
+  position: relative;
+}
+.tools:has(.emote-popover) {
+  z-index: 15;
+}
+.emote-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 304px;
+  max-height: calc(100dvh - var(--top) - 70px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px;
+  border-radius: 7px;
+  background: var(--bal-panel);
+  border: 3px solid var(--bal-rim);
+  box-shadow:
+    0 5px 0 var(--bal-rim-lip),
+    0 10px 22px rgba(4, 10, 16, 0.58);
+  animation: emote-popover-in 120ms ease-out;
+}
+@keyframes emote-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+}
+.emote-menu {
+  display: grid;
+  gap: 8px;
+}
+.emote-heading {
+  display: flex;
+  align-items: center;
+  font-size: 15px;
+  color: var(--gold);
+  line-height: 1.1;
+}
+.emote-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.emote-menu .block {
+  --face: var(--bal-slate);
+  --hover: var(--bal-slate-hover);
+  --clip: var(--px-clip-sm);
+  --drop: 3px;
+  flex-direction: column;
+  padding: 6px 3px 7px;
+  gap: 4px;
+  font-size: 13px;
+  min-height: 68px;
+}
+.emote-menu .emote-sprite {
+  width: var(--picker-size, 40px);
+  height: var(--picker-size, 40px);
+  filter: drop-shadow(0 2px #12162999);
+}
+.emote-menu .emote-sprite[data-emote='catch'] img,
+.emote-menu .emote-sprite[data-emote='spotlight'] img {
+  animation-delay: -520ms;
+}
+
+/* Quick chat & history compose bar */
+form.chat-compose {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+form.chat-compose input[type='text'] {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 11px;
+  border-radius: 5px;
+  border: 2px solid #4e686f;
+  background: var(--bal-tray);
+  color: #fffef7;
+  font-size: 14px;
+  line-height: 1.2;
+  box-shadow: inset 0 2px 0 rgba(8, 14, 17, 0.45);
+}
+form.chat-compose input[type='text']::placeholder {
+  color: #93b4b9;
+}
+form.chat-compose input[type='text']:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+  border-color: var(--gold);
+}
+form.chat-compose .block {
+  flex-shrink: 0;
+  flex-direction: row;
+  min-height: 38px;
+  height: 38px;
+  min-width: 44px;
+  padding: 0 12px;
+  --clip: var(--px-clip-sm);
+  --drop: 3px;
+}
+
+/* Unread badge on top-right chat history toolbar button */
+.chat-history-tool {
+  position: relative;
+}
+.chat-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #ee3647;
+  color: #fffef7;
+  border: 2px solid #171329;
+  border-radius: 9px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+  box-shadow: 0 2px 0 rgba(8, 14, 17, 0.5);
+}
+
+/* Table chat history modal (shares Balatro .records dialog chrome) */
+dialog.chat-dialog {
+  width: min(560px, 95%, 100vw - var(--left) - var(--right));
+  height: min(560px, 90dvh, 100dvh - var(--top) - var(--bottom));
+}
+.chat-log-scroll {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bal-tray);
+}
+.chat-log-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.chat-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.chat-row.is-me {
+  flex-direction: row-reverse;
+}
+.chat-row > .avatar {
+  width: 30px;
+  height: 40px;
+  flex-shrink: 0;
+  filter: drop-shadow(0 2px rgba(8, 14, 17, 0.5));
+}
+.chat-row-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  max-width: 82%;
+}
+.chat-row.is-me .chat-row-main {
+  align-items: flex-end;
+}
+.chat-row-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.1;
+  color: #b9d2d2;
+}
+.chat-row.is-me .chat-row-meta {
+  flex-direction: row-reverse;
+}
+.chat-row-meta strong {
+  color: #f2f8f8;
+  font-weight: 500;
+}
+.chat-row.is-me .chat-row-meta strong {
+  color: var(--gold);
+}
+.chat-row-meta time {
+  font-size: 11px;
+  color: #89a9ae;
+}
+.chat-row-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px 7px;
+  background: #fff9ec;
+  color: #171329;
+  border: 2px solid #171329;
+  border-radius: 6px;
+  box-shadow:
+    inset 0 -3px 0 #ead7b7,
+    0 2px 0 rgba(8, 14, 17, 0.42);
+  font-size: 15px;
+  line-height: 1.32;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.chat-row.is-me .chat-row-pill {
+  background: #fff2cc;
+  box-shadow:
+    inset 0 -3px 0 #e6cb8e,
+    0 2px 0 rgba(8, 14, 17, 0.42);
+}
+.chat-row-pill.is-emote {
+  padding: 5px 10px 6px 7px;
+  font-size: 13px;
+  color: #4d4566;
+}
+.chat-row-pill.is-emote .emote-sprite {
+  width: 36px;
+  height: 36px;
+}
+
+/* Multi-frame pixel sprite sheet animation. Scales from each emote's own native frame size. */
+.emote-sprite {
+  display: block;
+  width: calc(var(--frame-w, 32px) * var(--emote-scale, 1.5));
+  height: calc(var(--frame-h, 32px) * var(--emote-scale, 1.5));
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.emote-sprite img {
+  width: 400%;
+  height: 100%;
+  max-width: none;
+  display: block;
+  image-rendering: pixelated;
+  animation: emote-frames 760ms steps(4) infinite;
+}
+.emote-sprite[data-frames='16'] img {
+  width: 1600%;
+  animation: emote-frames 1680ms steps(16) infinite;
+}
+.emote-sprite[data-emote='spotlight'] img {
+  animation-duration: 1840ms;
+}
+.emote-sprite[data-emote='allin'] img,
+.emote-sprite[data-emote='gg'] img {
+  animation-duration: 1360ms;
+}
+.emote-sprite[data-emote='cry'] img,
+.emote-sprite[data-emote='rich'] img {
+  animation-duration: 1520ms;
+}
+.emote-sprite[data-emote='sleep'] img {
+  animation-duration: 2100ms;
+}
+/* In reduced-motion (.still), freeze directly on each emote's peak readable climax frame. */
+.still .emote-sprite[data-emote='catch'] img {
+  transform: translateX(-37.5%);
+}
+.still .emote-sprite[data-emote='spotlight'] img {
+  transform: translateX(-25%);
+}
+.still .emote-sprite[data-emote='allin'] img {
+  transform: translateX(-18.75%);
+}
+.still .emote-sprite[data-emote='rich'] img {
+  transform: translateX(-25%);
+}
+.still .emote-sprite[data-emote='cry'] img {
+  transform: translateX(-25%);
+}
+.still .emote-sprite[data-emote='sweat'] img {
+  transform: translateX(-37.5%);
+}
+.still .emote-sprite[data-emote='gg'] img {
+  transform: translateX(-12.5%);
+}
+.still .emote-sprite[data-emote='sleep'] img {
+  transform: translateX(-50%);
+}
+@keyframes emote-frames {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+/* Compact pixel-rounded comic speech bubble that hugs either an emote animation or chat text cleanly. */
+.rail > :has(.emote-bubble),
+.player:has(.emote-bubble),
+.portrait:has(.emote-bubble),
+.entry:has(.emote-bubble) {
+  z-index: 8;
+}
+.entry-portrait {
+  position: relative;
+  flex-shrink: 0;
+}
+.entry-portrait > button.throw-target {
+  position: relative;
+  width: auto;
+  height: auto;
+}
+.emote-bubble {
+  --bubble-accent: #ffe86b;
+  --emote-scale: 1.5;
+  position: absolute;
+  z-index: 12;
+  width: max-content;
+  pointer-events: none;
+  animation: emote-bubble-pop 3200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 3px 0 rgba(8, 14, 17, 0.48)) drop-shadow(0 5px 8px rgba(4, 12, 20, 0.28));
+}
+.emote-bubble[data-kind='text'] {
+  animation-duration: 4500ms;
+}
+.emote-bubble[data-emote='bluff'] {
+  --bubble-accent: #a68cff;
+}
+.emote-bubble[data-emote='catch'] {
+  --bubble-accent: #ff6b7a;
+}
+.emote-bubble[data-emote='spotlight'] {
+  --bubble-accent: #6ec6ff;
+}
+.emote-bubble[data-emote='allin'] {
+  --bubble-accent: #ff7b47;
+}
+.emote-bubble[data-emote='rich'] {
+  --bubble-accent: #ffe047;
+}
+.emote-bubble[data-emote='cry'] {
+  --bubble-accent: #66d4ff;
+}
+.emote-bubble[data-emote='sweat'] {
+  --bubble-accent: #7cc7ff;
+}
+.emote-bubble[data-emote='gg'] {
+  --bubble-accent: #ff82b8;
+}
+.emote-bubble[data-emote='sleep'] {
+  --bubble-accent: #b79cff;
+}
+.emote-bubble-float {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  animation: emote-bubble-bob 1250ms ease-in-out 260ms infinite;
+}
+/* Stepped Balatro pixel-rounded comic bubble auto-fitting its content cleanly. */
+.emote-bubble-body {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  height: fit-content;
+  padding: 5px 6px 6px;
+}
+.emote-bubble[data-kind='text'] .emote-bubble-body {
+  padding: 6px 10px 7px;
+  min-width: 34px;
+  max-width: 172px;
+}
+.chat-bubble-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: #171329;
+  text-shadow: none;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+.emote-bubble-body::before,
+.emote-bubble-body::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+}
+.emote-bubble-body::before {
+  inset: -2px;
+  z-index: -2;
+  background: #171329;
+  clip-path: var(--px-clip);
+}
+.emote-bubble-body::after {
+  inset: 0;
+  z-index: -1;
+  background: #fff9ec;
+  box-shadow:
+    inset 0 2px 0 #ffffff,
+    inset 0 -3px 0 #ead7b7,
+    inset 2px 0 0 #fffdf7,
+    inset -2px 0 0 #f4e6ca;
+  clip-path: var(--px-clip-sm);
+}
+
+/* Tiny 3-pixel comic sparkle burst when the bubble pops out of the Joker card. */
+.emote-pop-sparks {
+  position: absolute;
+  inset: -5px;
+  pointer-events: none;
+}
+.emote-pop-sparks i {
+  position: absolute;
+  display: block;
+  width: 3px;
+  height: 3px;
+  background: var(--bubble-accent);
+  box-shadow: 0 0 0 1px #171329;
+  opacity: 0;
+  animation: emote-spark-burst 420ms steps(4) 40ms forwards;
+}
+.emote-pop-sparks i:nth-child(1) {
+  top: 2px;
+  left: 3px;
+  --sx: -8px;
+  --sy: -7px;
+}
+.emote-pop-sparks i:nth-child(2) {
+  top: 0;
+  right: 2px;
+  background: #ffe85c;
+  --sx: 9px;
+  --sy: -7px;
+}
+.emote-pop-sparks i:nth-child(3) {
+  bottom: 10px;
+  right: -2px;
+  --sx: 8px;
+  --sy: 4px;
+}
+.still .emote-pop-sparks {
+  display: none;
+}
+
+.emote-tail {
+  position: relative;
+  z-index: 1;
+  display: block;
+  flex-shrink: 0;
+  width: 16px;
+  height: 12px;
+  margin-top: -2px;
+}
+
+/* Zone-aware placement so bubbles hug each Joker card naturally and never clip viewport edges. */
+.my-profile .emote-bubble {
+  bottom: calc(100% + 4px);
+  left: 50%;
+  translate: -50% 0;
+  transform-origin: center bottom;
+}
+.west .emote-bubble,
+.entry-portrait .emote-bubble {
+  left: calc(100% + 4px);
+  top: 46%;
+  translate: 0 -50%;
+  transform-origin: left center;
+}
+.west .emote-bubble-float,
+.entry-portrait .emote-bubble-float {
+  flex-direction: row-reverse;
+}
+.entry-portrait .emote-bubble {
+  left: calc(100% + 3px);
+  top: 50%;
+}
+.west .emote-tail,
+.entry-portrait .emote-tail {
+  margin-top: 0;
+  margin-right: -4px;
+  transform: rotate(90deg);
+}
+.east .emote-bubble,
+.north .emote-bubble {
+  right: calc(100% + 4px);
+  top: 46%;
+  translate: 0 -50%;
+  transform-origin: right center;
+}
+.east .emote-bubble-float,
+.north .emote-bubble-float {
+  flex-direction: row;
+}
+.east .emote-tail,
+.north .emote-tail {
+  margin-top: 0;
+  margin-left: -4px;
+  transform: rotate(-90deg);
+}
+
+/* Compact bubble inside lobby roster cards so scroll container never clips it. */
+.entry-portrait .emote-bubble {
+  --emote-scale: 1.1;
+}
+.entry-portrait .emote-bubble-body {
+  padding: 4px 5px 5px;
+}
+.entry-portrait .emote-bubble[data-kind='text'] .emote-bubble-body {
+  padding: 5px 8px 6px;
+  max-width: 132px;
+}
+.entry-portrait .chat-bubble-text {
+  font-size: 13px;
+}
+.entry-portrait .emote-tail {
+  width: 12px;
+  height: 9px;
+  margin-right: -3px;
+}
+
+@keyframes emote-bubble-pop {
+  0% {
+    transform: scale(0.18) rotate(-7deg);
+    opacity: 0;
+  }
+  4.5% {
+    transform: scale(1.13, 0.92) rotate(2.5deg);
+    opacity: 1;
+  }
+  7.5% {
+    transform: scale(0.95, 1.05) rotate(-1deg);
+    opacity: 1;
+  }
+  10.5% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  89% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  94% {
+    transform: scale(1.06, 0.95);
+    opacity: 0.92;
+  }
+  100% {
+    transform: scale(0.38) translateY(-5px);
+    opacity: 0;
+  }
+}
+@keyframes emote-bubble-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+@keyframes emote-spark-burst {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  70% {
+    opacity: 1;
+    transform: translate(var(--sx), var(--sy)) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(var(--sx) * 1.25), calc(var(--sy) * 1.25)) scale(0.5);
+  }
+}
+
+@media (max-width: 1100px), (max-height: 760px) {
+  .emote-bubble {
+    --emote-scale: 1.25;
+  }
+  .emote-bubble-body {
+    padding: 4px 5px 5px;
+  }
+  .emote-bubble[data-kind='text'] .emote-bubble-body {
+    padding: 5px 8px 6px;
+    max-width: 148px;
+  }
+  .chat-bubble-text {
+    font-size: 13px;
+  }
+}
+@media (max-height: 560px) {
+  .emote-popover {
+    width: 248px;
+    padding: 8px;
+    top: calc(100% + 5px);
+    max-height: calc(100dvh - var(--top) - 52px);
+  }
+  .emote-menu {
+    gap: 5px;
+    --picker-size: 28px;
+  }
+  .emote-heading {
+    font-size: 13px;
+  }
+  .emote-grid {
+    gap: 4px;
+  }
+  .emote-menu .block {
+    padding: 4px 2px 5px;
+    gap: 2px;
+    font-size: 11px;
+    min-height: 50px;
+  }
+  form.chat-compose input[type='text'] {
+    height: 34px;
+    font-size: 13px;
+    padding: 0 9px;
+  }
+  form.chat-compose .block {
+    min-height: 34px;
+    height: 34px;
+    min-width: 40px;
+    padding: 0 10px;
+  }
+  .chat-row > .avatar {
+    width: 24px;
+    height: 32px;
+  }
+  .chat-row-pill {
+    padding: 5px 8px 6px;
+    font-size: 13px;
+  }
+  .chat-row-pill.is-emote .emote-sprite {
+    width: 28px;
+    height: 28px;
+  }
+  .emote-bubble {
+    --emote-scale: 1;
+  }
+  .emote-bubble-body {
+    padding: 3px 4px 4px;
+  }
+  .emote-bubble[data-kind='text'] .emote-bubble-body {
+    padding: 4px 7px 5px;
+    max-width: 116px;
+  }
+  .chat-bubble-text {
+    font-size: 12px;
+    line-height: 1.25;
+  }
+  .emote-tail {
+    width: 12px;
+    height: 9px;
+    margin-top: -1.5px;
+  }
+  /* On mobile landscape, west seats place name/chips to the right of the Joker card, so float bubble above instead. */
+  .west .emote-bubble {
+    left: 50%;
+    top: auto;
+    bottom: calc(100% + 3px);
+    translate: -50% 0;
+    transform-origin: center bottom;
+  }
+  /* Left-align wider text bubbles on west seat so they extend rightward into open felt and never clip left edge. */
+  .west .emote-bubble[data-kind='text'] {
+    left: 0;
+    translate: 0 0;
+    transform-origin: 20px bottom;
+  }
+  .west .emote-bubble-float {
+    flex-direction: column;
+  }
+  .west .emote-tail {
+    margin-top: -1.5px;
+    margin-right: 0;
+    transform: none;
+  }
+  .west .emote-bubble[data-kind='text'] .emote-tail {
+    align-self: flex-start;
+    margin-left: 16px;
+  }
+  .entry-portrait .emote-tail {
+    margin-right: -3px;
+  }
+  .east .emote-tail,
+  .north .emote-tail {
+    margin-left: -3px;
+  }
+  .entry-portrait .emote-bubble {
+    --emote-scale: 0.9;
+  }
+}
+@media (max-height: 380px) {
+  .emote-bubble {
+    --emote-scale: 0.9;
+  }
+}

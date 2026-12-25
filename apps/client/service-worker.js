@@ -74,8 +74,39 @@ self.addEventListener('install', event => {
     await self.skipWaiting()
   })())
 })
+// Repair only this build. A failed fetch must never evict a working offline copy.
+async function matchesBuild(path, response) {
+  if (!response?.ok) return false
+  let bytes
+  if (path === '/index.html') {
+    const html = await response.text()
+    const marker = 'data-build="' + VERSION + '"'
+    if (!html.includes(marker)) return false
+    // The manifest hashes the HTML before the build marker is injected.
+    bytes = new TextEncoder().encode(html.replace(marker, 'data-build="dev"'))
+  } else {
+    bytes = await response.arrayBuffer()
+  }
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+  return Array.from(digest.slice(0, 6), byte => byte.toString(16).padStart(2, '0')).join('') === MANIFEST[path]
+}
+
+async function repairCache() {
+  const cache = await caches.open(key)
+  for (const path of FILES) {
+    if (await matchesBuild(path, await cache.match(path))) continue
+    const response = await fetch(path, { cache: 'reload', signal: AbortSignal.timeout(15000) })
+    if (!await matchesBuild(path, response.clone())) throw new Error('Invalid asset ' + path)
+    await cache.put(path, response)
+  }
+}
+
 self.addEventListener('message', event => {
   if (event.data === 'get-build') event.source.postMessage({ type:'build', version:VERSION })
+  if (event.data?.type === 'repair' && event.data.version === VERSION && event.ports[0]) {
+    const reply = ok => event.ports[0].postMessage(ok)
+    event.waitUntil(repairCache().then(() => reply(true), () => reply(false)))
+  }
 })
 self.addEventListener('activate', event => {
   event.waitUntil((async()=>{

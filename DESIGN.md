@@ -49,16 +49,17 @@
 | --- | --- |
 | 过牌 | [连续点头两下](apps/client/src/joker-actions.css)，共 0.95 秒 |
 | 下注、加注、跟注、弃牌、全下 | [小丑动作](apps/client/src/JokerAction.tsx)各 1 秒。下注在约 0.40 秒压台落定，与加注同在约 0.43 秒开始飞筹码；全下点火后持续燃烧 |
-| 筹码入池、退回 | [入池](apps/client/src/chip-effects.ts)约 0.63～0.98 秒，退回约 0.68～1.03 秒，筹码多时依次出发 |
-| 结算 | 开始时显示赢家和盈亏，五张获胜牌依次抬起、落下共约 1.18 秒。约 0.85 秒时开始派彩，筹码飞行约 0.83～1.18 秒。盈亏数字停留 1.5 秒，再用 1 秒淡出。弃牌获胜时省去五张牌高亮，约 0.33 秒时开始派彩 |
+| 筹码传递（入池、退回、派彩、赠送） | [所有筹码传递](apps/client/src/chip-effects.ts)共用同一套飞行弧线、耗时与交错节奏（约 0.62～0.90 秒），并在筹码出发时统一播放筹码传递音效 |
+| 结算 | 开始时显示赢家和盈亏，五张获胜牌依次抬起、落下共约 1.18 秒。约 0.85 秒时开始派彩，筹码按统一动画飞向赢家。盈亏数字停留 1.5 秒，再用 1 秒淡出。弃牌获胜时省去五张牌高亮，约 0.33 秒时开始派彩 |
 
 自动发牌在开牌与结算前停顿结束后，统一等待房间设置的发牌间隔（3、5 或 10 秒，涵盖 2.5 秒结算动画）进入下一手。开牌动画期间不提前显示下一手倒计时或补码提示；补码、入座重新满足开局条件时，仅补足尚未播完的开牌时间，不再重复等待已播完的动画。手动发牌由房主决定。关闭动效会立即显示牌面和结果，同桌的下一手仍按统一时间开始。
 
 ## 画面
 
 - **仅横屏**。不保留竖屏界面或转屏提示。手机与竖屏窗口由[外层横屏视口](apps/client/src/entry.ts)和[视口样式](apps/client/src/viewport.css)直接横向展示并保持同一帧牌桌，反复旋转不重置牌面；竖屏锁屏旋转状态下点击输入框时，由[正向输入桥接](apps/client/src/mobile-input.ts)在系统键盘上方弹出与键盘同向的原生输入条，保证输入法与表单操作正常。
-- **像素与层次**。深色流动底纹、奶油色牌面、无描边纯平像素阶梯按钮与硬底影。按钮、状态牌（「过牌」、本轮下注、全下）和弹窗统一采用《小丑牌（Balatro）》纯平高饱和色面、紧致像素阶梯圆角、纯白字硬投影和深板岩面板风格；弹窗配银白像素外框与底边厚度。中文用 Fusion Pixel，点数和房间号用 Press Start 2P。像素图用最近邻缩放。降低背景亮度，让花色、筹码和操作先被看见。
-- **登录**。左侧只展示完整头像，点牌打开小丑选择器。牌面上下沿分别与右侧的 Lulu Poker 字标和登录按钮对齐。右上角依次放服务器、静音和游戏设置按钮，窄屏字标靠左避让。输入时若键盘将窗口压到 240px 高或更低，暂时隐藏头像和工具栏，表单可滚动。登录页和大厅共用播放器和偏好设置。选择器末位的问号渐隐，噜噜渐显，关闭动效时立即揭晓。
+- **像素与层次**。深色流动底纹、奶油色牌面、无描边纯平像素阶梯按钮与硬底影。按钮、状态牌（「过牌」、本轮下注、全下）和弹窗统一采用《小丑牌（Balatro）》纯平高饱和色面、紧致像素阶梯圆角、纯白字硬投影和深板岩面板风格；弹窗配银白像素外框与底边厚度。像素图用最近邻缩放。降低背景亮度，让花色、筹码和操作先被看见。
+- **字体**。界面和输入栏用[秋叶圆体 16](https://github.com/yzdnn/QiuYeYuanTi-16)，牌桌余额、底池、下注明细和筹码增减用 [Jersey 10](https://github.com/google/fonts/tree/main/ofl/jersey10)，房间号保留 Press Start 2P。两款新字体的完整 WOFF2 和许可文件随[客户端](apps/client/public/fonts/)离线缓存。[字体样式](apps/client/src/fonts.css)用 `size-adjust` 调整金额字高，保持筹码图标大小。
+- **登录**。登录页、登录中和大厅共用蓝绿色底纹、漂浮筹码和扫描线，切换时动画连续。左侧只展示完整头像，点牌打开小丑选择器。牌面上下沿分别与右侧的 Lulu Poker 字标和登录按钮对齐。右上角依次放服务器、静音和游戏设置按钮，窄屏字标靠左避让。输入时若键盘将窗口压到 240px 高或更低，暂时隐藏头像和工具栏，表单可滚动。登录页和大厅共用播放器和偏好设置。选择器末位的问号渐隐，噜噜渐显，关闭动效时立即揭晓。
 - **首页**。四张 A 扇形展开，中央小丑和左上头像都能打开资料。字标避开眼睛和关键道具。红色创建、蓝色加入，次级橙色练习与绿色榜单退居其次。
 - **等候室**。真人和陪练共用座位，机器人图标标出陪练。小屏优先显示名字、状态和余额，空间不足时隐藏小丑名称。满桌时检查房主能看到每位陪练的移除按钮。
 - **牌桌**。底池和公共牌居中，自己和操作区靠下。对手亮牌时给小丑和手牌各留空间。小屏先压缩座位间距，保证按钮好点。行动弹窗内也能看见倒计时。
@@ -73,8 +74,10 @@
 | 改动 | 源文件与更新方式 |
 | --- | --- |
 | 扑克牌、花色、筹码 | 改 [PlayingCard.tsx](apps/client/src/PlayingCard.tsx) 或 [chips.ts](apps/client/src/chips.ts)，复查首页、牌桌、速查和筹码飞行 |
-| 小丑 | 按下方流程导出 `art/<id>.png`。涉及字标或启动图标时依次运行 `node scripts/sprites.mjs`、`node scripts/native-art.mjs` |
+| 小丑 | 按下方流程导出 `art/<id>.png`。涉及启动图标时依次运行 `node scripts/sprites.mjs`、`node scripts/native-art.mjs` |
+| 字标 | 原稿为 [title.png](design/title.png)（1× 像素母版），改后运行 `node scripts/sprites.mjs` 导出 `art/title.png` |
 | 投掷道具 | 改并运行 [item-sprites.mjs](scripts/item-sprites.mjs)，核对选择器和飞行中的道具 |
+| 表情与聊天 | 改并运行 [emote-sprites.mjs](scripts/emote-sprites.mjs) 生成 9 款像素表情动画图，核对选择器、打字气泡、右上角聊天记录弹窗与各座位小丑卡牌上的气泡 |
 | 背景 | 改 [Felt.tsx](apps/client/src/Felt.tsx) 后，若背景变了，启动客户端并运行 `node scripts/backdrop.mjs` 更新静态图 |
 | 声音 | 短音效见 [sounds.mjs](scripts/sounds.mjs) 和 [sound.ts](apps/client/src/sound.ts)。旧版与新版牌型/全下曲库分别见 [hand-music-classic.mjs](scripts/hand-music-classic.mjs)、[hand-music.mjs](scripts/hand-music.mjs) 和 [music-engine.mjs](scripts/music-engine.mjs)，改后运行 `node scripts/music.mjs`（可传曲目 ID 单独重渲染），在游戏里核对[切曲与续播](apps/client/src/music.ts) |
 
@@ -89,7 +92,7 @@
 
 重新生成全部音乐或运行 `pnpm assets` 需要带 libmp3lame 的 FFmpeg、FluidSynth 与 GM 音色库（默认查找 `.local/soundfonts/MuseScore_General.sf3`），可分别通过 `FFMPEG_PATH`、`FLUIDSYNTH_PATH` 和 `SOUNDFONT_PATH` 指定。可用 `node scripts/music.mjs --list` 查看曲目 ID，或传参单独重渲染（如 `node scripts/music.mjs classic`、`node scripts/music.mjs v2-1 v2-6 v2-all-in`）。检查两套配乐文件后，用 `pnpm exec playwright test -g "made hands animate|high card marks|two pair uses|two guests|flopped flush|all-in reveals|background music|cached practice"` 核对续播、切曲、版本切换与离线缓存。
 
-运行 `node scripts/sounds.mjs` 生成原创短音效，输出到 `apps/client/public/sounds/`。短音效统一在导出时做低通滤波，削弱尖锐泛音和摩擦噪声。鼠标悬浮保持安静。点击、开关和滑杆用柔和的低音轻敲，滑杆连续拖动时限制发声频率。切换头像和三选一用轻敲声，揭晓神秘小丑用低音和弦。牌桌动作按确认结果发声，派彩时仅本手净赚的玩家听到赢钱声，其余玩家听到筹码声。
+运行 `node scripts/sounds.mjs` 生成原创短音效，输出到 `apps/client/public/sounds/`。短音效统一在导出时做低通滤波，削弱尖锐泛音和摩擦噪声。鼠标悬浮保持安静。点击、开关和滑杆用柔和的低音轻敲，滑杆连续拖动时限制发声频率。切换头像和三选一用轻敲声，揭晓神秘小丑用低音和弦。牌桌动作按确认结果分别播放专属音效（跟注为双拨弦、下注为重印拍桌、加注为半音三连重锤、弃牌为甩牌刷风下沉、全下为黑焰末日铜管爆震），所有筹码传递（入池、退回、派彩、赠送）统一播放温润陶土筹码叠落声，派彩时本手净赚的玩家额外听到赢钱声。
 
 总音量和静音作用于所有声音。音效音量保留各短音效的相对响度，音乐音量作用于[所有曲目](apps/client/src/music.ts)，包括全下和牌型音乐。核对单独调零、恢复、刷新和离线练习。
 

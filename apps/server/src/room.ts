@@ -36,6 +36,7 @@ export function roomClass(storage: Archive) {
     private dropped = new Map<Player, () => void>()
     private compactClients = new Set<string>()
     private sentHistoryHand = new Map<string, number>()
+    private sentChatId = new Map<string, number>()
     private expiry?: ReturnType<typeof setTimeout>
     private timer?: ReturnType<typeof setTimeout>
     private handover?: ReturnType<typeof setTimeout>
@@ -139,6 +140,7 @@ export function roomClass(storage: Archive) {
       if (!p) return
       p.online = false
       this.sentHistoryHand.delete(client.sessionId)
+      this.sentChatId.delete(client.sessionId)
       const pending = this.allowReconnection(client, 90)
       this.dropped.set(p, () => {
         this.seats.delete(client.sessionId)
@@ -162,6 +164,7 @@ export function roomClass(storage: Archive) {
       if (!p) return
       this.dropped.delete(p)
       this.sentHistoryHand.delete(client.sessionId)
+      this.sentChatId.delete(client.sessionId)
       p.online = true
       if (![...this.seats.values()].some((q) => q.seat === this.owner && q.online)) this.owner = p.seat
       this.updated()
@@ -172,6 +175,7 @@ export function roomClass(storage: Archive) {
       this.seats.delete(client.sessionId)
       this.compactClients.delete(client.sessionId)
       this.sentHistoryHand.delete(client.sessionId)
+      this.sentChatId.delete(client.sessionId)
       this.dropped.delete(p)
       if (this.rebuys.get(p)?.status !== 'approved') this.rebuys.delete(p)
       this.table.leave(p)
@@ -195,6 +199,7 @@ export function roomClass(storage: Archive) {
     private sync(client: Client, p: Player, chipGift?: ChipGift, full = false) {
       const view = this.table.view(p.seat)
       const latestHand = view.history[0]?.hand ?? 0
+      const latestChatId = view.chat.at(-1)?.id ?? 0
       const base = {
         ...view,
         code: this.roomId,
@@ -209,21 +214,28 @@ export function roomClass(storage: Archive) {
       }
       if (!full && this.compactClients.has(client.sessionId)) {
         const previousHand = this.sentHistoryHand.get(client.sessionId)
-        if (previousHand !== undefined) {
-          if (latestHand === previousHand) {
-            const { history: _omit, ...delta } = base
+        const previousChatId = this.sentChatId.get(client.sessionId)
+        if (previousHand !== undefined && previousChatId !== undefined) {
+          const sameHistory = latestHand === previousHand
+          const oneNewHand = latestHand === previousHand + 1 && view.history.length > 0
+          if (sameHistory || oneNewHand) {
+            const { history: _omitHistory, chat: _omitChat, ...rest } = base
+            const delta: Record<string, unknown> = { ...rest }
+            if (oneNewHand) {
+              this.sentHistoryHand.set(client.sessionId, latestHand)
+              delta.historyDelta = view.history[0]
+            }
+            if (latestChatId > previousChatId) {
+              this.sentChatId.set(client.sessionId, latestChatId)
+              delta.chatDelta = view.chat.filter((m) => m.id > previousChatId)
+            }
             client.send('snapshot', delta)
-            return
-          }
-          if (latestHand === previousHand + 1 && view.history.length > 0) {
-            this.sentHistoryHand.set(client.sessionId, latestHand)
-            const { history: _omit, ...delta } = base
-            client.send('snapshot', { ...delta, historyDelta: view.history[0] })
             return
           }
         }
       }
       this.sentHistoryHand.set(client.sessionId, latestHand)
+      this.sentChatId.set(client.sessionId, latestChatId)
       client.send('snapshot', base as Snapshot)
     }
     private updated(chipGift?: ChipGift) {

@@ -13,13 +13,14 @@ import { MyChips } from './Rebuy'
 import { ChipStack, ChipBreakdown } from './ChipStack'
 import { canGift, GiftDialog } from './GiftChips'
 import { ThrowMenu } from './ThrowItems'
+import { EmoteMenu, PlayerSpeechBubble } from './Emotes'
 import { RoundBets, Wager } from './Wagers'
 import type { Send } from './Seats'
 import { emptyPending, type ClientSnapshot, type PendingTracker, type PracticeCoach } from './network'
 import type { FeltTheme } from './Felt'
 import { play } from './sound'
 import { handEffects, handRankOf, madeCards, preloadHandEffects, useMadeHand, type MadeHand } from './hand-effects'
-import { chipAnchorRect, chipBalance, flyChips, showChipDeltas, useGiftEffects, type ChipDeltaItem } from './chip-effects'
+import { chipAnchorRect, chipBalance, flyChips, playChipTransferSound, showChipDeltas, useGiftEffects, type ChipDeltaItem } from './chip-effects'
 import './joker-actions.css'
 import { JokerAction } from './JokerAction'
 
@@ -197,6 +198,7 @@ function Seat({
             </div>
             {!revealed && badge}
             {dealer && <DealerSeal />}
+            <PlayerSpeechBubble p={p} v={v} motion={motion} />
           </div>
           {revealed && (
             <div className="reveal" role="group" aria-label={showdown ? '摊牌' : '已亮底牌'}>
@@ -227,6 +229,7 @@ function Seat({
       {inspect && !settling && (
         <Modal title={p.name} close={() => setInspect(false)} small>
           {canTarget && <ThrowMenu v={v} to={p.id} send={send} close={() => setInspect(false)} />}
+          {own && !v.draft && <EmoteMenu v={v} send={send} close={() => setInspect(false)} />}
           <div className="seat-detail">
             <div className="seat-detail-art">
               <Avatar id={p.joker} />
@@ -455,16 +458,31 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
     previousTable.current = v
     if (!motion || prev?.hand !== v.hand) collectedAt.current = 0
     const award = settled && paidHand.current !== v.hand
-    const payout = self.net > 0 ? 'win' : 'chip'
+    const root = rail.current!
+    const sameHand = prev?.hand === v.hand
+    const wagers: { balance: HTMLElement; change: number; stamp: boolean }[] = []
+    if (sameHand || (v.phase === 'preflop' && v.players.every(p => !p.lastMove))) {
+      for (const p of v.players) {
+        const before = sameHand ? prev.players.find(q => q.id === p.id)?.invested : 0
+        if (before === undefined || before === p.invested) continue
+        const balance = chipBalance(root, p.id)
+        if (!balance) continue
+        wagers.push({
+          balance,
+          change: p.invested - before,
+          stamp: p.lastMove?.kind === 'bet' || p.lastMove?.kind === 'raise',
+        })
+      }
+    }
     if (prev?.hand === v.hand && v.jokerNotice && prev.jokerNotice !== v.jokerNotice) play('joker')
     if (award) {
       paidHand.current = v.hand
-      if (!motion) play(payout)
       if (quenched.length) play('quench')
     }
-    const root = rail.current!
     if (!motion) {
+      if (wagers.length > 0 || (award && v.players.some(p => p.won > 0))) playChipTransferSound()
       if (award) {
+        if (self.net > 0) play('win')
         const items: ChipDeltaItem[] = []
         for (const p of v.players) {
           const balance = chipBalance(root, p.id)
@@ -476,23 +494,6 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
     }
     const pot = root.querySelector<HTMLElement>('.pot')!
     effects.current?.add(() => {
-      // Street bets reset on the deal. Hand contributions also capture
-      // uncalled refunds and the last call in a settlement snapshot.
-      const sameHand = prev?.hand === v.hand
-      const wagers: { balance: HTMLElement; change: number; stamp: boolean }[] = []
-      if (sameHand || (v.phase === 'preflop' && v.players.every(p => !p.lastMove))) {
-        for (const p of v.players) {
-          const before = sameHand ? prev.players.find(q => q.id === p.id)?.invested : 0
-          if (before === undefined || before === p.invested) continue
-          const balance = chipBalance(root, p.id)
-          if (!balance) continue
-          wagers.push({
-            balance,
-            change: p.invested - before,
-            stamp: p.lastMove?.kind === 'bet' || p.lastMove?.kind === 'raise',
-          })
-        }
-      }
       const awardBalances = award
         ? v.players.map((q) => ({ q, balance: chipBalance(root, q.id) })).filter((item): item is { q: PlayerView; balance: HTMLElement } => Boolean(item.balance))
         : []
@@ -526,7 +527,7 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
       }
       const pause = winning.length ? 0.85 : 0.325
       const delay = Math.max(pause, collectedAt.current - gsap.ticker.time)
-      gsap.delayedCall(delay, () => play(payout))
+      if (self.net > 0) gsap.delayedCall(delay, () => play('win'))
       const deltaItems: ChipDeltaItem[] = []
       awardBalances.forEach(({ q, balance }, i) => {
         if (q.won && awardRects[i]) flyChips(root, potRect!, awardRects[i]!, 'award', q.won, delay, origin)

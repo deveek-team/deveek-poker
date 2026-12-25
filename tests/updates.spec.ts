@@ -30,6 +30,66 @@ test('home version opens the complete changelog offline on a landscape phone', a
   await expect(dialog).toHaveCount(0)
 })
 
+test('manual repair restores missing and corrupt offline files without losing the session or preferences', async ({ page }) => {
+  await page.goto('/')
+  await login(page)
+  await page.getByRole('button', { name: /更新日志/ }).click()
+  const repair = page.getByRole('button', { name: '修复缓存' })
+  await expect(repair).toBeVisible({ timeout: 15000 })
+  const prefs = await page.evaluate(async () => {
+    const cache = await caches.open('deveek-static-' + document.documentElement.dataset.build)
+    await cache.delete('/index.html')
+    await cache.put('/app.webmanifest', new Response('corrupt'))
+    return localStorage.getItem('poker-prefs')
+  })
+  await page.getByRole('button', { name: '检查更新' }).click()
+  await expect(page.getByText('已是最新版本')).toBeVisible()
+  await repair.click()
+  await expect(page.getByText('缓存已修复')).toBeVisible({ timeout: 15000 })
+  await page.getByRole('button', { name: '重新加载' }).click()
+  await expect(page.getByRole('button', { name: '单人练习' })).toBeVisible()
+  const restored = await page.evaluate(async () => {
+    const cache = await caches.open('deveek-static-' + document.documentElement.dataset.build)
+    return {
+      prefs: localStorage.getItem('poker-prefs'),
+      html: await (await cache.match('/index.html'))?.text(),
+      manifest: await (await cache.match('/app.webmanifest'))?.json(),
+    }
+  })
+  expect(restored.prefs).toBe(prefs)
+  expect(restored.html).toContain('data-build=')
+  expect(restored.manifest.name).toBeTruthy()
+})
+
+test('without a worker, checks retry and verify the new entry before leaving the changelog', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'serviceWorker', { value: undefined }))
+  const entry = await page.goto('/?source=invite')
+  const html = await entry!.text()
+  await login(page)
+  await page.getByRole('button', { name: /更新日志/ }).click()
+  const original = (await page.locator('html').getAttribute('data-build'))!
+  const next = 'abcdef0123456789'
+  let checks = 0
+  await page.route('**/version.json*', route => {
+    checks++
+    return checks === 1 ? route.fulfill({ status: 503 }) : route.fulfill({ json: { version: next } })
+  })
+  await page.getByRole('button', { name: '检查更新' }).click()
+  await expect(page.getByText('更新失败，将自动重试')).toBeVisible()
+  await expect.poll(() => checks, { timeout: 15000 }).toBeGreaterThan(1)
+  // A lagging replica still returns the previous HTML.
+  await expect(page.getByRole('button', { name: '立即重试' })).toBeVisible()
+  await page.route('**/?source=invite&_build=*', route =>
+    route.fulfill({ contentType: 'text/html', body: html.replace(original, next) }))
+  await page.getByRole('button', { name: '立即重试' }).click()
+  await expect(page.getByText('新版本已就绪')).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-build', original)
+  await page.getByRole('button', { name: '立即更新' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-build', next)
+  await expect(page).toHaveURL(/source=invite/)
+  await expect(page.getByRole('button', { name: '单人练习' })).toBeVisible()
+})
+
 test('the HTML, worker and uncached version endpoint identify the same build', async ({ request }) => {
   const manifest = await request.get('/version.json')
   expect(manifest.headers()['cache-control']).toBe('no-store')
@@ -73,18 +133,10 @@ test('a release updates the idle tab and lets a practice hand finish in another 
     await expect.poll(() => checks).toBeGreaterThan(0)
     // The worker has been published, but a replica still serves the previous HTML.
     release = 'bad0000000000000'
-    const state = await home.evaluate(async () => {
-      const registration = await navigator.serviceWorker.ready
-      const updating = await registration.update()
-      const worker = updating.installing!
-      return new Promise<string>(resolve => {
-        worker.onstatechange = () => {
-          if (worker.state === 'redundant' || worker.state === 'activated') resolve(worker.state)
-        }
-      })
-    })
-    expect(state).toBe('redundant')
+    await home.evaluate(() => window.dispatchEvent(new Event('online')))
+    await expect(home.getByRole('button', { name: /更新日志.*更新失败/ })).toBeVisible()
     expect(await home.evaluate(() => caches.keys())).toContain('deveek-static-' + version)
+    expect(await home.evaluate(() => caches.keys())).not.toContain('deveek-static-' + release)
     await expect(home.locator('footer')).toContainText(version.slice(0, 7))
     const before = checks
     html = next

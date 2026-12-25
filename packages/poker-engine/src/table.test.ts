@@ -1,5 +1,15 @@
 import { describe, expect, it, vi } from 'vitest'
-import { DEFAULT_RULES, MAX_SEATS, THROW_MS, type Move } from '@deveek/protocol'
+import {
+  CHAT_COOLDOWN_MS,
+  CHAT_HISTORY_LIMIT,
+  CHAT_MS,
+  DEFAULT_RULES,
+  EMOTE_COOLDOWN_MS,
+  EMOTE_MS,
+  MAX_SEATS,
+  THROW_MS,
+  type Move,
+} from '@deveek/protocol'
 import { botRebuyFloor, Table } from './index'
 import { distribute, shuffled, label, solve } from './cards'
 import { execute } from './command'
@@ -59,6 +69,84 @@ describe('rules', () => {
       const after = t.view(b.seat)
       execute(t, other, 0, 0, chip)
       expect(t.view(b.seat)).toEqual({ ...after, itemThrow: { item: 'chip', from: other.id, to: a.id, startedAt: Date.now() } })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it('shows per-player emotes concurrently, enforces cooldown, and expires without changing the hand', () => {
+    const t = table(2000, 2000, 2000)
+    const [a, b] = t.players
+    const before = t.view(a.seat)
+    vi.useFakeTimers()
+    try {
+      execute(t, a, 0, 0, { op: 'emote', emote: 'bluff' })
+      const firstAt = Date.now()
+      expect(t.view(a.seat).players.find((p) => p.id === a.id)?.emote).toEqual({ emote: 'bluff', startedAt: firstAt })
+      expect(t.view(b.seat).turn).toBe(before.turn)
+      // Another player can respond immediately while the first emote is active.
+      vi.advanceTimersByTime(300)
+      execute(t, b, 0, 0, { op: 'emote', emote: 'catch' })
+      const secondAt = Date.now()
+      expect(t.view(a.seat).players.find((p) => p.id === a.id)?.emote).toEqual({ emote: 'bluff', startedAt: firstAt })
+      expect(t.view(a.seat).players.find((p) => p.id === b.id)?.emote).toEqual({ emote: 'catch', startedAt: secondAt })
+      // The same player must wait for the cooldown before sending again.
+      expect(() => execute(t, a, 0, 0, { op: 'emote', emote: 'catch' })).toThrow('发送太快了')
+      vi.advanceTimersByTime(EMOTE_COOLDOWN_MS - 300)
+      execute(t, a, 0, 0, { op: 'emote', emote: 'catch' })
+      const replacedAt = Date.now()
+      expect(t.view(b.seat).players.find((p) => p.id === a.id)?.emote).toEqual({ emote: 'catch', startedAt: replacedAt })
+      // B's emote expires independently of A's replaced emote.
+      vi.advanceTimersByTime(secondAt + EMOTE_MS - Date.now())
+      expect(t.view(a.seat).players.find((p) => p.id === b.id)?.emote).toBeUndefined()
+      expect(t.view(a.seat).players.find((p) => p.id === a.id)?.emote).toEqual({ emote: 'catch', startedAt: replacedAt })
+      vi.advanceTimersByTime(replacedAt + EMOTE_MS - Date.now())
+      expect(t.view(a.seat).players.find((p) => p.id === a.id)?.emote).toBeUndefined()
+      // Leaving clears any active emote.
+      execute(t, b, 0, 0, { op: 'emote', emote: 'bluff' })
+      expect(t.view(a.seat).players.find((p) => p.id === b.id)?.emote?.emote).toBe('bluff')
+      t.leave(b)
+      expect(t.view(a.seat).players.find((p) => p.id === b.id)?.emote).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it('supports table chat bubbles, replaces active emotes, records history, and respects cooldown and expiry', () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-04-12T12:00:00Z'))
+      const t = table(2000, 2000)
+      const [a, b] = t.players
+      const turnBefore = t.turn
+      execute(t, a, 0, 0, { op: 'emote', emote: 'allin' })
+      expect(t.view(b.seat).players.find((p) => p.id === a.id)?.emote?.emote).toBe('allin')
+      // Sending text chat replaces the active emote bubble on that seat and does not advance the hand turn.
+      execute(t, a, 0, 0, { op: 'chat', text: '  这把  必胜！\n ' })
+      expect(t.turn).toBe(turnBefore)
+      const viewA = t.view(b.seat)
+      const seatA = viewA.players.find((p) => p.id === a.id)
+      expect(seatA?.emote).toBeUndefined()
+      expect(seatA?.chat?.text).toBe('这把 必胜！')
+      // Chat history captures both emotes and text messages in chronological order.
+      expect(viewA.chat.map((m) => [m.playerId, m.kind, m.emote ?? m.text])).toEqual([
+        [a.id, 'emote', 'allin'],
+        [a.id, 'text', '这把 必胜！'],
+      ])
+      // Cooldown blocks rapid text spam from the same player but allows other players concurrently.
+      expect(() => execute(t, a, 0, 0, { op: 'chat', text: '连发' })).toThrow('发言太快了，请稍候')
+      execute(t, b, 0, 0, { op: 'chat', text: '我跟了' })
+      expect(t.view(a.seat).players.find((p) => p.id === b.id)?.chat?.text).toBe('我跟了')
+      // Text bubble expires after CHAT_MS while table chat history remains preserved.
+      vi.advanceTimersByTime(CHAT_MS)
+      expect(t.view(b.seat).players.find((p) => p.id === a.id)?.chat).toBeUndefined()
+      expect(t.view(b.seat).chat).toHaveLength(3)
+      // History caps cleanly at CHAT_HISTORY_LIMIT.
+      for (let i = 0; i < CHAT_HISTORY_LIMIT + 5; i++) {
+        vi.advanceTimersByTime(CHAT_COOLDOWN_MS)
+        execute(t, a, 0, 0, { op: 'chat', text: 'msg-' + i })
+      }
+      const capped = t.view(a.seat).chat
+      expect(capped).toHaveLength(CHAT_HISTORY_LIMIT)
+      expect(capped.at(-1)?.text).toBe('msg-' + (CHAT_HISTORY_LIMIT + 4))
     } finally {
       vi.useRealTimers()
     }

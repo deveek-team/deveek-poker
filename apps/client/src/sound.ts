@@ -16,14 +16,24 @@ const volume = {
   pop: 0.8,
   boom: 0.78,
   allin: 1,
-  chip: 0.96,
+  chip: 0.94,
   check: 0.92,
-  fold: 0.96,
-  call: 0.98,
-  bet: 0.98,
-  raise: 0.9,
+  fold: 0.94,
+  call: 0.96,
+  bet: 1,
+  raise: 0.98,
   turn: 0.84,
   quench: 0.84,
+  'emote-bluff': 0.78,
+  'emote-catch': 0.8,
+  'emote-spotlight': 0.8,
+  'emote-allin': 0.8,
+  'emote-rich': 0.78,
+  'emote-cry': 0.78,
+  'emote-sweat': 0.78,
+  'emote-gg': 0.8,
+  'emote-sleep': 0.76,
+  chat: 0.72,
 }
 const samples = new Map<Sound | HandSound, { cue: Howl; base: number }>()
 let effectsGain = 0
@@ -124,6 +134,7 @@ export function listenForControls() {
       if (button.dataset.pokerMove === 'online') play('button', 1.06, 0.65)
       return
     }
+    if (button.dataset.sound === 'none') return
     if (button.dataset.sound === 'joker') play('joker')
     else if (button.dataset.sound === 'tick') play('tick', 0.85)
     else if (button.dataset.sound === 'flip') play('flip')

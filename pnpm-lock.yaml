@@ -220,9 +220,6 @@ importers:
       '@deveek/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@fontsource/fusion-pixel-12px-monospaced-sc':
-        specifier: 5.3.1
-        version: 5.3.1
       '@fontsource/press-start-2p':
         specifier: 5.3.1
         version: 5.3.1
@@ -723,9 +720,6 @@ packages:
     engines: {node: '>=18'}
     cpu: [x64]
     os: [win32]
-
-  '@fontsource/fusion-pixel-12px-monospaced-sc@5.3.1':
-    resolution: {integrity: sha512-g952MSo4dkuxa1Q8QYuduYmQAxN2o2Kan+Zr42mrQ9V8SwnShxsgNmrVj8WbedHw2ehSfeWehBpdifaMgJECag==}
 
   '@fontsource/press-start-2p@5.3.1':
     resolution: {integrity: sha512-dyMnUtvCuQsIDrPk77UkTeqzw2YO+7wsmOJcxaGlf3s1WQ6WDXqVO3SBpkBfZZLvUtegLAKkbRoMyUZK7g+OSA==}
@@ -2440,8 +2434,6 @@ snapshots:
 
   '@esbuild/win32-x64@0.28.2':
     optional: true
-
-  '@fontsource/fusion-pixel-12px-monospaced-sc@5.3.1': {}
 
   '@fontsource/press-start-2p@5.3.1': {}
 

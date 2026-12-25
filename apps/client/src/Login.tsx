@@ -136,7 +136,7 @@ function LoginForm({ onLogin, prefs, change }: PreferenceProps & { onLogin: (ses
     }
   }
   return (
-    <main className={['login', prefs.crt && 'crt', !prefs.motion && 'still'].filter(Boolean).join(' ')}>
+    <main className="login">
       <nav className="tools">
         <Tool title="服务器设置" icon={Server} action={() => showSettings('server')} />
         <SettingsTools prefs={prefs} change={change} open={() => showSettings('game')} />

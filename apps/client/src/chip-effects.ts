@@ -5,6 +5,18 @@ import { chipPieces } from './chips'
 import { play } from './sound'
 import type { ClientSnapshot } from './network'
 
+export const CHIP_FLIGHT_SECONDS = 0.62
+export const CHIP_STAGGER_MAX = 0.055
+export const CHIP_STAGGER_SPAN = 0.28
+
+let lastChipTransferSound = -Infinity
+export function playChipTransferSound() {
+  const now = performance.now()
+  if (now - lastChipTransferSound < 90) return
+  lastChipTransferSound = now
+  play('chip')
+}
+
 export function clearChipEffects(root: HTMLElement) {
   root.querySelectorAll('.flying-chip, .chip-delta').forEach((element) => {
     gsap.killTweensOf(element)
@@ -24,6 +36,7 @@ export function flyChips(
   amount: number,
   delay = 0,
   originRect?: DOMRect,
+  sound = true,
 ) {
   const pieces = chipPieces(amount)
   if (!pieces.length) return delay
@@ -34,9 +47,9 @@ export function flyChips(
   const y = start.top + start.height / 2 - origin.top
   const targetX = end.left + end.width / 2 - origin.left
   const targetY = end.top + end.height / 2 - origin.top
-  const flight = { wager: 0.625, refund: 0.675, award: 0.825, gift: 0.39 }[kind]
-  const stagger = Math.min(0.06, 0.28 / Math.max(1, pieces.length - 1)) * (kind === 'gift' ? 1 : 1.25)
-  const lift = Math.min(45, Math.hypot(targetX - x, targetY - y) * 0.14, (start.top + end.top) / 2 - 16)
+  const flight = CHIP_FLIGHT_SECONDS
+  const stagger = Math.min(CHIP_STAGGER_MAX, CHIP_STAGGER_SPAN / Math.max(1, pieces.length - 1))
+  const lift = Math.min(45, Math.hypot(targetX - x, targetY - y) * 0.14, Math.max(0, (start.top + end.top) / 2 - 16))
   const fragment = document.createDocumentFragment()
   const chips: HTMLImageElement[] = []
   pieces.forEach(({ src, value }) => {
@@ -57,7 +70,10 @@ export function flyChips(
       duration: flight,
       ease: 'sine.inOut',
       delay: delay + i * stagger,
-      onStart() { chip.style.visibility = 'visible' },
+      onStart() {
+        chip.style.visibility = 'visible'
+        if (sound && i === 0) playChipTransferSound()
+      },
       onUpdate() {
         const t = this.ratio
         const arc = 4 * t * (1 - t)
@@ -160,10 +176,14 @@ export function useGiftEffects(root: RefObject<HTMLElement | null>, v: ClientSna
       const from = chipBalance(stage, gift.from)
       const to = chipBalance(stage, gift.to)
       if (!from || !to) continue
-      play('chip')
-      origin ??= stage.getBoundingClientRect()
-      const arrival = motion ? flyChips(stage, from, to, 'gift', gift.amount, 0, origin) : 0
-      deltas.push({ balance: from, amount: -gift.amount }, { balance: to, amount: gift.amount, delay: arrival })
+      if (motion) {
+        origin ??= stage.getBoundingClientRect()
+        const arrival = flyChips(stage, from, to, 'gift', gift.amount, 0, origin)
+        deltas.push({ balance: from, amount: -gift.amount }, { balance: to, amount: gift.amount, delay: arrival })
+      } else {
+        playChipTransferSound()
+        deltas.push({ balance: from, amount: -gift.amount }, { balance: to, amount: gift.amount, delay: 0 })
+      }
     }
     if (deltas.length) showChipDeltas(stage, deltas, motion)
   }, [root, v.chipGifts, motion])

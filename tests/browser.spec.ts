@@ -99,6 +99,108 @@ test('avatar throws reach both screens and block only further throws until recov
     await guest.close()
   }
 })
+test('player emotes show pixel speech bubbles on joker cards across screens and expire cleanly', async ({ browser, page }) => {
+  const guest = await browser.newPage({ viewport: { width: 812, height: 375 } })
+  try {
+    const code = await create(page)
+    await join(guest, code, '青禾')
+    await button(page, '开始游戏').click()
+    await expect(page.locator('.game')).toBeVisible()
+    await expect(guest.locator('.game')).toBeVisible()
+
+    // Send "偷鸡" via the top-right emote button popover (all 9 pixel emotes + quick chat input).
+    await button(page, '发送表情').click()
+    await expect(page.locator('.emote-popover .emote-grid button')).toHaveText([
+      '偷鸡', '抓鸡', '抓现行', '梭哈', '赢麻了', '破防了', '汗流浃背', '666', '等睡着',
+    ])
+    await expect.poll(() => page.locator('.emote-popover img').evaluateAll(
+      els => els.map(el => [(el as HTMLImageElement).naturalWidth, (el as HTMLImageElement).naturalHeight]),
+    )).toEqual([
+      [96, 24],
+      [512, 32],
+      [512, 32],
+      [512, 32],
+      [512, 32],
+      [512, 32],
+      [512, 32],
+      [512, 32],
+      [512, 32],
+    ])
+    await expect.poll(() => page.locator('.emote-popover .emote-sprite').evaluateAll(
+      els => els.every((el) => {
+        const b = el.getBoundingClientRect()
+        return b.width > 0 && Math.abs(b.width - b.height) < 0.5
+      }),
+    )).toBe(true)
+    await page.locator('.emote-popover').getByRole('button', { name: '偷鸡' }).click()
+    await expect(page.locator('.emote-popover')).toHaveCount(0)
+    await expect(page.locator('.my-profile .emote-bubble[data-emote="bluff"]')).toBeVisible()
+    await expect(page.locator('.my-profile .emote-bubble[data-emote="bluff"]')).toHaveText('')
+    await expect(guest.locator('.seat .emote-bubble[data-emote="bluff"]')).toBeVisible()
+
+    // Guest concurrently responds with "抓鸡" via clicking their own Joker portrait modal.
+    await guest.locator('.my-profile .avatar').click()
+    await expect(dialog(guest).locator('.emote-menu')).toBeVisible()
+    await dialog(guest).getByRole('button', { name: '抓鸡' }).click()
+    await expect(guest.locator('.my-profile .emote-bubble[data-emote="catch"]')).toBeVisible()
+    await expect(page.locator('.seat .emote-bubble[data-emote="catch"]')).toBeVisible()
+    // Bubbles auto-size to each animation's native frame size (bluff 24x24 < catch 32x32).
+    const [bluffW, catchW] = await Promise.all([
+      page.locator('.my-profile .emote-bubble-body').evaluate((el) => (el as HTMLElement).offsetWidth),
+      page.locator('.seat .emote-bubble-body').evaluate((el) => (el as HTMLElement).offsetWidth),
+    ])
+    expect(bluffW).toBeLessThan(catchW)
+    // Both bubbles are visible on both screens at the same time and stay within viewport bounds.
+    await expect(page.locator('.emote-bubble')).toHaveCount(2)
+    await expect(guest.locator('.emote-bubble')).toHaveCount(2)
+    for (const view of [page, guest]) {
+      const clipped = await view.locator('.emote-bubble').evaluateAll((els) =>
+        els.filter((el) => {
+          const b = el.getBoundingClientRect()
+          return b.left < -0.5 || b.top < -0.5 || b.right > innerWidth + 0.5 || b.bottom > innerHeight + 0.5
+        }).length,
+      )
+      expect(clipped).toBe(0)
+    }
+
+    // Send a text chat bubble via the quick-chat input and verify it pops on both screens in the same bubble style.
+    await button(page, '发送表情').click()
+    await page.locator('.emote-popover input').fill('这把肯定偷鸡！')
+    await page.locator('.emote-popover button[type="submit"]').click()
+    await expect(page.locator('.emote-popover')).toHaveCount(0)
+    await expect(page.locator('.my-profile .emote-bubble[data-kind="text"]')).toHaveText('这把肯定偷鸡！')
+    await expect(guest.locator('.seat .emote-bubble[data-kind="text"]')).toHaveText('这把肯定偷鸡！')
+
+    // Guest sees unread badge on the top-right table chat history button, opens history, and replies from inside it.
+    await expect(guest.locator('.chat-history-tool .chat-badge')).toHaveText('2')
+    await button(guest, '聊天记录').click()
+    await expect(guest.locator('.chat-history-tool .chat-badge')).toHaveCount(0)
+    const chatDialog = dialog(guest)
+    await expect(chatDialog.locator('.chat-row')).toHaveCount(3)
+    await expect(chatDialog).toContainText('这把肯定偷鸡！')
+    await chatDialog.locator('input').fill('抓到现行了哈哈')
+    await chatDialog.locator('button[type="submit"]').click()
+    await expect(chatDialog.locator('.chat-row')).toHaveCount(4)
+    await expect(page.locator('.seat .emote-bubble[data-kind="text"]')).toHaveText('抓到现行了哈哈')
+    await button(guest, '关闭').click()
+
+    // Bubbles automatically expire without blocking play.
+    await expect(page.locator('.emote-bubble')).toHaveCount(0, { timeout: 6000 })
+    await expect(guest.locator('.emote-bubble')).toHaveCount(0, { timeout: 6000 })
+
+    // Still readable with motion disabled (.still), and test a new emote "梭哈".
+    await button(page, '游戏设置').click()
+    await page.getByLabel('动态效果').uncheck()
+    await button(page, '关闭').click()
+    await expect(page.locator('.app.still')).toBeVisible()
+    await button(page, '发送表情').click()
+    await page.locator('.emote-popover').getByRole('button', { name: '梭哈' }).click()
+    await expect(page.locator('.my-profile .emote-bubble[data-emote="allin"]')).toBeVisible()
+    await expect(page.locator('.my-profile .emote-bubble[data-emote="allin"]')).toHaveCSS('opacity', '1')
+  } finally {
+    await guest.close()
+  }
+})
 test('landscape only on mobile web rotates portrait by default, supports upright IME input, and keeps cards across rotations', async ({ browser }) => {
   const portrait = { width: 390, height: 844 }
   const landscape = { width: 844, height: 390 }
@@ -331,7 +433,7 @@ test('seat stacks and chip flights match blinds, calls, refunds and awards', asy
     })
     await expect(page.locator('.flying-chip')).toHaveCount(0)
     await expect(page.locator('.seat .chip-stack')).toHaveAttribute('data-amount', '2020')
-    await expect.poll(() => payouts.slice().sort()).toEqual(['guest-win', 'host-chip'])
+    await expect.poll(() => payouts.slice().sort()).toEqual(['guest-chip', 'guest-win', 'host-chip'])
   } finally {
     await guest.close()
   }
@@ -1203,11 +1305,19 @@ test('cached practice starts offline, settles and accepts a second hand',async({
     }
     expect(cachePaths).toContain('/sounds/hand-0.wav')
     expect(cachePaths).not.toContain('/sounds/hover.wav')
-    for (const name of ['button', 'tick', 'toggle', 'win', 'flip', 'joker', 'toss', 'splat', 'pop', 'boom']) {
+    for (const name of ['button', 'tick', 'toggle', 'win', 'flip', 'joker', 'toss', 'splat', 'pop', 'boom', 'chip', 'call', 'bet', 'raise', 'fold', 'allin']) {
       expect(cachePaths).toContain('/sounds/' + name + '.wav')
     }
     expect(cachePaths.filter((path) => path.startsWith('/art/effects/'))).toHaveLength(9)
-    expect(cachePaths.every(p=>/^\/(assets\/|art\/|sounds\/|app.webmanifest|index.html)/.test(p))).toBe(true)
+    expect(cachePaths).toContain('/fonts/QiuYeYuanTi-16.woff2')
+    expect(cachePaths).toContain('/fonts/Jersey10.woff2')
+    expect(cachePaths.every(p=>/^\/(assets\/|art\/|sounds\/|fonts\/|app.webmanifest|index.html)/.test(p))).toBe(true)
+    const loaded = await page.evaluate(async () => {
+      const labels = await document.fonts.load('16px "QiuYeYuanTi 16"', '本轮下注')
+      const amounts = await document.fonts.load('16px "Jersey 10"', '12,980')
+      return [labels.length, amounts.length]
+    })
+    expect(loaded).toEqual([1, 1])
   }finally{await context.setOffline(false)}
 })
 test('invalid code is recoverable', async ({ page }) => {
