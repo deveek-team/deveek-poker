@@ -939,7 +939,7 @@ describe('rules', () => {
     expect(t.sideBets).toHaveLength(2)
   })
 
-  it('enforces no-rebuy elimination rules for single-player practice mode', () => {
+  it('enforces no-rebuy elimination rules and removes busted bots from seats on the next hand', () => {
     const t = new Table({ ...DEFAULT_RULES, limit: 3, stack: 1000, big: 20, sevenTwoBounty: 0, squidGame: true }, { noRebuy: true })
     const hero = t.add({ name: '玩家', joker: 'classic' })
     const bot1 = t.add({ name: '黑桃七', joker: 'spade' }, true)
@@ -963,22 +963,37 @@ describe('rules', () => {
     expect(bot1.chips).toBe(0)
     expect(hero.chips).toBe(2020)
     expect(bot2.chips).toBe(980)
-    // Bot1 is marked eliminated; fewer than 3 alive players clears squids permanently.
-    expect(t.view(hero.seat).players.find((p) => p.id === bot1.id)?.eliminated).toBe(true)
+    // End of Hand 1: Bot1 stays visible on the result screen with eliminated=true and logs elimination; fewer than 3 alive players clears squids.
+    const hand1View = t.view(hero.seat)
+    expect(hand1View.players.find((p) => p.id === bot1.id)?.eliminated).toBe(true)
+    expect(hand1View.eliminatedPlayers).toBeUndefined()
+    expect(hand1View.effectLog?.some((e) => e.title === '淘汰出局' && e.actor === bot1.name)).toBe(true)
     expect(hero.squids).toBe(0)
     expect(t.squidActive).toBe(false)
     // Next hand still schedules automatically since Hero + Bot2 remain alive.
     expect(t.nextHandDelay()).toBeGreaterThan(0)
 
-    // Hand 2: Bot1 stays seated on the sidelines (eliminated, 0 chips, no cards, no auto-rebuy!).
+    // Hand 2: Bot1 is removed from the table seats and archived in eliminatedPlayers (3 -> 2 players).
     // Even if Bot2 is below the normal botRebuyFloor, no auto-rebuy occurs.
     bot2.chips = 100
     hero.chips = 2900
     const deck2 = deck(['As', 'Ks', 'Ah', 'Kd', '5c', '3d', '8h', '9s', '6c', '4d', 'Tc', 'Jd'])
     t.start(deck2)
-    expect(bot1.chips).toBe(0)
-    expect(bot1.cards).toEqual([])
-    expect(t.view(hero.seat).players.find((p) => p.id === bot1.id)?.eliminated).toBe(true)
+    expect(t.players.map((p) => p.id)).toEqual([hero.id, bot2.id])
+    const hand2View = t.view(hero.seat)
+    expect(hand2View.players).toHaveLength(2)
+    expect(hand2View.players.some((p) => p.id === bot1.id)).toBe(false)
+    expect(hand2View.eliminatedPlayers).toEqual([
+      {
+        id: bot1.id,
+        name: bot1.name,
+        joker: bot1.joker,
+        seat: bot1.seat,
+        hand: 1,
+        handsPlayed: 1,
+        sessionNet: -1000,
+      },
+    ])
     expect(bot2.chips + bot2.invested).toBe(100) // no auto-rebuy back to 1000!
     // Play out Hand 2: Bot2 goes all-in, Hero calls and wins all remaining chips!
     if (t.actor === bot2.seat) {
@@ -991,11 +1006,72 @@ describe('rules', () => {
 
     expect(t.phase).toBe('result')
     expect(hero.chips).toBe(3000)
-    expect(bot1.chips).toBe(0)
     expect(bot2.chips).toBe(0)
+    expect(t.view(hero.seat).players.find((p) => p.id === bot2.id)?.eliminated).toBe(true)
+    expect(t.eliminatedPlayers).toHaveLength(1)
     // Match is over: no next hand scheduled, start() rejected.
     expect(t.nextHandDelay()).toBe(0)
     expect(() => t.start()).toThrow('需要至少两位有筹码的玩家')
+  })
+
+  it('shrinks an 8-player practice table step by step as bots bust until heads-up victory', () => {
+    const t = new Table({ ...DEFAULT_RULES, limit: 8, stack: 2000, big: 20, sevenTwoBounty: 0, squidGame: false }, { noRebuy: true })
+    const hero = t.add({ name: '玩家', joker: 'classic' })
+    const bots = Array.from({ length: 7 }, (_, i) =>
+      t.add({ name: `陪练${i + 1}`, joker: 'spade' }, true),
+    )
+    const totalChips = 8 * 2000
+    const finishByFolds = () => {
+      while (!t.idle && t.current) {
+        const cur = t.current
+        if (cur === hero) {
+          const ch = t.choices()
+          t.move(cur.seat, ch.call ? { type: 'call' } : { type: 'check' })
+        } else {
+          t.move(cur.seat, { type: 'fold' })
+        }
+      }
+    }
+
+    // Hand 1: 8 players seated; eliminate bot 0 at hand end.
+    t.start()
+    expect(t.players).toHaveLength(8)
+    finishByFolds()
+    hero.chips += bots[0].chips
+    bots[0].chips = 0
+
+    // Hand 2: 7 players seated (1 eliminated); eliminate bots 1 & 2 simultaneously.
+    t.start()
+    expect(t.players).toHaveLength(7)
+    expect(t.eliminatedPlayers.map((p) => p.id)).toEqual([bots[0].id])
+    expect(t.players.reduce((s, p) => s + p.chips + p.invested, 0)).toBe(totalChips)
+    finishByFolds()
+    for (const b of [bots[1], bots[2]]) {
+      hero.chips += b.chips
+      b.chips = 0
+    }
+
+    // Hand 3: 5 players seated (3 eliminated); eliminate bots 3, 4, 5 to reach heads-up.
+    t.start()
+    expect(t.players).toHaveLength(5)
+    expect(t.eliminatedPlayers.map((p) => p.id)).toEqual([bots[0].id, bots[1].id, bots[2].id])
+    finishByFolds()
+    for (const b of [bots[3], bots[4], bots[5]]) {
+      hero.chips += b.chips
+      b.chips = 0
+    }
+
+    // Hand 4: Heads-up (2 players seated: hero + bot 6); bust final bot for full sweep!
+    t.start()
+    expect(t.players.map((p) => p.id)).toEqual([hero.id, bots[6].id])
+    expect(t.eliminatedPlayers).toHaveLength(6)
+    finishByFolds()
+    hero.chips += bots[6].chips
+    bots[6].chips = 0
+    expect(hero.chips).toBe(totalChips)
+    expect(t.nextHandDelay()).toBe(0)
+    expect(t.view(hero.seat).players.find((p) => p.id === bots[6].id)?.eliminated).toBe(true)
+    expect(t.view(hero.seat).eliminatedPlayers).toHaveLength(6)
   })
 
   it('stops scheduling next hands when the human player busts in no-rebuy mode even if multiple bots remain', () => {

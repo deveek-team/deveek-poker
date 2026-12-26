@@ -257,7 +257,7 @@ test.describe('instant hover tooltips and concept cards in Challenge Mode and Sk
     await btn(page, '创建房间').click()
     await btn(page, '超级模式').hover()
     await assertTooltipInsideViewport(tip)
-    await expect(tip).toContainText('超级模式（小丑技能）')
+    await expect(tip).toContainText('超级模式（24 小丑 + 牌桌异象）')
     await btn(page, '超级模式').click()
     await page.getByRole('dialog').getByRole('button', { name: '创建房间' }).click()
 
@@ -285,10 +285,12 @@ test.describe('instant hover tooltips and concept cards in Challenge Mode and Sk
     await expect(tip).toContainText(JOKER_SKILLS[draftedJoker].text)
     await page.screenshot({ path: resolve(previewDir, 'skills-draft-tip.png') })
 
-    // Select first option and enter live Skill Mode table
+    // Select first option and enter live Skill Mode table -> Effect Log Panel must be OPEN by default
     await firstOption.click()
     await expect(page.locator('.game')).toBeVisible()
     await expect(page.locator('.seat')).toHaveCount(1)
+    await expect(btn(page, '触发日志')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('.ef-log-panel')).toBeVisible()
 
     // Hover opponent Joker portrait on table -> immediately shows bot's skill & status!
     await page.locator('.seat .seat-portrait-btn').first().hover()

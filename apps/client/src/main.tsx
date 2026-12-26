@@ -126,11 +126,12 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
   const [afterSettings, remember]=useState<HomePage>()
   const [readChatId, setReadChatId] = useState(0)
   const [effectLogOpen, setEffectLogOpen] = useState(false)
-  const net = usePoker(notify, session, logout)
+  const net = usePoker(notify, session, logout, profile)
   const ch = useChallenge(profile, notify)
   const isChallengeTable = Boolean(ch.view)
   const inChallengeHub = Boolean(ch.run && !ch.view)
   const v = ch.view ?? net.view
+  const isSuperTable = !isChallengeTable && v?.rules.mode === 'skills'
   const activeSend = isChallengeTable ? ch.send : net.send
   const activePending = isChallengeTable ? emptyPending : net.pending
   const self = v?.players.find((p) => p.seat === v.me)
@@ -161,9 +162,9 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
     if (v) close()
     setReadChatId(v?.chat.at(-1)?.id ?? 0)
   }, [v?.code, v?.sessionKey])
-  useEffect(() => {
-    setEffectLogOpen(isChallengeTable)
-  }, [isChallengeTable, v?.code, v?.sessionKey])
+  useLayoutEffect(() => {
+    setEffectLogOpen(isChallengeTable || isSuperTable)
+  }, [isChallengeTable, isSuperTable, v?.code, v?.sessionKey])
   useEffect(() => {
     if (page === 'chat' && latestChatId > readChatId) setReadChatId(latestChatId)
   }, [page, latestChatId, readChatId])
@@ -182,10 +183,17 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
       {v ? (
         <>
           {v.phase === 'waiting' || v.phase === 'draft' ? (
-            <Lobby v={v} send={activeSend} pending={activePending} motion={prefs.motion} openRebuy={openRebuy} />
+            <Lobby
+              key={'lobby-' + (v.code || (isChallengeTable ? 'challenge-' : 'practice-') + v.sessionKey)}
+              v={v}
+              send={activeSend}
+              pending={activePending}
+              motion={prefs.motion}
+              openRebuy={openRebuy}
+            />
           ) : (
             <Table
-              key={v.code || (isChallengeTable ? 'challenge-' : 'practice-') + v.sessionKey}
+              key={'table-' + (v.code || (isChallengeTable ? 'challenge-' : 'practice-') + v.sessionKey)}
               v={v}
               send={activeSend}
               pending={activePending}
@@ -221,10 +229,10 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
                   else activeSend({ op: 'sitOut', away: !self?.away })
                 }} />
             )}
-            {playing && <Code code={v.code} challenge={isChallengeTable} />}
+            {playing && <Code code={v.code} challenge={isChallengeTable} superMode={isSuperTable} />}
           </div>
           {v.code && (
-            <RebuyDialog key={v.code} v={v} send={activeSend} pending={activePending} notify={notify}
+            <RebuyDialog key={'rebuy-' + v.code} v={v} send={activeSend} pending={activePending} notify={notify}
               visible={page === 'rebuy'} close={close} />
           )}
         </>

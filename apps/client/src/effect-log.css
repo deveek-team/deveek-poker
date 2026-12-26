@@ -1,4 +1,4 @@
-/* Floating Effect Trigger Log Panel (all modes; auto-open in Challenge Mode only).
+/* Floating Effect Trigger Log Panel (all modes; auto-open in Challenge Mode and Super Mode).
  * 100% out-of-flow (position: fixed) anchored cleanly under the top-right toolbar
  * so toggling, scrolling, adding entries, or resizing NEVER shifts `.rail`, trays, or cards.
  * Chronological bottom-latest feed with auto-scroll & free left/bottom/bottom-left resize.

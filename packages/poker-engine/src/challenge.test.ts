@@ -399,10 +399,10 @@ describe('challenge v3 merchant workshop, asymmetric ban-draw, live mechanics, a
     expect(combos.some((c) => c.id === 'four_card_god')).toBe(true)
   })
 
-  it('burns board cards permanently for the hand without redrawing via ch_pyro Lv.1/Lv.2 and burn_board', () => {
-    // 1) Lv.1 焚牌魔术师 + 焚牌火柴: burn-only, no pending modal, deck untouched, floor of 2 board cards
+  it('burns board cards permanently for the hand all the way down to 0 via ch_pyro Lv.1/Lv.2 and burn_board', () => {
+    // 1) Lv.1 焚牌魔术师 + 焚牌火柴: burn-only, no pending modal, deck untouched, no 2-card floor
     const run = createChallengeRun('ch_pyro', 'deep_pockets', 1, 31415)
-    run.items = ['burn_board', 'freeze_street']
+    run.items = ['burn_board', 'burn_board', 'freeze_street']
     const ctrl = createLiveStageTable(run, { name: '焚牌测试', joker: 'lulu' })
     ctrl.table.start()
 
@@ -434,38 +434,40 @@ describe('challenge v3 merchant workshop, asymmetric ban-draw, live mechanics, a
     const flopBefore = ctrl.table.board.slice()
     const deckBeforeBurn = ctrl.table.deckRemaining()
 
-    // Activate ch_pyro Lv.1 on board index 1 -> immediately burns without refill or pending modal
+    // Activate ch_pyro Lv.1 on board index 1 -> immediately burns 3 -> 2 without refill or pending modal
     expect(ctrl.useSquadSkill('ch_pyro', 1)).toBeUndefined()
     expect(ctrl.buildHud().pendingSkill).toBeUndefined()
     expect(ctrl.table.board).toEqual([flopBefore[0], flopBefore[2]])
     expect(ctrl.table.deckRemaining()).toBe(deckBeforeBurn)
     expect(run.squad.find((j) => j.id === 'ch_pyro')?.wait).toBe(1)
-    expect(ctrl.getEffectLog().some((e) => e.title === '焚牌魔术师' && e.detail?.includes('不补牌'))).toBe(true)
+    const pyroLog = ctrl.getEffectLog().find((e) => e.title === '焚牌魔术师')
+    expect(pyroLog?.detail).toContain('彻底烧毁公牌')
+    expect(pyroLog?.detail).not.toContain('不补牌')
 
-    // With only 2 board cards left, burn_board is blocked by the 2-card floor, while postflop items/hand eval still work!
-    expect(ctrl.useItem(0, 0)).toBe('桌面至少保留 2 张公牌')
+    // No 2-card floor: 焚牌火柴 can burn 2 -> 1 and 1 -> 0 on the same flop!
+    expect(ctrl.useItem(0, 0)).toBeUndefined()
+    expect(ctrl.table.board).toEqual([flopBefore[2]])
+    expect(ctrl.table.deckRemaining()).toBe(deckBeforeBurn)
+    const matchLog = ctrl.getEffectLog().find((e) => e.title === '焚牌火柴')
+    expect(matchLog?.detail).toContain('彻底烧毁公牌')
+    expect(matchLog?.detail).not.toContain('不补牌')
+
+    expect(ctrl.useItem(0, 0)).toBeUndefined()
+    expect(ctrl.table.board).toHaveLength(0)
+    expect(ctrl.table.deckRemaining()).toBe(deckBeforeBurn)
     expect(ctrl.table.view(ctrl.human.seat).players.find((p) => p.seat === ctrl.human.seat)?.rank).toBeTruthy()
-    expect(ctrl.useItem(1)).toBeUndefined() // freeze_street still works on a 2-card flop!
+    // Non-board postflop item still works on a 0-card flop!
+    expect(ctrl.useItem(0)).toBeUndefined()
 
-    // Advance to turn -> 1 new turn card is dealt (board grows 2 -> 3)
+    // Advance to turn -> 1 new turn card is dealt cleanly (board grows 0 -> 1)
     advanceToStreet('turn')
     expect(ctrl.table.phase).toBe('turn')
-    expect(ctrl.table.board).toHaveLength(3)
-    const turnBefore = ctrl.table.board.slice()
-    const deckBeforeItem = ctrl.table.deckRemaining()
+    expect(ctrl.table.board).toHaveLength(1)
 
-    // Use 焚牌火柴 (slot 0) on board index 0 -> burns thoroughly without redrawing
-    expect(ctrl.useItem(0, 0)).toBeUndefined()
-    expect(ctrl.table.board).toEqual([turnBefore[1], turnBefore[2]])
-    expect(ctrl.table.deckRemaining()).toBe(deckBeforeItem)
-    expect(run.items).toHaveLength(0)
-    expect(ctrl.getEffectLog().some((e) => e.title === '焚牌火柴' && e.detail?.includes('不补牌'))).toBe(true)
-
-    // 2) Lv.2 焚牌魔术师: can activate twice in the same hand (keeping >= 2 board cards), and reset_cd restores both charges
+    // 2) Lv.2 焚牌魔术师 on standard 3-card flop: burns 3 -> 2 -> 1, then reset_cd burns 1 -> 0 and disables with '桌面已无公牌'
     const run2 = createChallengeRun('ch_pyro', 'deep_pockets', 1, 27182)
     run2.squad[0].level = 2
-    run2.squad.push({ id: 'ch_sixth_board', level: 2, wait: 0 }) // Lv.2 flop deals 4 cards
-    run2.items = ['reset_cd']
+    run2.items = ['reset_cd', 'burn_board']
     const ctrl2 = createLiveStageTable(run2, { name: '焚牌觉醒测试', joker: 'lulu' })
     ctrl2.table.start()
 
@@ -479,27 +481,30 @@ describe('challenge v3 merchant workshop, asymmetric ban-draw, live mechanics, a
     while (ctrl2.table.current !== ctrl2.human && !ctrl2.table.idle && g2++ < 80) ctrl2.playCurrentBot()
 
     expect(ctrl2.table.phase).toBe('flop')
-    expect(ctrl2.table.board).toHaveLength(4)
+    expect(ctrl2.table.board).toHaveLength(3)
     const deckBeforeLv2 = ctrl2.table.deckRemaining()
 
-    // 1st burn at Lv.2: board 4 -> 3, wait remains 0 so it can be activated a 2nd time in the same hand
+    // 1st burn at Lv.2: board 3 -> 2, wait remains 0 so it can be activated a 2nd time in the same hand
     expect(ctrl2.useSquadSkill('ch_pyro', 0)).toBeUndefined()
-    expect(ctrl2.table.board).toHaveLength(3)
+    expect(ctrl2.table.board).toHaveLength(2)
     expect(ctrl2.table.deckRemaining()).toBe(deckBeforeLv2)
     expect(run2.squad[0].wait).toBe(0)
     expect(ctrl2.buildHud().activeSkills.find((s) => s.jokerId === 'ch_pyro')?.ready).toBe(true)
 
-    // 2nd burn at Lv.2: board 3 -> 2, enters cooldown (wait = 1)
+    // 2nd burn at Lv.2: board 2 -> 1, enters cooldown (wait = 1)
     expect(ctrl2.useSquadSkill('ch_pyro', 0)).toBeUndefined()
-    expect(ctrl2.table.board).toHaveLength(2)
+    expect(ctrl2.table.board).toHaveLength(1)
     expect(ctrl2.table.deckRemaining()).toBe(deckBeforeLv2)
     expect(run2.squad[0].wait).toBe(1)
     expect(ctrl2.useSquadSkill('ch_pyro', 0)).toContain('冷却')
 
-    // 刷新怀表 clears wait AND restores per-hand burn charges; still respects >= 2 board card floor until turn
+    // 刷新怀表 restores charges; burn last board card 1 -> 0, then both ch_pyro and burn_board report no board cards left
     expect(ctrl2.useItem(0)).toBeUndefined()
     expect(run2.squad[0].wait).toBe(0)
-    expect(ctrl2.buildHud().activeSkills.find((s) => s.jokerId === 'ch_pyro')?.disabledReason).toBe('桌面至少保留 2 张公牌')
+    expect(ctrl2.useSquadSkill('ch_pyro', 0)).toBeUndefined()
+    expect(ctrl2.table.board).toHaveLength(0)
+    expect(ctrl2.buildHud().activeSkills.find((s) => s.jokerId === 'ch_pyro')?.disabledReason).toBe('桌面已无公牌')
+    expect(ctrl2.useItem(0, 0)).toBe('桌面已无公牌可烧')
   })
 
   it('runs headless multi-playstyle batch simulations and isolated final-boss benchmarks with zero crashes', () => {

@@ -1,6 +1,5 @@
 import {
   DEFAULT_JOKER,
-  JOKER_RECOVERY,
   JOKER_SKILLS,
   SUIT_GLYPH,
   jokerOf,
@@ -587,9 +586,9 @@ export function buildSkillJokerTip(
   const skill = JOKER_SKILLS[jokerId]
   const waiting = Boolean(opts?.wait && opts.wait > 0)
   const badge = opts?.inDraft
-    ? `技能 · ${skill.name}`
+    ? `${skill.tag} · ${skill.cooldown}手`
     : opts?.inLobby
-      ? `技能 · ${skill.name}`
+      ? `${skill.tag} · ${skill.name}`
       : waiting
         ? `冷却 ${opts!.wait} 手`
         : opts?.readyNow
@@ -598,8 +597,8 @@ export function buildSkillJokerTip(
 
   const subtitleParts = [
     opts?.playerName ? `${opts.playerName} 的小丑` : undefined,
-    `主动技「${skill.name}」`,
-    `用后第 ${JOKER_RECOVERY} 手恢复`,
+    `${skill.tag}主动技「${skill.name}」`,
+    `用后第 ${skill.cooldown} 手恢复`,
   ].filter(Boolean)
 
   const rows: TooltipRow[] = []

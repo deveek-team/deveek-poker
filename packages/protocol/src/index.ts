@@ -34,34 +34,55 @@ export const jokerOf = (id: JokerId) => JOKERS.find((j) => j.id === id) ?? JOKER
 export const DEFAULT_JOKER = 'classic' as const
 export type SkillJoker = Exclude<JokerId, typeof DEFAULT_JOKER>
 export const SKILL_JOKERS = JOKERS.map((j) => j.id).filter((id) => id !== DEFAULT_JOKER)
-export const JOKER_SKILLS: Record<SkillJoker, { name: string; text: string }> = {
-  lulu: { name: '摇尾巴', text: '翻牌或转牌亮一张下注，跟注者须亮一张，加注可免。' },
-  scarlet: { name: '换牌', text: '翻牌或转牌，暗弃一张底牌并重抽一张。' },
-  heart: { name: '换心', text: '翻牌前，多摸一张底牌，三选二保留。' },
-  spade: { name: '验牌', text: '翻牌后面对下注，公开最后下注者当前的牌型名称。' },
-  gold: { name: '追光', text: '翻牌时，向全桌公开转牌点数，并独享它的花色。' },
-  prism: { name: '折光', text: '翻牌或转牌，偷看你与下家当前谁的牌力更大。' },
-  duo: { name: '加戏', text: '翻牌或转牌下注，本轮对手不能平跟，须加注或弃牌。' },
-  negative: { name: '换位', text: '翻牌后无人下注时跳过自己，改到本轮最后行动。' },
-  mask: { name: '变脸', text: '翻牌或转牌，令下注者或下家随机重抽一张底牌。' },
-  mint: { name: '冷读', text: '翻牌后面对下注，偷看最后下注者一张随机底牌。' },
-  moon: { name: '占月', text: '翻牌或转牌，偷看下张公共牌，保留或公开烧掉换牌。' },
-  diamond: { name: '定点', text: '翻牌后，选个点数，公开下注者或下家有没有。' },
-  lion: { name: '狮吼', text: '翻牌或转牌过牌并狮吼，下家本轮须下注或弃牌。' },
-  captain: { name: '登船', text: '翻牌或转牌，选一张底牌亮出，下家随机亮一张。' },
-  sakura: { name: '拾樱', text: '翻牌或转牌，亮出一张牌库牌，可选它替换一张底牌。' },
-  arcade: { name: '续命', text: '翻牌后面对下注，亮留一张底牌，重抽另一张。' },
-  glacier: { name: '冰封', text: '翻牌或转牌下注并冰封，本轮无人可再加注。' },
-  blaze: { name: '引火', text: '翻牌或转牌面对下注，选一张底牌亮出，偷看下张公共牌。' },
-  clock: { name: '回溯', text: '翻牌后无人下注时，重发刚翻出的那张公共牌。' },
-  pond: { name: '跳石', text: '翻牌无人下注时，将三张翻牌全部重发。' },
-  mime: { name: '窥点', text: '翻牌后，偷看下家点数较大的底牌点数。' },
-  honey: { name: '采蜜', text: '翻牌或转牌无人下注时，在局者各向底池加投 4 个大盲。' },
-  orbit: { name: '星轨', text: '翻牌时，偷看本手最后会翻出的河牌。' },
-  sundae: { name: '换球', text: '翻牌时，与下家随机互换一张底牌。' },
+export type SkillTag = '扩牌' | '变牌' | '改型' | '控牌' | '魔术' | '颠覆' | '控行' | '情报'
+export interface SkillSpec {
+  name: string
+  tag: SkillTag
+  cooldown: 2 | 3
+  text: string
+}
+export const JOKER_SKILLS: Record<SkillJoker, SkillSpec> = {
+  heart: { name: '第三只手', tag: '扩牌', cooldown: 3, text: '翻牌前或翻牌圈，多摸 1 张底牌并保留至摊牌（共 3 张）。' },
+  orbit: { name: '独享星轨', tag: '扩牌', cooldown: 3, text: '翻牌或转牌，暗发 1 张仅你可见且仅你可用的专属公牌。' },
+  prism: { name: '幻彩鬼牌', tag: '变牌', cooldown: 3, text: '翻牌或转牌，自选桌上 1 张公共牌点化为万能鬼牌 ★（全桌共享）。' },
+  spade: { name: '四牌成神', tag: '改型', cooldown: 3, text: '翻牌或转牌发动，本手仅你 4 张同花即同花、4 张连张即顺子。' },
+  blaze: { name: '焚桌烧牌', tag: '控牌', cooldown: 2, text: '翻牌后，自选桌上 1 张公共牌彻底烧毁，本手所有人都无法使用。' },
+  sakura: { name: '落樱扩桌', tag: '扩牌', cooldown: 2, text: '翻牌或转牌，立刻额外翻出 1 张公共牌加入牌桌（全桌共享）。' },
+  pond: { name: '双河戏法', tag: '控牌', cooldown: 2, text: '翻牌或转牌发动，本手摊牌多跑 1 张平行河牌，底池对半各决胜负。' },
+  clock: { name: '时光快进', tag: '控行', cooldown: 2, text: '翻牌或转牌无人下注时，跳过后续发牌与下注，全员直接摊牌。' },
+  scarlet: { name: '天地互换', tag: '魔术', cooldown: 2, text: '翻牌或转牌，自选 1 张底牌与桌上 1 张公共牌直接对调位置。' },
+  sundae: { name: '换球戏法', tag: '魔术', cooldown: 2, text: '翻牌或转牌，自选 1 张底牌，与指定对手随机 1 张底牌互换。' },
+  mime: { name: '借花献佛', tag: '魔术', cooldown: 3, text: '翻牌或转牌，暗中拓印指定对手 1 张随机底牌加入手牌（共 3 张）。' },
+  honey: { name: '袖口藏蜜', tag: '魔术', cooldown: 2, text: '任意街次，将 1 张底牌藏进袖口并重抽；下局开局自动带入。' },
+  diamond: { name: '点数拨盘', tag: '变牌', cooldown: 2, text: '翻牌或转牌，选 1 张底牌将点数 +1 或 -1（花色不变，2↔A 环绕）。' },
+  gold: { name: '点金染花', tag: '变牌', cooldown: 3, text: '翻牌或转牌，选一种花色，本手将你的全部底牌染成该花色。' },
+  negative: { name: '倒置审判', tag: '颠覆', cooldown: 3, text: '翻牌或转牌发动，本手摊牌改为「比小」（牌型越小、单牌越低越赢）。' },
+  lulu: { name: '摇尾巴', tag: '控行', cooldown: 2, text: '翻牌或转牌，公开 1 张底牌下注；对手跟注须公开 1 张，加注可免。' },
+  duo: { name: '强制加戏', tag: '控行', cooldown: 2, text: '翻牌或转牌下注并加戏，本轮对手不可平跟，须加注或弃牌。' },
+  glacier: { name: '绝对冰封', tag: '控行', cooldown: 2, text: '翻牌或转牌下注并冰封，本轮全桌禁止再加注，只能跟注或弃牌。' },
+  captain: { name: '船长铁钩', tag: '控行', cooldown: 2, text: '翻牌或转牌无人下注时，钩住指定对手下注（≤1 倍底池），其本轮不可弃牌。' },
+  lion: { name: '醒狮怒吼', tag: '控行', cooldown: 2, text: '翻牌或转牌过牌并狮吼，下家本轮不可过牌，须下注或弃牌。' },
+  arcade: { name: '复活币', tag: '颠覆', cooldown: 2, text: '翻牌后开启护盾：本手若你弃牌，立刻从底池退回已投入筹码的 50%。' },
+  mask: { name: '假面换魂', tag: '控牌', cooldown: 2, text: '翻牌或转牌，令指定对手公开弃掉 1 张随机底牌，再暗抽 1 张新牌。' },
+  moon: { name: '月夜占卜', tag: '情报', cooldown: 3, text: '翻牌或转牌，私密预览牌库顶 3 张牌，钦定 1 张为下张公牌、弃掉其余 2 张。' },
+  mint: { name: '读心冷读', tag: '情报', cooldown: 2, text: '翻牌后，指定 1 名对手，私密偷看其 1 张暗牌，并得知你俩当前谁更大。' },
 }
 export const JOKER_RECOVERY = 2
+export const jokerCooldown = (id: SkillJoker): 2 | 3 => JOKER_SKILLS[id].cooldown
 export const JOKER_DRAFT_SECONDS = 30
+
+export const SUPER_TABLE_EVENTS = [
+  { id: 'all_three', name: '全员扩容', text: '本手全桌每人起手发 3 张底牌（8 选 5）。' },
+  { id: 'six_board', name: '六张公牌', text: '本手翻牌多发 1 张，全桌共享 6 张公共牌。' },
+  { id: 'lowball_night', name: '倒置之夜', text: '本手摊牌改为比小：牌型越小、单牌越低越赢！' },
+  { id: 'short_made_party', name: '浅水狂欢', text: '本手全员 4 张同花即成同花、4 张连张即成顺子！' },
+  { id: 'dual_river_night', name: '双河决战', text: '本手摊牌自动多跑 1 张平行河牌，底池对半各决胜负。' },
+  { id: 'full_charge', name: '全员充能', text: '本手开局全桌小丑技能冷却立即清零！' },
+  { id: 'ante_surge', name: '狂潮底注', text: '本手开局全员额外投入 2 BB 底注，底池瞬间翻涌。' },
+  { id: 'open_party', name: '暗牌狂潮', text: '本手开局全员各自随机公开 1 张底牌，全桌明暗博弈。' },
+] as const
+export type SuperTableEventId = (typeof SUPER_TABLE_EVENTS)[number]['id']
+export const SUPER_EVENT_INTERVAL = 3
 const joker = z.enum(JOKERS.map(({ id }) => id))
 export const ProfileSchema = z.object({
   name: z
@@ -112,7 +133,8 @@ export interface BoardCardPeek {
 // Include the pause before each street, never replay cards already on the table.
 export function boardRevealMs(from: number, to: number) {
   const { gap, flop, turn, river } = TABLE_TIMING_MS
-  if (from > 0 && from < 3 && to > from) {
+  if (to <= from) return 0
+  if (from < 3 && (from > 0 || to < 3)) {
     let total = gap + turn
     if (to >= from + 2) total += gap + river
     if (to > from + 2) total += (to - (from + 2)) * (gap + turn)
@@ -132,6 +154,7 @@ export const RulesSchema = z.object({
   nextHandSeconds: nextHandSeconds.default(3),
   sevenTwoBounty: sevenTwoBounty.default(3),
   squidGame: z.boolean().default(true),
+  wildEvents: z.boolean().default(true),
   mode: z.enum(['classic', 'skills']).optional(),
 })
 export type Rules = z.infer<typeof RulesSchema>
@@ -173,7 +196,7 @@ export const HAND_NAMES = [
 export const STREETS = { preflop: '翻牌前', flop: '翻牌圈', turn: '转牌圈', river: '河牌圈' } as const
 export type Street = keyof typeof STREETS
 export type Phase = Street | 'waiting' | 'draft' | 'result'
-const holeIndex = z.union([z.literal(0), z.literal(1)])
+const holeIndex = z.number().int().min(0).max(5)
 export const MoveSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('fold') }),
   z.object({
@@ -188,6 +211,7 @@ export const MoveSchema = z.discriminatedUnion('type', [
     show: holeIndex.optional(),
     joker: z.literal(true).optional(),
     jokerId: z.enum(SKILL_JOKERS).optional(),
+    hookSeat: z.number().int().min(0).max(MAX_SEATS - 1).optional(),
   }),
 ])
 export type Move = z.infer<typeof MoveSchema>
@@ -383,6 +407,7 @@ export const CommandSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('setNextHandSeconds'), seconds: nextHandSeconds }),
   z.object({ op: z.literal('setSevenTwoBounty'), bounty: sevenTwoBounty }),
   z.object({ op: z.literal('setSquidGame'), enabled: z.boolean() }),
+  z.object({ op: z.literal('setWildEvents'), enabled: z.boolean() }),
   z.object({ op: z.literal('lobby') }),
   z.object({ op: z.literal('rebuy') }),
   z.object({ op: z.literal('reviewRebuy'), id: key, approve: z.boolean() }),
@@ -402,7 +427,7 @@ export const CommandSchema = z.discriminatedUnion('op', [
     op: z.literal('skill'),
     hand: key,
     turn: key,
-    choice: z.string().max(8).optional(),
+    choice: z.string().max(16).optional(),
     jokerId: z.enum(SKILL_JOKERS).optional(),
   }),
   z.object({ op: z.literal('sync') }),
@@ -456,6 +481,15 @@ export interface PlayerView extends Profile {
   squidDebt?: number
   squidDebts?: SquidDebtItem[]
   net: number
+}
+export interface EliminatedPlayer {
+  id: number
+  name: string
+  joker: JokerId
+  seat: number
+  hand: number
+  handsPlayed: number
+  sessionNet: number
 }
 export interface Pot {
   amount: number
@@ -515,12 +549,49 @@ export interface RebuyRequest {
   playerId: number
   status: 'pending' | 'approved' | 'credited' | 'rejected'
 }
+export type SuperSkillKind =
+  | 'instant'
+  | 'check'
+  | 'bet_show'
+  | 'bet_dare'
+  | 'bet_freeze'
+  | 'bet_hook'
+  | 'hole'
+  | 'board'
+  | 'hole_board'
+  | 'target'
+  | 'hole_target'
+  | 'hole_rank_shift'
+  | 'suit'
+
+export interface SuperSkillTarget {
+  seat: number
+  name: string
+  joker: JokerId
+  chips: number
+}
+
+export interface SuperHandState {
+  tableEvent?: { id: SuperTableEventId; name: string; text: string }
+  lowball?: boolean
+  dualRiver?: boolean
+  shortMade?: boolean
+  shortMadeSeats?: number[]
+  exclusiveCard?: Card
+  exclusiveSeats?: number[]
+  stashedCard?: Card
+  insured?: boolean
+  hooked?: boolean
+  hookedSeat?: number
+}
+
 export interface Snapshot {
   code: string
   me: number
   host: number
   rules: Rules
   players: PlayerView[]
+  eliminatedPlayers?: EliminatedPlayer[]
   phase: Phase
   dealer: number
   small: number
@@ -565,19 +636,25 @@ export interface Snapshot {
   challenge?: ChallengeTableView
   draft?: { options: SkillJoker[]; remaining: number }
   skill?: {
+    kind: SuperSkillKind
     options?: { value: string; label: string }[]
+    targets?: SuperSkillTarget[]
     hole?: boolean
+    board?: boolean
     betMax?: number
     dareBetMax?: number
     freezeBet?: boolean
+    hookBetMax?: number
     check?: boolean
   }
   skillPending?: {
     id: SkillJoker
-    card: Card
+    card?: Card
+    cards?: Card[]
     prompt: string
     options: { value: string; label: string }[]
   }
+  superState?: SuperHandState
   showOnCall?: boolean
   mustBet?: boolean
   noCall?: boolean

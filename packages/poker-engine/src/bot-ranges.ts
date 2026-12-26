@@ -1,4 +1,4 @@
-import { RANKS, SUITS, type Card } from '@deveek/protocol'
+import { RANKS, SUITS, isWildCard, type Card, type ChallengeHandMods, type Phase } from '@deveek/protocol'
 import type { BettingSeat } from './betting'
 import { cardIndexOf, scoreIndices } from './cards'
 import type { Read } from './jokers'
@@ -19,6 +19,7 @@ export interface Responses {
 export interface BotPosition {
   players: (BettingSeat & { shown: Card[]; left: boolean; responses: Responses; frequentOpener: boolean })[]
   actor: number
+  phase?: Phase
   cards: Card[]
   board: Card[]
   deadCards?: Card[]
@@ -31,6 +32,9 @@ export interface BotPosition {
   frozen?: boolean
   forbidCall?: boolean
   mustBetSeat?: number
+  hooked?: boolean
+  lowball?: boolean
+  superMods?: ChallengeHandMods
 }
 
 const deck = [...SUITS].flatMap((suit) => [...RANKS].map((rank) => rank + suit))
@@ -201,7 +205,7 @@ export interface DealSample {
 export function dealSampler(position: BotPosition, random: () => number) {
   const { players, actor, board } = position
   const playerCount = players.length
-  const shown = players.map((p) => p.shown.map(cardIndexOf))
+  const shown = players.map((p) => p.shown.filter((c) => !isWildCard(c)).map(cardIndexOf).filter((id) => id >= 0 && id < 52))
   const own0 = new Int8Array(playerCount).fill(-1)
   const own1 = new Int8Array(playerCount).fill(-1)
   const known = new Uint8Array(52)

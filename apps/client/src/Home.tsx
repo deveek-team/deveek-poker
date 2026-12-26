@@ -209,6 +209,8 @@ export function PracticeDialog({
   profile: Profile
   net: Network
 }) {
+  const [mode, setMode] = useState<NonNullable<Rules['mode']>>('classic')
+  const [wildEvents, setWildEvents] = useState<boolean>(DEFAULT_RULES.wildEvents)
   const [seats, setSeats] = useState(4)
   const [bounty, setBounty] = useState<SevenTwoBounty>(DEFAULT_RULES.sevenTwoBounty)
   const [squidGame, setSquidGame] = useState<boolean>(DEFAULT_RULES.squidGame)
@@ -223,6 +225,8 @@ export function PracticeDialog({
             (await net.connect({
               profile,
               practiceSeats: seats,
+              practiceMode: mode,
+              practiceWildEvents: wildEvents,
               practiceBounty: bounty,
               practiceSquidGame: squidGame,
             }))
@@ -231,6 +235,24 @@ export function PracticeDialog({
           }
         }}
       >
+        <Choices
+          label="游戏模式"
+          optionTip={(m) => (m === 'skills' ? 'super_mode' : undefined)}
+          value={mode}
+          options={['classic', 'skills']}
+          onSelect={setMode}
+          format={(m) => (m === 'skills' ? '超级模式' : '普通模式')}
+        />
+        {mode === 'skills' && (
+          <Choices
+            label="牌桌异象"
+            labelTip="super_events"
+            value={wildEvents ? 'on' : 'off'}
+            options={['on', 'off']}
+            onSelect={(v) => setWildEvents(v === 'on')}
+            format={(v) => (v === 'on' ? '每 3 手触发' : '关闭')}
+          />
+        )}
         <SeatCount label="桌上人数" seats={seats} onSelect={setSeats} />
         <Choices
           label="7-2 赏金"
@@ -248,7 +270,11 @@ export function PracticeDialog({
           onSelect={(v) => setSquidGame(v === 'on')}
           format={(v) => (v === 'on' ? '开启 (1 BB/只)' : '关闭')}
         />
-        <p>你和 {seats - 1} 位随机陪练 · 不可补码，赢光全场即胜</p>
+        <p>
+          {mode === 'skills'
+            ? `你和 ${seats - 1} 位随机陪练 · 开局三选一小丑，不可补码，淘汰离桌赢光即胜`
+            : `你和 ${seats - 1} 位随机陪练 · 不可补码，淘汰离桌赢光即胜`}
+        </p>
         <button disabled={joining} className="block primary red">
           <ArrowRight />
           {joining ? '准备中…' : '开始练习'}
@@ -268,7 +294,7 @@ function Choices<K extends number | string>({
   format = String,
 }: {
   label: string
-  labelTip?: 'seven_two' | 'squid_game'
+  labelTip?: 'seven_two' | 'squid_game' | 'super_events'
   optionTip?: (n: K) => 'super_mode' | undefined
   options: readonly K[]
   value: K
@@ -363,6 +389,16 @@ export function HomeDialog({
               onSelect={(mode) => setRules({ ...rules, mode })}
               format={(mode) => (mode === 'skills' ? '超级模式' : '普通模式')}
             />
+            {rules.mode === 'skills' && (
+              <Choices
+                label="牌桌异象"
+                labelTip="super_events"
+                value={rules.wildEvents ? 'on' : 'off'}
+                options={['on', 'off']}
+                onSelect={(v) => setRules({ ...rules, wildEvents: v === 'on' })}
+                format={(v) => (v === 'on' ? '每 3 手触发' : '关闭')}
+              />
+            )}
             <SeatCount
               label="人数上限"
               seats={rules.limit}

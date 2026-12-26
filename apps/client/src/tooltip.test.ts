@@ -88,22 +88,30 @@ describe('tooltip builders and concept glossary', () => {
     expect(buildChallengeItemTip('inject_wild').concepts?.map((c) => c.id)).toContain('wild_card')
     expect(buildChallengeItemTip('flip_lowball').concepts?.map((c) => c.id)).toContain('lowball_flip')
 
-    // Burn-only wording & target hints for 焚牌魔术师 & 焚牌火柴
+    // Simple burn wording & target hints for 焚牌魔术师, 焚牌火柴 & 烈焰赌徒 (no '不补牌' or '至少留' clutter)
     const pyroLv1 = buildChallengeJokerTip('ch_pyro', { level: 1 })
     expect(pyroLv1.body).toContain('彻底烧毁')
-    expect(pyroLv1.body).toContain('不补牌')
+    expect(pyroLv1.body).not.toContain('不补牌')
+    expect(pyroLv1.body).not.toContain('至少留')
     expect(pyroLv1.body).not.toContain('重发')
     const pyroLv2 = buildChallengeJokerTip('ch_pyro', { level: 2 })
     expect(pyroLv2.body).toContain('2 次')
-    expect(pyroLv2.body).toContain('不补牌')
+    expect(pyroLv2.body).not.toContain('不补牌')
+    expect(pyroLv2.body).not.toContain('至少留')
     expect(pyroLv2.body).not.toContain('重发')
     expect(pyroLv2.body).not.toContain('2 选 1')
 
     const burnMatch = buildChallengeItemTip('burn_board')
     expect(burnMatch.subtitle).toContain('需选一张公牌')
     expect(burnMatch.body).toContain('彻底烧毁')
-    expect(burnMatch.body).toContain('不补牌')
+    expect(burnMatch.body).not.toContain('不补牌')
+    expect(burnMatch.body).not.toContain('至少留')
     expect(burnMatch.body).not.toContain('补发')
+
+    const blazeTip = buildSkillJokerTip('blaze')
+    expect(blazeTip.body).toContain('彻底烧毁')
+    expect(blazeTip.body).not.toContain('不补牌')
+    expect(blazeTip.body).not.toContain('至少留')
   })
 
   it('reflects live tags, print copies, and gilded status in card tooltips', () => {
@@ -142,12 +150,14 @@ describe('tooltip builders and concept glossary', () => {
       expect.arrayContaining(['lion_roar', 'next_player']),
     )
     expect(buildSkillJokerTip('lulu').concepts?.map((c) => c.id)).toContain('tail_wag')
-    expect(buildSkillJokerTip('moon').concepts?.map((c) => c.id)).toEqual(
-      expect.arrayContaining(['skill_peek', 'deck_tail']),
-    )
-    expect(buildSkillJokerTip('mint').concepts?.map((c) => c.id)).toEqual(
-      expect.arrayContaining(['skill_peek', 'last_bettor']),
-    )
+    expect(buildSkillJokerTip('prism').concepts?.map((c) => c.id)).toContain('wild_card')
+    expect(buildSkillJokerTip('negative').concepts?.map((c) => c.id)).toContain('lowball_flip')
+    expect(buildSkillJokerTip('captain').concepts?.map((c) => c.id)).toContain('hook_enemy')
+    expect(buildSkillJokerTip('orbit').concepts?.map((c) => c.id)).toContain('exclusive_board')
+    expect(buildSkillJokerTip('pond').concepts?.map((c) => c.id)).toContain('dual_river')
+    expect(buildSkillJokerTip('arcade').concepts?.map((c) => c.id)).toContain('arcade_shield')
+    expect(buildSkillJokerTip('honey').concepts?.map((c) => c.id)).toContain('stash_card')
+    expect(buildSkillJokerTip('mint').concepts?.map((c) => c.id)).toContain('skill_peek')
   })
 
   it('keeps skill-only and non-challenge concepts out of challenge mode and caps concept count', () => {

@@ -529,7 +529,7 @@ test.describe('solo roguelike challenge mode', () => {
     await page.screenshot({ path: resolve(previewDir, 'table-log-scroll-mobile-844.png') })
   })
 
-  test('ch_pyro Lv.2 and burn_board thoroughly burn board cards without redrawing and keep layout stable', async ({ page }) => {
+  test('ch_pyro Lv.2 and burn_board burn board cards down to 0 with clean wording and stable layout', async ({ page }) => {
     test.setTimeout(70000)
     mkdirSync(previewDir, { recursive: true })
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -537,11 +537,10 @@ test.describe('solo roguelike challenge mode', () => {
     await login(page, 'test_9104')
     await expect(btn(page, '肉鸽爬塔')).toBeVisible()
 
-    // Seed a run with 焚牌魔术师 Lv.2 + 第六公牌 (4 flop cards) + 焚牌火柴
+    // Seed a run with 焚牌魔术师 Lv.2 + 2x 焚牌火柴 on a standard 3-card flop
     const run = createChallengeRun('ch_pyro', 'deep_pockets', 1, 65432)
     run.squad[0].level = 2
-    run.squad.push({ id: 'ch_sixth_board', level: 2, wait: 0 })
-    run.items = ['burn_board']
+    run.items = ['burn_board', 'burn_board']
     await page.evaluate((payload) => {
       localStorage.setItem('poker-challenge-run:test_9104', JSON.stringify(payload))
     }, run)
@@ -553,70 +552,22 @@ test.describe('solo roguelike challenge mode', () => {
     await expect(page.locator('.game')).toBeVisible()
     await expect(page.locator('.actions.moves')).toBeVisible({ timeout: 15000 })
 
-    // Hover 焚牌魔术师 in left tray -> verify burn-only Lv.2 tooltip (no redrawing)
+    // Hover 焚牌魔术师 in left tray -> verify concise Lv.2 tooltip (no '不补牌' or '至少留')
     const pyroTrayBtn = page.locator('.ch-tray-joker').first()
     await pyroTrayBtn.hover()
     const tip = page.getByRole('tooltip')
     await expect(tip).toBeVisible()
     await expect(tip).toContainText('焚牌魔术师')
-    await expect(tip).toContainText('不补牌')
+    await expect(tip).toContainText('本手所有人都无法使用')
+    await expect(tip).not.toContainText('不补牌')
+    await expect(tip).not.toContainText('至少留')
     await expect(tip).not.toContainText('重发公牌')
     await expect(tip).not.toContainText('2 选 1')
     await page.screenshot({ path: resolve(previewDir, 'pyro-tooltip-desktop.png') })
     await page.mouse.move(4, 4)
 
-    // Advance preflop -> flop (check/call until 4 flop cards are revealed!)
+    // Advance preflop -> flop (3 revealed cards)
     const revealedBoard = page.locator('.board-card[data-state="revealed"]')
-    for (let step = 0; step < 8; step++) {
-      await expect(page.locator('.actions.moves')).toBeVisible({ timeout: 15000 })
-      if ((await revealedBoard.count()) >= 4) break
-      const checkBtn = btn(page, '过牌')
-      const callBtn = page.locator('.actions.moves button', { hasText: /^跟注/ })
-      if (await checkBtn.isVisible()) await checkBtn.click()
-      else await callBtn.click()
-      await expect(page.locator('.actions.moves')).toBeHidden({ timeout: 5000 }).catch(() => {})
-    }
-    await expect(revealedBoard).toHaveCount(4, { timeout: 15000 })
-    await expect(page.locator('.actions.moves')).toBeVisible({ timeout: 15000 })
-
-    const beforeRail = await page.locator('.rail').boundingBox()
-    const beforeCard = await page.locator('.inhand .card').first().boundingBox()
-
-    // 1st burn with 焚牌魔术师 Lv.2: immediate burn (no pending refill/remove choice modal!) -> 4 -> 3 revealed cards
-    await pyroTrayBtn.click()
-    const pyroDialog = page.getByRole('dialog', { name: '焚毁公牌' })
-    await expect(pyroDialog).toBeVisible()
-    await expect(pyroDialog.locator('.joker-hole-options button')).toHaveCount(4)
-    await pyroDialog.locator('.joker-hole-options button').first().click()
-    await expect(page.getByRole('dialog')).toHaveCount(0)
-    await expect(revealedBoard).toHaveCount(3)
-    await expect(page.locator('.ef-log-group[data-hand-relation="current"]')).toContainText('彻底烧毁公牌')
-    await expect(page.locator('.ef-log-group[data-hand-relation="current"]')).toContainText('不补牌')
-
-    // 2nd burn in the SAME hand at Lv.2: 3 -> 2 revealed cards, then enters cooldown
-    await expect(pyroTrayBtn).toHaveClass(/is-ready/)
-    await pyroTrayBtn.click()
-    await expect(pyroDialog).toBeVisible()
-    await expect(pyroDialog.locator('.joker-hole-options button')).toHaveCount(3)
-    await pyroDialog.locator('.joker-hole-options button').first().click()
-    await expect(page.getByRole('dialog')).toHaveCount(0)
-    await expect(revealedBoard).toHaveCount(2)
-    await expect(pyroTrayBtn).not.toHaveClass(/is-ready/)
-
-    // Verify 焚牌火柴 is blocked at the 2-card floor
-    await page.getByRole('button', { name: '打开老千道具袋' }).click()
-    const bagModal = page.getByRole('dialog', { name: '老千道具袋' })
-    await expect(bagModal).toBeVisible()
-    await expect(bagModal).toContainText('桌面至少保留 2 张公牌')
-    await btn(page, '关闭').click()
-
-    // Verify layout stability after burning 4 -> 2 board cards
-    const afterBurnRail = await page.locator('.rail').boundingBox()
-    const afterBurnCard = await page.locator('.inhand .card').first().boundingBox()
-    expect(Math.abs(afterBurnRail!.height - beforeRail!.height)).toBeLessThan(1.5)
-    expect(Math.abs(afterBurnCard!.width - beforeCard!.width)).toBeLessThan(1.5)
-
-    // Advance to Turn -> 3rd board card reveals cleanly, then burn it with 焚牌火柴 (3 -> 2)
     for (let step = 0; step < 8; step++) {
       await expect(page.locator('.actions.moves')).toBeVisible({ timeout: 15000 })
       if ((await revealedBoard.count()) >= 3) break
@@ -629,16 +580,68 @@ test.describe('solo roguelike challenge mode', () => {
     await expect(revealedBoard).toHaveCount(3, { timeout: 15000 })
     await expect(page.locator('.actions.moves')).toBeVisible({ timeout: 15000 })
 
+    const beforeRail = await page.locator('.rail').boundingBox()
+    const beforeCard = await page.locator('.inhand .card').first().boundingBox()
+
+    // 1st burn with 焚牌魔术师 Lv.2: 3 -> 2 revealed cards
+    await pyroTrayBtn.click()
+    const pyroDialog = page.getByRole('dialog', { name: '焚毁公牌' })
+    await expect(pyroDialog).toBeVisible()
+    await expect(pyroDialog.locator('.joker-hole-options button')).toHaveCount(3)
+    await pyroDialog.locator('.joker-hole-options button').first().click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(revealedBoard).toHaveCount(2)
+    const currentLog = page.locator('.ef-log-group[data-hand-relation="current"]')
+    await expect(currentLog).toContainText('彻底烧毁公牌')
+    await expect(currentLog).not.toContainText('不补牌')
+
+    // 2nd burn in the SAME hand at Lv.2: 2 -> 1 revealed card (no 2-card floor!), then enters cooldown
+    await expect(pyroTrayBtn).toHaveClass(/is-ready/)
+    await pyroTrayBtn.click()
+    await expect(pyroDialog).toBeVisible()
+    await expect(pyroDialog.locator('.joker-hole-options button')).toHaveCount(2)
+    await pyroDialog.locator('.joker-hole-options button').first().click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(revealedBoard).toHaveCount(1)
+    await expect(pyroTrayBtn).not.toHaveClass(/is-ready/)
+
+    // 3rd burn with 焚牌火柴: burn the final board card 1 -> 0!
     await page.getByRole('button', { name: '打开老千道具袋' }).click()
+    const bagModal = page.getByRole('dialog', { name: '老千道具袋' })
     await expect(bagModal).toBeVisible()
     await bagModal.getByRole('button', { name: '使用' }).first().click()
     const matchDialog = page.getByRole('dialog', { name: '焚牌火柴' })
     await expect(matchDialog).toBeVisible()
-    await expect(matchDialog.locator('.joker-hole-options button')).toHaveCount(3)
+    await expect(matchDialog.locator('.joker-hole-options button')).toHaveCount(1)
     await matchDialog.locator('.joker-hole-options button').first().click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await expect(revealedBoard).toHaveCount(2)
-    await expect(page.locator('.ef-log-group[data-hand-relation="current"]')).toContainText('焚牌火柴')
+    await expect(revealedBoard).toHaveCount(0)
+    await expect(currentLog).toContainText('焚牌火柴')
+
+    // With 0 board cards left, the second 焚牌火柴 shows '桌面已无公牌'
+    await page.getByRole('button', { name: '打开老千道具袋' }).click()
+    await expect(bagModal).toBeVisible()
+    await expect(bagModal).toContainText('桌面已无公牌')
+    await btn(page, '关闭').click()
+
+    // Verify layout stability after burning 3 -> 0 board cards
+    const afterBurnRail = await page.locator('.rail').boundingBox()
+    const afterBurnCard = await page.locator('.inhand .card').first().boundingBox()
+    expect(Math.abs(afterBurnRail!.height - beforeRail!.height)).toBeLessThan(1.5)
+    expect(Math.abs(afterBurnCard!.width - beforeCard!.width)).toBeLessThan(1.5)
+
+    // Advance to Turn -> 1st Turn card reveals cleanly (0 -> 1)!
+    for (let step = 0; step < 8; step++) {
+      await expect(page.locator('.actions.moves')).toBeVisible({ timeout: 15000 })
+      if ((await revealedBoard.count()) >= 1) break
+      const checkBtn = btn(page, '过牌')
+      const callBtn = page.locator('.actions.moves button', { hasText: /^跟注/ })
+      if (await checkBtn.isVisible()) await checkBtn.click()
+      else await callBtn.click()
+      await expect(page.locator('.actions.moves')).toBeHidden({ timeout: 5000 }).catch(() => {})
+    }
+    await expect(revealedBoard).toHaveCount(1, { timeout: 15000 })
+    await expect(page.locator('.board-card[data-state="revealed"] .face').first()).toBeVisible()
     await page.screenshot({ path: resolve(previewDir, 'pyro-burn-only-desktop.png') })
   })
 })

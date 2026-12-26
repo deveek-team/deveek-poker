@@ -22,11 +22,15 @@ import {
 } from '@deveek/protocol'
 import type { GtoPosition } from '@deveek/poker-engine/gto'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { openPractice } from './practice'
+import type { openPractice, PracticeDebugSession, PracticeOptions } from './practice'
 
 export interface PracticeCoach {
   gtoPosition: () => GtoPosition | undefined
   setPaused: (paused: boolean) => void
+}
+
+export interface PracticeDebugApi extends PracticeDebugSession {
+  start: (options?: Partial<PracticeOptions>) => Promise<boolean>
 }
 
 export const native = Capacitor.isNativePlatform()
@@ -193,6 +197,14 @@ function describePending(cmd: Command, prev?: WireSnapshot): PendingDescriptor |
         replace: true,
         isResolved: (next) => next.rules.squidGame === cmd.enabled || next.phase !== 'waiting',
       }
+    case 'setWildEvents':
+      return {
+        scope: 'wildEvents',
+        target: String(cmd.enabled),
+        value: cmd.enabled,
+        replace: true,
+        isResolved: (next) => next.rules.wildEvents === cmd.enabled || next.phase !== 'waiting',
+      }
     case 'sideBet': {
       const prevAmt = prev?.sideBets?.find((b) => b.bettorSeat === prev.me)?.amount ?? 0
       return {
@@ -216,7 +228,7 @@ function describePending(cmd: Command, prev?: WireSnapshot): PendingDescriptor |
       return {
         scope: 'room',
         target: 'lobby',
-        isResolved: (next) => next.phase === 'waiting',
+        isResolved: (next) => next.phase !== 'result',
       }
     case 'addBot': {
       const prevCount = prev?.players.length ?? -1
@@ -266,7 +278,7 @@ function describePending(cmd: Command, prev?: WireSnapshot): PendingDescriptor |
   }
 }
 
-export function usePoker(notify: (msg: string) => void, session: Session, logout: () => void) {
+export function usePoker(notify: (msg: string) => void, session: Session, logout: () => void, profile?: Profile) {
   const ticketKey = account(session.name) + ':seat'
   const server = endpoint()
   const [view, setView] = useState<ClientSnapshot>()
@@ -600,12 +612,16 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
     sessionKeyRef.current++
     local.current = startPractice(
       cfg.profile,
-      cfg.seats,
+      {
+        seats: cfg.seats,
+        mode: cfg.mode,
+        wildEvents: cfg.wildEvents,
+        sevenTwoBounty: cfg.sevenTwoBounty,
+        squidGame: cfg.squidGame,
+        nextHandSeconds: cfg.nextHandSeconds,
+      },
       publish,
       notify,
-      cfg.sevenTwoBounty,
-      cfg.squidGame,
-      cfg.nextHandSeconds,
     )
     setStatus('playing')
   }
@@ -616,8 +632,11 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
           rules?: Rules
           code?: string
           practiceSeats?: number
+          practiceMode?: Rules['mode']
+          practiceWildEvents?: boolean
           practiceBounty?: SevenTwoBounty
           practiceSquidGame?: boolean
+          practiceNextHandSeconds?: Rules['nextHandSeconds']
         }
       | { ticket: string },
   ) {
@@ -637,11 +656,16 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
         sessionKeyRef.current++
         local.current=openPractice(
           options.profile,
-          options.practiceSeats,
+          {
+            seats: options.practiceSeats,
+            mode: options.practiceMode,
+            wildEvents: options.practiceWildEvents,
+            sevenTwoBounty: options.practiceBounty,
+            squidGame: options.practiceSquidGame,
+            nextHandSeconds: options.practiceNextHandSeconds,
+          },
           publish,
           notify,
-          options.practiceBounty,
-          options.practiceSquidGame,
         )
         setStatus('playing')
         return true
@@ -757,9 +781,95 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
   const gtoPosition = useCallback(() => local.current?.gtoPosition(), [])
   const setPracticePaused = useCallback((paused: boolean) => local.current?.setCoachPaused(paused), [])
   const coach = useMemo<PracticeCoach | undefined>(
-    () => (view && !view.code ? { gtoPosition, setPaused: setPracticePaused } : undefined),
-    [view?.code, Boolean(view), gtoPosition, setPracticePaused],
+    () => (view && !view.code && view.rules.mode !== 'skills' ? { gtoPosition, setPaused: setPracticePaused } : undefined),
+    [view?.code, view?.rules.mode, Boolean(view), gtoPosition, setPracticePaused],
   )
+  const profileRef = useRef<Profile>(profile ?? { name: session.name, joker: 'classic' })
+  profileRef.current = profile ?? { name: session.name, joker: 'classic' }
+  const connectRef = useRef(connect)
+  connectRef.current = connect
+  const leaveRef = useRef(leave)
+  leaveRef.current = leave
+  const practiceDebug = useMemo<PracticeDebugApi | undefined>(() => {
+    if (!debug) return undefined
+    const missing = () => notify('DEBUG · 请先进入单人练习牌桌')
+    return {
+      start: async (opts) => {
+        if (room.current || local.current) leaveRef.current()
+        return connectRef.current({
+          profile: profileRef.current,
+          practiceSeats: opts?.seats ?? 4,
+          practiceMode: opts?.mode ?? 'skills',
+          practiceWildEvents: opts?.wildEvents,
+          practiceBounty: opts?.sevenTwoBounty,
+          practiceSquidGame: opts?.squidGame,
+          practiceNextHandSeconds: opts?.nextHandSeconds,
+        })
+      },
+      setHeroJoker: (joker) => {
+        const dbg = local.current?.debugSession
+        if (!dbg) return missing()
+        dbg.setHeroJoker(joker)
+      },
+      resetCooldown: () => {
+        const dbg = local.current?.debugSession
+        if (!dbg) return missing()
+        dbg.resetCooldown()
+      },
+      forceSuperEvent: (event) => {
+        const dbg = local.current?.debugSession
+        if (!dbg) return missing()
+        dbg.forceSuperEvent(event)
+      },
+      expireDraft: () => {
+        const dbg = local.current?.debugSession
+        if (!dbg) return missing()
+        dbg.expireDraft()
+      },
+      setChips: (seat, chips) => {
+        const dbg = local.current?.debugSession
+        if (!dbg) return missing()
+        dbg.setChips(seat, chips)
+      },
+      eliminateBot: (seat) => {
+        const dbg = local.current?.debugSession
+        if (!dbg) return missing()
+        dbg.eliminateBot(seat)
+      },
+      triggerOutcome: (kind) => {
+        const dbg = local.current?.debugSession
+        if (!dbg) return missing()
+        dbg.triggerOutcome(kind)
+      },
+      startNextHand: (deck) => {
+        const dbg = local.current?.debugSession
+        if (!dbg) return missing()
+        dbg.startNextHand(deck)
+      },
+      getState: () =>
+        local.current?.debugSession?.getState() ?? {
+          mode: 'classic',
+          wildEvents: false,
+          phase: 'waiting',
+          hand: 0,
+          turn: 0,
+          seats: 0,
+          aliveBots: 0,
+          eliminatedBots: 0,
+          joker: profileRef.current.joker,
+          jokerWait: 0,
+          effectLogCount: 0,
+        },
+    }
+  }, [notify])
+  useEffect(() => {
+    if (!debug || !practiceDebug) return
+    const w = window as unknown as { __practiceDebug?: PracticeDebugApi }
+    w.__practiceDebug = practiceDebug
+    return () => {
+      if (w.__practiceDebug === practiceDebug) delete w.__practiceDebug
+    }
+  }, [practiceDebug])
   return {
     logout,
     connect,
@@ -769,6 +879,7 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
     leave,
     restartPractice,
     coach,
+    practiceDebug,
     status,
     health,
     drop: () => {

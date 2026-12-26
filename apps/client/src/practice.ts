@@ -14,29 +14,72 @@ import {
 import type { GtoPosition } from '@deveek/poker-engine/gto'
 import {
   DEFAULT_RULES,
+  JOKER_DRAFT_SECONDS,
   RulesSchema,
+  type Card,
   type Command,
   type Profile,
   type Rules,
   type SevenTwoBounty,
+  type SkillJoker,
   type Snapshot,
+  type SuperTableEventId,
 } from '@deveek/protocol'
+
+export interface PracticeOptions {
+  seats: number
+  mode?: Rules['mode']
+  wildEvents?: boolean
+  sevenTwoBounty?: SevenTwoBounty
+  squidGame?: boolean
+  nextHandSeconds?: Rules['nextHandSeconds']
+}
+
+export interface PracticeDebugSession {
+  setHeroJoker: (joker: SkillJoker) => void
+  resetCooldown: () => void
+  forceSuperEvent: (event?: SuperTableEventId) => void
+  expireDraft: () => void
+  setChips: (seat: number, chips: number) => void
+  eliminateBot: (seat?: number) => void
+  triggerOutcome: (kind: 'win' | 'loss') => void
+  startNextHand: (deck?: Card[]) => void
+  getState: () => {
+    mode: NonNullable<Rules['mode']>
+    wildEvents: boolean
+    phase: Snapshot['phase']
+    hand: number
+    turn: number
+    seats: number
+    aliveBots: number
+    eliminatedBots: number
+    practiceOutcome?: Snapshot['practiceOutcome']
+    joker: Profile['joker']
+    jokerWait: number
+    superEvent?: SuperTableEventId
+    effectLogCount: number
+  }
+}
 
 // Local practice owns only this session. The network transport never receives these commands.
 export function openPractice(
   profile: Profile,
-  seats: number,
+  options: PracticeOptions,
   publish: (s: Snapshot) => void,
   notice: (text: string) => void,
-  sevenTwoBounty: SevenTwoBounty = DEFAULT_RULES.sevenTwoBounty,
-  squidGame: boolean = DEFAULT_RULES.squidGame,
-  nextHandSeconds: Rules['nextHandSeconds'] = DEFAULT_RULES.nextHandSeconds,
 ) {
+  const mode: NonNullable<Rules['mode']> = options.mode === 'skills' ? 'skills' : 'classic'
+  const wildEvents = options.wildEvents ?? DEFAULT_RULES.wildEvents
+  const sevenTwoBounty = options.sevenTwoBounty ?? DEFAULT_RULES.sevenTwoBounty
+  const squidGame = options.squidGame ?? DEFAULT_RULES.squidGame
+  const nextHandSeconds = options.nextHandSeconds ?? DEFAULT_RULES.nextHandSeconds
   const table = new Table(
     RulesSchema.parse({
       ...DEFAULT_RULES,
-      limit: seats,
+      limit: options.seats,
       stack: 2000,
+      mode,
+      wildEvents,
       nextHandSeconds,
       sevenTwoBounty,
       squidGame,
@@ -63,7 +106,8 @@ export function openPractice(
     if (table.phase !== 'result') return undefined
     if (me.chips === 0) return 'loss'
     const bots = table.players.filter((p) => p.bot)
-    return bots.length > 0 && bots.every((b) => b.chips === 0) ? 'win' : undefined
+    const foughtAnyBot = bots.length > 0 || table.eliminatedPlayers.length > 0
+    return foughtAnyBot && bots.every((b) => b.chips === 0) ? 'win' : undefined
   }
 
   function scheduleSocial(actions: BotSocialAction[]) {
@@ -80,7 +124,7 @@ export function openPractice(
 
   function schedule() {
     clearTimeout(nudgeTimer)
-    if ((!table.current && !table.nextHandDelayMs) || paused || closed) return
+    if ((!table.current && !table.nextHandDelayMs && table.phase !== 'draft') || paused || closed) return
     deadline = Date.now() + pending
     timer = window.setTimeout(() => {
       const p = table.current
@@ -88,6 +132,7 @@ export function openPractice(
       const prevHeat = p?.heat
       const wasFolded = p?.folded
       if (table.nextHandDelayMs) table.start()
+      else if (table.phase === 'draft') table.expireDraft()
       else if (p?.bot) playBot(table)
       else if (p) table.timeout()
       if (p && prevHeat !== 'allin' && p.heat === 'allin') scheduleSocial(planAllInReaction(table, p))
@@ -95,7 +140,7 @@ export function openPractice(
       update()
     }, pending)
     const p = table.current
-    if (p && !p.bot && !table.nextHandDelayMs) {
+    if (p && !p.bot && !table.nextHandDelayMs && table.phase !== 'draft') {
       const nudgeDelay = table.revealDelayMs + Math.max(8500, Math.round(table.rules.seconds * 550))
       if (nudgeDelay < pending - 1500) {
         nudgeTimer = window.setTimeout(() => {
@@ -132,7 +177,11 @@ export function openPractice(
       clearTimeout(nudgeTimer)
       scheduled = turn
       deadline = 0
-      pending = nextHand || table.revealDelayMs + (table.current?.bot ? BOT_THINK_MS : table.rules.seconds * 1000)
+      pending =
+        nextHand ||
+        (table.phase === 'draft'
+          ? JOKER_DRAFT_SECONDS * 1000
+          : table.revealDelayMs + (table.current?.bot ? BOT_THINK_MS : table.rules.seconds * 1000))
       schedule()
     }
     publish({
@@ -172,7 +221,9 @@ export function openPractice(
   }
 
   function gtoPosition(): GtoPosition | undefined {
-    if (closed || table.idle || table.current !== me || me.cards.length !== 2) return undefined
+    if (closed || table.idle || table.rules.mode === 'skills' || table.current !== me || me.cards.length !== 2) {
+      return undefined
+    }
     return table.gtoPosition()
   }
 
@@ -217,14 +268,146 @@ export function openPractice(
   table.start()
   update()
   document.addEventListener('visibilitychange', syncPause)
+  const debugSession: PracticeDebugSession | undefined = import.meta.env.DEV
+    ? {
+        setHeroJoker(joker: SkillJoker) {
+          if (closed) return
+          if (table.phase === 'draft') table.expireDraft()
+          me.joker = joker
+          me.jokerWait = 0
+          update()
+        },
+        resetCooldown() {
+          if (closed) return
+          me.jokerWait = 0
+          update()
+        },
+        forceSuperEvent(event?: SuperTableEventId) {
+          if (closed) return
+          table.setForcedSuperEvent(event)
+          update()
+        },
+        expireDraft() {
+          if (closed || table.phase !== 'draft') return
+          table.expireDraft()
+          update()
+        },
+        setChips(seat: number, chips: number) {
+          if (closed) return
+          const target = table.players.find((q) => q.seat === seat)
+          if (!target) return
+          target.chips = Math.max(0, Math.trunc(chips))
+          clearTimeout(timer)
+          clearTimeout(nudgeTimer)
+          scheduled = -1
+          update()
+        },
+        eliminateBot(seat?: number) {
+          if (closed) return
+          if (table.phase === 'draft') table.expireDraft()
+          if (table.phase === 'waiting') table.start()
+          const target =
+            seat !== undefined
+              ? table.players.find((q) => q.seat === seat && q.bot && q.chips > 0)
+              : table.players.find((q) => q.bot && q.chips > 0)
+          if (!target) return
+          for (let guard = 0; guard < 64 && !table.idle && table.current; guard++) {
+            const cur = table.current
+            const ch = table.choices()
+            if (cur === me) {
+              table.move(cur.seat, ch.call ? { type: 'call' } : { type: 'check' })
+            } else {
+              try {
+                table.move(cur.seat, { type: 'fold' })
+              } catch {
+                table.move(cur.seat, ch.call ? { type: 'call' } : { type: 'check' })
+              }
+            }
+          }
+          if (target.chips > 0) {
+            me.chips += target.chips
+            target.chips = 0
+          }
+          clearTimeout(timer)
+          clearTimeout(nudgeTimer)
+          scheduled = -1
+          update()
+        },
+        triggerOutcome(kind: 'win' | 'loss') {
+          if (closed) return
+          if (table.phase === 'draft') table.expireDraft()
+          if (table.phase === 'waiting') table.start()
+          for (let guard = 0; guard < 64 && !table.idle && table.current; guard++) {
+            const cur = table.current
+            const ch = table.choices()
+            const preferFold = kind === 'win' ? cur.bot : cur === me
+            if (preferFold) {
+              try {
+                table.move(cur.seat, { type: 'fold' })
+              } catch {
+                table.move(cur.seat, ch.call ? { type: 'call' } : { type: 'check' })
+              }
+            } else {
+              table.move(cur.seat, ch.call ? { type: 'call' } : { type: 'check' })
+            }
+          }
+          if (kind === 'win') {
+            for (const bot of table.players) {
+              if (!bot.bot || bot.chips <= 0) continue
+              me.chips += bot.chips
+              bot.chips = 0
+            }
+            if (me.chips === 0) me.chips = table.rules.stack
+          } else {
+            const recipient = table.players.find((q) => q.bot && q.chips > 0) ?? table.players.find((q) => q.bot)
+            if (recipient && me.chips > 0) {
+              recipient.chips += me.chips
+            }
+            me.chips = 0
+          }
+          clearTimeout(timer)
+          clearTimeout(nudgeTimer)
+          scheduled = -1
+          update()
+        },
+        startNextHand(deck?: Card[]) {
+          if (closed || !table.idle) return
+          clearTimeout(timer)
+          clearTimeout(nudgeTimer)
+          scheduled = -1
+          table.start(deck)
+          update()
+        },
+        getState() {
+          return {
+            mode: table.rules.mode ?? 'classic',
+            wildEvents: table.rules.wildEvents,
+            phase: table.phase,
+            hand: table.hand,
+            turn: table.turn,
+            seats: table.players.length,
+            aliveBots: table.players.filter((p) => p.bot && p.chips > 0).length,
+            eliminatedBots: table.eliminatedPlayers.length,
+            practiceOutcome: outcome(),
+            joker: me.joker,
+            jokerWait: me.jokerWait,
+            superEvent: table.activeSuperEvent,
+            effectLogCount: table.effectLogForSeat(me.seat).length,
+          }
+        },
+      }
+    : undefined
   return {
     send,
     gtoPosition,
     setCoachPaused,
-    config() {
+    debugSession,
+    config(): { profile: Profile } & Required<PracticeOptions> {
       return {
         profile,
-        seats: Math.max(2, Math.min(table.rules.limit, table.players.length)),
+        seats: Math.max(2, Math.min(table.rules.limit, table.players.length + table.eliminatedPlayers.length)),
+        mode: table.rules.mode ?? 'classic',
+        wildEvents: table.rules.wildEvents,
         nextHandSeconds: table.rules.nextHandSeconds,
         sevenTwoBounty: table.rules.sevenTwoBounty,
         squidGame: table.rules.squidGame,

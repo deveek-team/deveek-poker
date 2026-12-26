@@ -1,5 +1,5 @@
 import { Activity, LogOut, WifiOff } from 'lucide-react'
-import { EMPTY_ROOM_MINUTES } from '@deveek/protocol'
+import { EMPTY_ROOM_MINUTES, SUPER_TABLE_EVENTS } from '@deveek/protocol'
 import { Modal } from './common'
 import type { Network } from './network'
 import type { ChallengeDebugApi } from './useChallenge'
@@ -28,8 +28,10 @@ export function Leave({ close, leave, away, practice, challenge }: {
 }
 
 export function Diagnostics({ net, challengeDebug }: { net: Network; challengeDebug?: ChallengeDebugApi }) {
-  const { view: v, send, drop } = net
+  const { view: v, send, drop, practiceDebug } = net
   const chRun = challengeDebug?.getRun()
+  const isPractice = Boolean(v && !v.code && !v.challenge)
+  const isSuperPractice = Boolean(isPractice && v?.rules.mode === 'skills')
   return (
     <details className="debug">
       <summary>
@@ -40,6 +42,7 @@ export function Diagnostics({ net, challengeDebug }: { net: Network; challengeDe
           {
             status: net.status,
             room: v?.code,
+            mode: v?.rules.mode,
             seat: v?.me,
             turn: v?.turn,
             phase: v?.phase,
@@ -66,10 +69,44 @@ export function Diagnostics({ net, challengeDebug }: { net: Network; challengeDe
       {v && (
         <>
           <button onClick={() => send({ op: 'sync' })}>同步快照</button>
-          {v.code&&<button onClick={drop}>
-            <WifiOff />
-            模拟断线
-          </button>}
+          {v.code && (
+            <button onClick={drop}>
+              <WifiOff />
+              模拟断线
+            </button>
+          )}
+        </>
+      )}
+      {practiceDebug && (
+        <>
+          {!v && (
+            <button onClick={() => void practiceDebug.start({ mode: 'skills', seats: 4 })}>直开超级练习</button>
+          )}
+          {isSuperPractice && v?.phase === 'draft' && (
+            <button onClick={() => practiceDebug.expireDraft()}>超时选牌</button>
+          )}
+          {isPractice && v?.phase !== 'draft' && !v?.practiceOutcome && (
+            <>
+              <button onClick={() => practiceDebug.eliminateBot()}>淘汰1位陪练</button>
+              <button onClick={() => practiceDebug.triggerOutcome('win')}>直达清台胜利</button>
+              <button onClick={() => practiceDebug.triggerOutcome('loss')}>直达输光失败</button>
+            </>
+          )}
+          {isSuperPractice && v?.phase !== 'draft' && (
+            <>
+              <button onClick={() => practiceDebug.resetCooldown()}>练习清零冷却</button>
+              <button
+                onClick={() => {
+                  const cur = practiceDebug.getState().superEvent
+                  const idx = SUPER_TABLE_EVENTS.findIndex((e) => e.id === cur)
+                  const next = SUPER_TABLE_EVENTS[(idx + 1) % SUPER_TABLE_EVENTS.length]
+                  practiceDebug.forceSuperEvent(next.id)
+                }}
+              >
+                下局超级异象
+              </button>
+            </>
+          )}
         </>
       )}
       {challengeDebug && (

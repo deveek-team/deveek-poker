@@ -1,4 +1,4 @@
-import { JOKER_RECOVERY, JOKER_SKILLS, jokerOf, type Card, type ChallengeCardTag } from '@deveek/protocol'
+import { JOKER_SKILLS, jokerOf, type Card, type ChallengeCardTag } from '@deveek/protocol'
 import { Avatar, Face, Modal, Timer } from './common'
 import { useCountdownWarning } from './countdown'
 import type { Send } from './Seats'
@@ -33,20 +33,22 @@ export function JokerDraft({ v, send, pending = emptyPending }: {
               data-pending={chosen || undefined}
               data-slow={(chosen && pending.slow('draft', id)) || undefined}
               aria-label={'选择 ' + card.name}
-              aria-description={`${skill.name}。${skill.text}`}
+              aria-description={`${skill.name}（${skill.tag}，${skill.cooldown}手恢复）。${skill.text}`}
               onClick={() => send({ op: 'selectJoker', turn: v.turn, joker: id })}
               {...tipEvents(() => buildSkillJokerTip(id, { inDraft: true }), 'right')}
             >
               <Avatar id={id} />
               <span>
                 <b>{card.name}</b>
-                <strong>{skill.name}</strong>
+                <strong>
+                  {skill.name} · {skill.tag} · {skill.cooldown}手
+                </strong>
                 <span>{skill.text}</span>
               </span>
             </button>
           )
         })}
-        <p className="joker-draft-note">本房间沿用 · 用后第 {JOKER_RECOVERY} 手恢复</p>
+        <p className="joker-draft-note">{v.code ? '本房间沿用' : '本局沿用'} · 快技 2 手 / 绝技 3 手恢复</p>
       </div>
     </Modal>
   )

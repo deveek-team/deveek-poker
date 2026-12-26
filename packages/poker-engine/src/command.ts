@@ -100,17 +100,25 @@ export function execute(
       ensure(t.phase === 'waiting', '请返回房间设置')
       t.setSquidGame(cmd.enabled)
       break
+    case 'setWildEvents':
+      ensure(t.phase === 'waiting', '请返回房间设置')
+      t.rules = { ...t.rules, wildEvents: cmd.enabled }
+      break
     case 'lobby':
       t.lobby()
       break
     case 'addBot': {
       ensure(t.phase === 'waiting', '请返回房间准备')
       const order = botProfiles ?? practiceBotOrder()
+      const takenNow = (name: string, joker: string) =>
+        t.players.some((q) => usernameKey(q.name) === usernameKey(name) || q.joker === joker)
+      const takenEver = (name: string, joker: string) =>
+        takenNow(name, joker) ||
+        t.eliminatedPlayers.some((q) => usernameKey(q.name) === usernameKey(name) || q.joker === joker)
       const profile =
-        order.find(
-          ({ name, joker }) =>
-            !t.players.some((q) => usernameKey(q.name) === usernameKey(name) || q.joker === joker),
-        ) ?? order.find(({ name }) => !t.players.some((q) => usernameKey(q.name) === usernameKey(name)))
+        order.find(({ name, joker }) => !takenEver(name, joker)) ??
+        order.find(({ name, joker }) => !takenNow(name, joker)) ??
+        order.find(({ name }) => !t.players.some((q) => usernameKey(q.name) === usernameKey(name)))
       ensure(profile, '房间已满')
       t.add({ name: profile.name, joker: profile.joker }, true)
       break

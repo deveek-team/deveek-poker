@@ -3209,7 +3209,7 @@ export function createLiveStageTable(
 
   const buildActiveSkills = (): ChallengeActiveOption[] => {
     const canActNow = !table.idle && table.current === human && !pendingSkill
-    const postflop = table.phase !== 'preflop' && table.board.length >= 1
+    const postflop = table.phase !== 'preflop'
     const liveEnemies = table.players.filter((q) => q.bot && !q.folded && q.cards.length >= 1)
     const hiddenEnemies = liveEnemies.filter((q) => q.shown.length < q.cards.length)
     const ableEnemies = liveEnemies.filter((q) => q.chips > 0)
@@ -3224,8 +3224,8 @@ export function createLiveStageTable(
       else if (sj.wait > 0) disabledReason = `冷却中（剩 ${sj.wait} 手）`
       else if (sk.postflopOnly && !postflop && !(sk.skillId === 'hook_enemy_skill' && sj.level >= 2)) {
         disabledReason = '翻牌后可用'
-      } else if (sk.skillId === 'pyro_burn_skill' && table.board.length <= 2) {
-        disabledReason = '桌面至少保留 2 张公牌'
+      } else if ((sk.needsTarget === 'board' || sk.needsTarget === 'holeAndBoard') && table.board.length < 1) {
+        disabledReason = '桌面已无公牌'
       } else if (sk.skillId === 'moon_scry' && table.phase !== 'flop' && table.phase !== 'turn') {
         disabledReason = '翻牌或转牌阶段可用'
       } else if (sk.skillId === 'skip_street_skill' && sj.level < 2 && table.phase !== 'turn') {
@@ -3400,7 +3400,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'skill',
             title: spec.name,
-            detail: `彻底烧毁公牌 ${cardText(old)}（不补牌，公牌减至 ${table.board.length} 张）${chargeNote}`,
+            detail: `彻底烧毁公牌 ${cardText(old)}（桌面余 ${table.board.length} 张）${chargeNote}`,
             delta: `烧 ${cardText(old)}`,
             tone: 'gold',
           })
@@ -3844,8 +3844,8 @@ export function createLiveStageTable(
           break
         }
         case 'burn_board': {
-          if (table.phase === 'preflop' || table.board.length < 1) return '翻牌后才可使用焚牌火柴'
-          if (table.board.length <= 2) return '桌面至少保留 2 张公牌'
+          if (table.phase === 'preflop') return '翻牌后才可使用焚牌火柴'
+          if (table.board.length < 1) return '桌面已无公牌可烧'
           const bIdx =
             target !== undefined && /^\d+$/.test(String(target))
               ? Math.max(0, Math.min(table.board.length - 1, Number(target)))
@@ -3854,7 +3854,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'item',
             title: spec.name,
-            detail: `彻底烧毁公牌 ${cardText(old)}（不补牌，公牌减至 ${table.board.length} 张）`,
+            detail: `彻底烧毁公牌 ${cardText(old)}（桌面余 ${table.board.length} 张）`,
             delta: `烧 ${cardText(old)}`,
             tone: 'info',
           })

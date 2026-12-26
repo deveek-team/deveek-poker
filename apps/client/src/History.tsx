@@ -87,7 +87,38 @@ export function Leaderboard({ name, close }: { name: string; close: () => void }
 
 function Standings({ v }: { v: Snapshot }) {
   const settled = v.phase === 'result'
-  const players = [...v.players].sort((a, b) => b.sessionNet - a.sessionNet || a.seat - b.seat)
+  const rows = [
+    ...v.players.map((p) => ({
+      id: p.id,
+      seat: p.seat,
+      name: p.name,
+      joker: p.joker,
+      handsPlayed: p.handsPlayed,
+      chips: p.chips,
+      sessionNet: p.sessionNet,
+      invested: p.invested,
+      net: p.net,
+      status: p.status,
+      badge: p.eliminated ? '已淘汰' : !p.online ? '离线' : p.away ? '暂离' : undefined,
+      isMe: p.seat === v.me,
+      removed: false,
+    })),
+    ...(v.eliminatedPlayers ?? []).map((p) => ({
+      id: p.id,
+      seat: p.seat,
+      name: p.name,
+      joker: p.joker,
+      handsPlayed: p.handsPlayed,
+      chips: 0,
+      sessionNet: p.sessionNet,
+      invested: 0,
+      net: 0,
+      status: 'waiting' as const,
+      badge: '已淘汰',
+      isMe: false,
+      removed: true,
+    })),
+  ].sort((a, b) => Number(a.removed) - Number(b.removed) || b.sessionNet - a.sessionNet || a.seat - b.seat)
   return (
     <>
       <div className="records-scroll">
@@ -102,18 +133,18 @@ function Standings({ v }: { v: Snapshot }) {
             </tr>
           </thead>
           <tbody>
-            {players.map((p) => (
-              <tr key={p.id} className={p.seat === v.me ? 'is-me' : ''}>
+            {rows.map((p) => (
+              <tr key={p.id} className={p.isMe ? 'is-me' : ''}>
                 <th scope="row">
                   <span className="bet-identity">
                     <Avatar id={p.joker} />
-                    <span>{p.name}{p.seat === v.me && ' · 我'}</span>
-                    {(!p.online || p.away) && <small>{p.online ? '暂离' : '离线'}</small>}
+                    <span>{p.name}{p.isMe && ' · 我'}</span>
+                    {p.badge && <small>{p.badge}</small>}
                   </span>
                 </th>
                 <td>{p.handsPlayed ?? '—'}</td>
                 <td>{fmt(p.chips)}</td>
-                <td>{p.status === 'waiting' ? '—' : settled ? <Net value={p.net} /> : fmt(p.invested)}</td>
+                <td>{p.removed || p.status === 'waiting' ? '—' : settled ? <Net value={p.net} /> : fmt(p.invested)}</td>
                 <td><Net value={p.sessionNet} /></td>
               </tr>
             ))}

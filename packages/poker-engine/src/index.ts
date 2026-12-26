@@ -14,19 +14,20 @@ import {
   EMOTE_MS,
   HAND_NAMES,
   HISTORY_LIMIT,
-  JOKER_RECOVERY,
   JOKER_SKILLS,
   MAX_ACTIVE_THROWS,
   RANKS,
   SKILL_JOKERS,
   STREETS,
   SUITS,
+  SUPER_EVENT_INTERVAL,
+  SUPER_TABLE_EVENTS,
   THROW_COOLDOWN_MS,
   THROW_MS,
   WILD_CARD,
   isSevenTwo,
   isWildCard,
-  rankLabel,
+  jokerCooldown,
   type BoardCardPeek,
   type BoardRevealStyle,
   type BountyAward,
@@ -35,6 +36,7 @@ import {
   type EffectLogEntry,
   type EffectLogPhase,
   type EffectLogSource,
+  type EliminatedPlayer,
   type Emote,
   type HandHighlight,
   type ItemThrow,
@@ -50,6 +52,9 @@ import {
   type SquidDebtItem,
   type SquidRepayment,
   type SquidSettlement,
+  type SuperHandState,
+  type SuperSkillTarget,
+  type SuperTableEventId,
   type ThrowItem,
   type Move,
   type Choices,
@@ -65,8 +70,8 @@ import {
   type Street,
   type Summary,
 } from '@deveek/protocol'
-import { distribute, label, potLayers, scoreCards, scoreCategory, shuffled, solve } from './cards'
-import { distributeWithMods, evaluateChallengeHand, hasActiveHandMods } from './challenge-eval'
+import { cardIndexOf, distribute, label, potLayers, scoreCards, scoreCategory, shuffled, solve } from './cards'
+import { distributeBySeatMods, distributeWithMods, evaluateChallengeHand, hasActiveHandMods } from './challenge-eval'
 import { bettingChoices, owesAction, uncalled } from './betting'
 import { computeRunoutEquity, detectHighlight } from './equity'
 import type { BotPosition, RangeAction, Responses } from './bot-ranges'
@@ -74,13 +79,11 @@ import type { GtoPosition } from './gto'
 import {
   cardKnownRead,
   cardText,
-  forecastRankRead,
   forecastRead,
   handCompareReads,
-  handTierRead,
-  highRankRead,
   jokerOffer,
-  rankPresenceRead,
+  recolorCardSuit,
+  shiftCardRank,
   skillFor,
   type Read,
 } from './jokers'
@@ -96,6 +99,7 @@ const newHand = () => ({
   heldGifts: 0,
   bet: 0,
   invested: 0,
+  arcadeRefunded: 0,
   heat: undefined as PlayerView['heat'],
   folded: false,
   last: '',
@@ -116,6 +120,7 @@ export function player(seat: number, profile: Profile, chips: number, bot = fals
     handsPlayed: 0, sessionNet: 0, winStreak: 0, tiltHands: 0,
     squids: 0,
     squidDebts: new Map<number, number>(),
+    stashedCard: undefined as Card | undefined,
     emote: undefined as PlayerEmote | undefined, chat: undefined as PlayerChat | undefined,
   }
 }
@@ -197,6 +202,7 @@ interface InternalEffectLogEntry extends Omit<EffectLogInput, 'hand' | 'phase'> 
 
 export interface TableOptions {
   noRebuy?: boolean
+  removeEliminatedBots?: boolean
   challenge?: ChallengeEngineHooks
 }
 const live = (p: Player) => p.cards.length > 0 && !p.folded
@@ -232,6 +238,8 @@ export class Table {
   private nextPlayerId = 0
   private deck: Card[] = []
   private showdown = false
+  private reachedFlop = false
+  private reachedTurn = false
   private reachedRiver = false
   private draft?: {
     previous: 'waiting' | 'result'
@@ -240,12 +248,22 @@ export class Table {
     picks: Map<Player, SkillJoker>
     deck: Card[]
   }
-  private swapped = false
   private streetFrozen = false
   private streetFrozenExceptSeat?: number
-  private hookedTarget?: { seat: number; phase: Phase; maxCall?: number }
-  private pendingSkill?: { seat: number; id: 'moon' | 'sakura' | 'heart'; card: Card }
+  private hookedTarget?: { seat: number; phase: Phase; maxCall?: number; betCap?: number }
+  private pendingSkill?: { seat: number; id: 'moon'; cards: Card[] }
   private challenge?: { from: Player; to?: Player; type: 'call' | 'dare' | 'taunt'; bet?: number }
+  private superTableEvent?: SuperTableEventId
+  private lastSuperEvent?: SuperTableEventId
+  private superLowball = false
+  private superDualRiver = false
+  private superDualRiverSource?: 'skill' | 'event'
+  private superAllShortMade = false
+  private superExtraFlop = 0
+  private superShortMadeSeats = new Set<number>()
+  private superExclusiveCards = new Map<number, Card>()
+  private superInsuredSeats = new Set<number>()
+  private forcedSuperEvent?: SuperTableEventId
   private jokerNotice?: string
   private itemThrows: ItemThrow[] = []
   private nextThrowId = 1
@@ -269,6 +287,8 @@ export class Table {
   private effectLogs: InternalEffectLogEntry[] = []
   private nextEffectLogId = 1
   readonly noRebuy: boolean
+  readonly removeEliminatedBots: boolean
+  readonly eliminatedPlayers: EliminatedPlayer[] = []
   private readonly challengeHooks?: ChallengeEngineHooks
   private liveBig?: number
   private antePaidTotal = 0
@@ -282,6 +302,7 @@ export class Table {
   private solvedCache = new Map<string, { rank: string; best: Card[] }>()
   constructor(public rules: Rules, options: TableOptions = {}) {
     this.noRebuy = Boolean(options.noRebuy)
+    this.removeEliminatedBots = Boolean(options.removeEliminatedBots ?? (this.noRebuy && !options.challenge))
     this.challengeHooks = options.challenge
   }
 
@@ -416,7 +437,7 @@ export class Table {
     const id = overrideId ?? (p.joker as SkillJoker)
     p.jokerWait = p.bot && this.challengeHooks?.botRecovery !== undefined
       ? this.challengeHooks.botRecovery
-      : JOKER_RECOVERY
+      : jokerCooldown(id)
     this.announce(p, JOKER_SKILLS[id].name + (result ? ' · ' + result : ''))
   }
   private reveal(p: Player, card: Card) {
@@ -442,13 +463,31 @@ export class Table {
     this.reads = this.reads.filter((r) => !r.boardDependent && (!forecast || r.forecastTarget !== forecast))
   }
   private handPublic(p: Player) {
-    return p.shown.length === 2 || (this.showdown && live(p))
+    return (p.cards.length > 0 && p.shown.length >= p.cards.length) || (this.showdown && live(p))
+  }
+  setForcedSuperEvent(event?: SuperTableEventId) {
+    this.forcedSuperEvent = event
+  }
+  get activeSuperEvent() {
+    return this.superTableEvent
+  }
+  superModsForSeat(seat: number): ChallengeHandMods | undefined {
+    if (this.rules.mode !== 'skills' || this.challengeHooks) return undefined
+    const shortMade = this.superAllShortMade || this.superShortMadeSeats.has(seat)
+    const exclusive = this.superExclusiveCards.get(seat)
+    if (!shortMade && !exclusive && !this.superLowball) return { superHands: true }
+    return {
+      superHands: true,
+      ...(shortMade ? { fourFlush: true, fourStraight: true } : {}),
+      ...(exclusive ? { exclusiveBoard: [exclusive] } : {}),
+      ...(this.superLowball ? { invertShowdown: true } : {}),
+    }
   }
   private inActiveStreet() {
     return this.phase === 'preflop' || this.phase === 'flop' || this.phase === 'turn' || this.phase === 'river'
   }
   private hasPeekAccess(viewer: Player | undefined, owner: Player) {
-    if (!viewer || viewer === owner || owner.cards.length !== 2) return false
+    if (!viewer || viewer === owner || owner.cards.length < 2) return false
     if (viewer.bot || live(viewer)) return false
     return Boolean(this.peekAllowed.get(owner.id)?.has(viewer.id))
   }
@@ -653,7 +692,7 @@ export class Table {
       delta: `+${total}筹`,
       tone: 'gold',
     })
-    for (const q of newlyBusted) this.record(`${q.name} · 筹码归零，淘汰出局`)
+    this.logEliminations(newlyBusted)
     const latest = this.history[0]
     if (latest && latest.hand === this.hand) {
       latest.bounty = this.bounty
@@ -668,25 +707,36 @@ export class Table {
     return true
   }
   showHand(p: Player) {
-    ensure(this.phase !== 'draft' && p.cards.length === 2, '当前没有可展示的手牌')
+    ensure(this.phase !== 'draft' && p.cards.length >= 2, '当前没有可展示的手牌')
     if (p.voluntaryShown && this.handPublic(p)) return false
     p.shown = p.cards.slice()
     p.voluntaryShown = true
     this.record(p.name + ' · 亮牌 ' + p.shown.map(cardText).join(' '))
     return this.awardSevenTwo(p)
   }
+  private actionStreet(): number {
+    if (this.phase === 'preflop') return 0
+    if (this.phase === 'flop') return 3
+    if (this.phase === 'turn') return 4
+    if (this.phase === 'river') return 5
+    return this.board.length
+  }
+
   private futureBoardCard(slot: number): Card | undefined {
     if (this.reachedRiver || this.phase === 'river') return undefined
     if (slot < this.board.length || slot < 0 || slot > 4) return undefined
     let idx: number
-    if (this.board.length === 0) {
+    if (!this.reachedFlop) {
       idx = slot < 3 ? slot + 1 : slot === 3 ? 5 : 7
-    } else if (this.board.length === 3) {
-      idx = slot === 3 ? 1 : 3
-    } else if (this.board.length === 4) {
-      idx = 1
+    } else if (!this.reachedTurn) {
+      const offset = slot - this.board.length
+      if (offset === 0) idx = 1
+      else if (offset === 1) idx = 3
+      else return undefined
     } else {
-      return undefined
+      const offset = slot - this.board.length
+      if (offset === 0) idx = 1
+      else return undefined
     }
     return this.deck[idx]
   }
@@ -883,6 +933,7 @@ export class Table {
     p.online = false
     p.left = true
     p.squids = 0
+    p.stashedCard = undefined
     p.emote = undefined
     p.chat = undefined
     this.peekPending = this.peekPending.filter((r) => r.fromId !== p.id && r.toId !== p.id)
@@ -914,11 +965,61 @@ export class Table {
     const index = this.players.indexOf(p)
     if (index !== -1) this.players.splice(index, 1)
   }
+  private recordEliminatedBot(p: Player) {
+    if (!this.eliminatedPlayers.some((q) => q.id === p.id)) {
+      this.eliminatedPlayers.push({
+        id: p.id,
+        name: p.name,
+        joker: p.joker,
+        seat: p.seat,
+        hand: this.hand,
+        handsPlayed: p.handsPlayed,
+        sessionNet: p.sessionNet,
+      })
+    }
+    Object.assign(p, newHand())
+    p.squids = 0
+    p.squidDebts.clear()
+    p.stashedCard = undefined
+    p.emote = undefined
+    p.chat = undefined
+    this.peekAlways.delete(p.id)
+    for (const viewers of this.peekAlways.values()) viewers.delete(p.id)
+    this.lastThrowAt.delete(p.id)
+  }
+  private logEliminations(busted: Player[]) {
+    if (!busted.length) return
+    const remainingBots = this.players.filter((q) => q.bot && !q.left && q.chips + q.heldGifts > 0).length
+    for (const p of busted) {
+      this.record(`${p.name} · 筹码归零，淘汰出局`)
+      this.logEffect({
+        phase: 'showdown',
+        source: 'rule',
+        title: '淘汰出局',
+        actor: p.name,
+        detail: p.bot
+          ? remainingBots > 0
+            ? this.removeEliminatedBots
+              ? `筹码归零被淘汰，下一手离桌（剩余 ${remainingBots} 位陪练）`
+              : `筹码归零被淘汰（剩余 ${remainingBots} 位陪练）`
+            : '最后一位陪练筹码归零，全场清台！'
+          : '筹码归零，本局挑战结束',
+        delta: p.bot ? (remainingBots > 0 ? `剩${remainingBots}位` : '清台') : '出局',
+        tone: p.bot ? 'gold' : 'bad',
+      })
+    }
+  }
   lobby() {
     ensure(this.idle, '本手还未结束')
     for (const p of [...this.players]) {
-      if (p.left) this.remove(p)
-      else Object.assign(p, newHand())
+      if (p.left) {
+        this.remove(p)
+      } else if (this.removeEliminatedBots && p.bot && p.chips + p.heldGifts === 0) {
+        this.recordEliminatedBot(p)
+        this.remove(p)
+      } else {
+        Object.assign(p, newHand())
+      }
     }
     this.phase = 'waiting'
     this.board = []
@@ -929,6 +1030,8 @@ export class Table {
     this.reads = []
     this.publicDead = []
     this.showdown = false
+    this.reachedFlop = false
+    this.reachedTurn = false
     this.reachedRiver = false
     this.bet = 0
     this.small = this.big = -1
@@ -938,7 +1041,15 @@ export class Table {
     this.streetFrozen = false
     this.streetFrozenExceptSeat = undefined
     this.hookedTarget = undefined
-    this.swapped = false
+    this.superTableEvent = undefined
+    this.superLowball = false
+    this.superDualRiver = false
+    this.superDualRiverSource = undefined
+    this.superAllShortMade = false
+    this.superExtraFlop = 0
+    this.superShortMadeSeats.clear()
+    this.superExclusiveCards.clear()
+    this.superInsuredSeats.clear()
     this.boardPeeks.clear()
     this.bounty = undefined
     this.runoutEquity = undefined
@@ -1014,6 +1125,11 @@ export class Table {
     const pool = this.hand > 1 ? BOARD_REVEAL_STYLES.filter((s) => s !== this.revealStyle) : BOARD_REVEAL_STYLES
     this.revealStyle = pool[Math.floor(Math.random() * pool.length)]
     this.phase = 'preflop'
+    if (this.noRebuy) {
+      for (const p of this.players) {
+        if (p.chips <= 0) p.stashedCard = undefined
+      }
+    }
     const floor = botRebuyFloor({ stack: this.rules.stack, big: this.currentBig as Rules['big'] })
     for (const p of participants) {
       if (!this.noRebuy && p.bot && (p.chips < floor || (p.squidDebts.size > 0 && p.chips < this.rules.stack))) {
@@ -1035,6 +1151,39 @@ export class Table {
     this.small = headsUp ? this.dealer : next(this.dealer).seat
     this.big = next(this.small).seat
     const order = this.after(this.dealer).filter((p) => participants.includes(p))
+    const isSuperRoom = this.rules.mode === 'skills' && !this.challengeHooks
+    let superEventSpec: (typeof SUPER_TABLE_EVENTS)[number] | undefined
+    if (
+      isSuperRoom &&
+      (this.forcedSuperEvent !== undefined ||
+        ((this.rules.wildEvents ?? true) && this.hand > 0 && this.hand % SUPER_EVENT_INTERVAL === 0))
+    ) {
+      const eventPool = this.lastSuperEvent
+        ? SUPER_TABLE_EVENTS.filter((ev) => ev.id !== this.lastSuperEvent)
+        : SUPER_TABLE_EVENTS
+      const eventId =
+        this.forcedSuperEvent ??
+        eventPool[
+          (Math.floor(this.hand / SUPER_EVENT_INTERVAL) - 1 + Math.max(0, cardIndexOf(this.deck[0] ?? '2s'))) %
+            eventPool.length
+        ].id
+      this.forcedSuperEvent = undefined
+      superEventSpec = SUPER_TABLE_EVENTS.find((ev) => ev.id === eventId)
+      if (superEventSpec) {
+        this.superTableEvent = superEventSpec.id
+        this.lastSuperEvent = superEventSpec.id
+        if (superEventSpec.id === 'six_board') this.superExtraFlop = 1
+        if (superEventSpec.id === 'lowball_night') this.superLowball = true
+        if (superEventSpec.id === 'short_made_party') this.superAllShortMade = true
+        if (superEventSpec.id === 'dual_river_night') {
+          this.superDualRiver = true
+          this.superDualRiverSource = 'event'
+        }
+        if (superEventSpec.id === 'full_charge') {
+          for (const p of participants) p.jokerWait = 0
+        }
+      }
+    }
     if (this.challengeHooks?.holeCountFor || this.challengeHooks?.customDealFor) {
       for (const p of order) {
         const count = Math.max(1, Math.min(6, this.challengeHooks.holeCountFor?.(p) ?? 2))
@@ -1044,9 +1193,52 @@ export class Table {
         p.cards.push(...dealt)
       }
     } else {
-      for (let round = 0; round < 2; round++) for (const p of order) p.cards.push(this.deck.shift()!)
+      const baseHoleCount =
+        superEventSpec?.id === 'all_three' && this.deck.length >= order.length * 3 + 10 ? 3 : 2
+      // Deliver Honey's cross-hand stashed cards first (pulling from deck if present to preserve 52-card uniqueness).
+      if (isSuperRoom) {
+        for (const p of order) {
+          if (!p.stashedCard) continue
+          const stashed = p.stashedCard
+          p.stashedCard = undefined
+          const deckIdx = this.deck.indexOf(stashed)
+          if (deckIdx >= 0) this.deck.splice(deckIdx, 1)
+          p.cards.push(stashed)
+          this.logEffect({
+            phase: 'preflop',
+            source: 'skill',
+            title: '袖口藏蜜 · 带入',
+            actor: p.name,
+            detail: '从袖口取出上局暗藏的底牌开局',
+            bySeat: {
+              [p.seat]: {
+                detail: `袖口藏牌生效，开局带入 ${cardText(stashed)}`,
+                delta: cardText(stashed),
+                private: true,
+              },
+            },
+            tone: 'gold',
+          })
+        }
+      }
+      for (let round = 0; round < baseHoleCount; round++) {
+        for (const p of order) {
+          if (p.cards.length <= round) p.cards.push(this.deck.shift()!)
+        }
+      }
     }
     this.record('第 ' + this.hand + ' 手 · 翻牌前')
+    if (superEventSpec) {
+      this.record(`⚡ 超级异象 · ${superEventSpec.name}：${superEventSpec.text}`)
+      this.logEffect({
+        phase: 'preflop',
+        source: 'mutator',
+        title: `超级异象 · ${superEventSpec.name}`,
+        detail: superEventSpec.text,
+        delta: superEventSpec.name,
+        tone: 'gold',
+      })
+    }
     const blind = (seat: number, amount: number, name: string) => {
       const p = participants.find((p) => p.seat === seat)!
       this.pay(p, Math.min(p.chips, amount))
@@ -1056,7 +1248,8 @@ export class Table {
     const bigAmt = this.currentBig
     blind(this.small, Math.max(1, Math.floor(bigAmt / 2)), '小盲')
     blind(this.big, bigAmt, '大盲')
-    const ante = this.challengeHooks?.ante?.() ?? 0
+    const ante =
+      (this.challengeHooks?.ante?.() ?? 0) + (superEventSpec?.id === 'ante_surge' ? 2 * bigAmt : 0)
     if (ante > 0) {
       for (const p of order) {
         const paid = Math.min(p.chips, ante)
@@ -1068,6 +1261,23 @@ export class Table {
         }
       }
       this.record(`全桌底注 · 每人 ${ante}`)
+    }
+    if (superEventSpec?.id === 'open_party') {
+      const revealedParts: string[] = []
+      for (const p of order) {
+        if (!p.cards.length) continue
+        const c = this.randomHidden(p)
+        revealedParts.push(`${p.name} ${this.reveal(p, c)}`)
+      }
+      if (revealedParts.length) {
+        this.logEffect({
+          phase: 'preflop',
+          source: 'mutator',
+          title: '暗牌狂潮',
+          detail: `全员随机公开 1 张底牌：${revealedParts.join('、')}`,
+          tone: 'info',
+        })
+      }
     }
     if (this.challengeHooks?.exposeHumanLowCard) {
       const human = order.find((p) => !p.bot)
@@ -1105,7 +1315,7 @@ export class Table {
   }
   private raiseWeight(p: Player, to: number, canOpen: boolean) {
     const size = (to - this.bet) / (this.amount + to - p.bet)
-    if (this.board.length || to !== p.chips + p.bet || to <= 12 * this.currentBig)
+    if (this.phase !== 'preflop' || to !== p.chips + p.bet || to <= 12 * this.currentBig)
       return (0.5 + size) * (canOpen && this.frequentOpener(p) ? 0.5 : 1)
 
     // A deep shove initially represents a strong range. Repeated shoves
@@ -1133,6 +1343,7 @@ export class Table {
     return {
       players,
       actor: players.findIndex((p) => p.seat === this.actor),
+      phase: this.phase,
       board: this.board.slice(),
       deadCards: this.publicDead.filter((c) => !isWildCard(c)),
       cards: this.current!.cards.slice(),
@@ -1145,6 +1356,9 @@ export class Table {
       frozen: (this.streetFrozen && this.streetFrozenExceptSeat !== this.current?.seat) || undefined,
       forbidCall: this.current ? this.isNoCall(this.current) || undefined : undefined,
       mustBetSeat: this.challenge?.type === 'taunt' ? this.challenge.to?.seat : undefined,
+      hooked: this.current ? this.isHooked(this.current) || undefined : undefined,
+      lowball: this.superLowball || undefined,
+      superMods: this.current ? this.superModsForSeat(this.current.seat) : undefined,
     }
   }
   gtoPosition(): GtoPosition {
@@ -1179,12 +1393,13 @@ export class Table {
     return this.after(p.seat).find((q) => q !== p && live(q))
   }
   private lastBettor(p: Player) {
-    const action = this.rangeActions.findLast((a) => a.raise && a.street === this.board.length)
+    const street = this.actionStreet()
+    const action = this.rangeActions.findLast((a) => a.raise && a.street === street)
     if (!action) return undefined
     return this.players.find((q) => q.seat === action.seat && q !== p && live(q))
   }
   private hasDeck() {
-    const reserved = this.phase === 'preflop' ? 10 : this.phase === 'flop' ? 9 : 4
+    const reserved = this.phase === 'preflop' ? 12 : this.phase === 'flop' ? 10 : 5
     return this.deck.length >= reserved
   }
   private isLuluCall(p: Player) {
@@ -1192,7 +1407,7 @@ export class Table {
       this.challenge?.type === 'call' &&
       this.challenge.bet === this.bet &&
       this.challenge.from !== p &&
-      p.shown.length < 2
+      p.shown.length < p.cards.length
     )
   }
   private isNoCall(p: Player) {
@@ -1201,8 +1416,17 @@ export class Table {
     const { call, canRaise } = this.choices()
     return call > 0 && call < p.chips && canRaise
   }
+  private superTargets(p: Player, filter?: (q: Player) => boolean): SuperSkillTarget[] {
+    const ordered = this.after(p.seat).filter((q) => q !== p && live(q) && (!filter || filter(q)))
+    const bettor = this.lastBettor(p)
+    if (bettor && ordered.includes(bettor)) {
+      ordered.splice(ordered.indexOf(bettor), 1)
+      ordered.unshift(bettor)
+    }
+    return ordered.map((q) => ({ seat: q.seat, name: q.name, joker: q.joker, chips: q.chips }))
+  }
   private buildSkillContext(p: Player) {
-    const { call, minTo, canRaise } = this.choices()
+    const { call, minTo, maxTo, canRaise } = this.choices()
     const ablePlayers = this.players.filter(able)
     const ableOthers = ablePlayers.filter((q) => q !== p)
     return {
@@ -1212,18 +1436,29 @@ export class Table {
       board: this.board,
       other: this.opponent(p),
       bettor: this.lastBettor(p),
+      targets: this.superTargets(p),
+      ableTargets: this.superTargets(p, (q) => able(q)),
+      hiddenTargets: this.superTargets(p, (q) => q.shown.length < q.cards.length),
       chips: p.chips,
+      invested: p.invested,
+      pot: this.amount,
       maxOtherChips: ableOthers.reduce((m, q) => Math.max(m, q.chips), 0),
       minAbleChips: ablePlayers.length >= 2 ? Math.min(...ablePlayers.map((q) => q.chips)) : 0,
       big: this.currentBig,
       bet: this.bet,
       call,
       minTo,
+      maxTo,
       canRaise,
       unacted: ablePlayers.every((q) => q.actedAt < 0),
       hasUnactedOpponent: ableOthers.some((q) => q.actedAt < 0),
-      swapped: this.swapped,
       hasDeck: this.hasDeck(),
+      hasExclusive: this.superExclusiveCards.has(p.seat),
+      hasShortMade: this.superAllShortMade || this.superShortMadeSeats.has(p.seat),
+      hasStashed: Boolean(p.stashedCard),
+      lowball: this.superLowball,
+      dualRiver: this.superDualRiver,
+      insured: this.superInsuredSeats.has(p.seat),
     }
   }
   private availableSkill(p: Player): Snapshot['skill'] {
@@ -1234,105 +1469,46 @@ export class Table {
   private resolvePending(p: Player, choice?: string) {
     const pending = this.pendingSkill!
     ensure(pending.seat === p.seat, '当前无法发动技能')
-    if (pending.id === 'moon') {
-      ensure(choice === 'keep' || choice === 'burn', '请选择保留或烧掉')
-      this.pendingSkill = undefined
-      const targetStreet = this.phase === 'flop' ? 'turn' : 'river'
-      const streetName = targetStreet === 'turn' ? '转牌' : '河牌'
-      if (choice === 'keep') {
-        this.reads.push(forecastRead(p.seat, this.board.length, targetStreet, pending.card))
-        p.jokerPrivate = '占月 · ' + streetName + '是 ' + cardText(pending.card) + '（已保留）'
-        this.announce(p, '占月 · 保留了下一张公共牌')
-        this.logEffect({
-          source: 'skill',
-          title: '占月',
-          actor: p.name,
-          detail: `偷看了下一张${streetName}并保留`,
-          bySeat: {
-            [p.seat]: {
-              detail: `偷看${streetName}为 ${cardText(pending.card)}（已保留）`,
-              delta: cardText(pending.card),
-              private: true,
-            },
-          },
-          tone: 'info',
-        })
-      } else {
-        this.reads = this.reads.filter((r) => r.forecastTarget !== targetStreet)
-        this.publicDead.push(pending.card)
-        this.deck[1] = this.deck.pop()!
-        this.pruneBoardPeeks(undefined, this.board.length)
-        p.jokerPrivate = '占月 · 已公开烧掉 ' + cardText(pending.card)
-        this.announce(p, '占月 · 公开烧掉 ' + cardText(pending.card) + '，换为新牌')
-        this.logEffect({
-          source: 'skill',
-          title: '占月',
-          actor: p.name,
-          detail: `公开烧掉下一张${streetName} ${cardText(pending.card)}，换为新牌`,
-          delta: '烧牌',
-          tone: 'info',
-        })
-      }
-      this.turn++
-      return
-    }
-    if (pending.id === 'heart') {
-      ensure(choice === '0' || choice === '1' || choice === 'skip', '请选择替换底牌或放弃')
-      this.pendingSkill = undefined
-      if (choice !== 'skip') {
-        const idx = Number(choice)
-        this.discardHole(p, p.cards[idx])
-        p.cards[idx] = pending.card
-        this.clearReadsFor(p.seat)
-      }
-      p.jokerPrivate = '换心 · 保留 ' + p.cards.map(cardText).join(' ')
-      this.announce(p, '换心 · 完成三选二')
-      this.logEffect({
-        source: 'skill',
-        title: '换心',
-        actor: p.name,
-        detail: choice === 'skip' ? '放弃新摸底牌，保留原手牌' : '完成三选二，替换了一张底牌',
-        bySeat: {
-          [p.seat]: {
-            detail: `三选二保留 ${p.cards.map(cardText).join(' ')}`,
-            private: true,
-          },
-        },
-        tone: 'info',
-      })
-      this.turn++
-      return
-    }
-    ensure(choice === '0' || choice === '1' || choice === 'skip', '请选择替换底牌或放弃')
+    const idx = Number(choice)
+    ensure(
+      Number.isInteger(idx) && idx >= 0 && idx < pending.cards.length,
+      '请选择要钦定的下一张公共牌',
+    )
     this.pendingSkill = undefined
-    if (choice === 'skip') {
-      this.publicDead.push(pending.card)
-      this.announce(p, '拾樱 · 放弃 ' + cardText(pending.card))
-      this.logEffect({
-        source: 'skill',
-        title: '拾樱',
-        actor: p.name,
-        detail: `放弃翻出的 ${cardText(pending.card)}`,
-        delta: '放弃',
-        tone: 'info',
-      })
-    } else {
-      const idx = Number(choice)
-      this.discardHole(p, p.cards[idx])
-      p.cards[idx] = pending.card
-      this.reveal(p, pending.card)
-      this.clearReadsFor(p.seat)
-      this.announce(p, '拾樱 · 收入 ' + cardText(pending.card))
-      this.logEffect({
-        source: 'skill',
-        title: '拾樱',
-        actor: p.name,
-        detail: `公开收入 ${cardText(pending.card)} 替换一张底牌`,
-        delta: cardText(pending.card),
-        tone: 'good',
-      })
-    }
+    const picked = pending.cards[idx]
+    const discarded = pending.cards.filter((_, i) => i !== idx)
+    const targetStreet = this.phase === 'flop' ? 'turn' : 'river'
+    const streetName = targetStreet === 'turn' ? '转牌' : '河牌'
+    this.deck[1] = picked
+    this.reads = this.reads.filter((r) => r.forecastTarget !== targetStreet)
+    this.reads.push(forecastRead(p.seat, this.board.length, targetStreet, picked))
+    this.pruneBoardPeeks(undefined, this.board.length)
+    p.jokerPrivate = `月夜占卜 · 钦定${streetName}为 ${cardText(picked)}（暗弃 ${discarded.map(cardText).join('、')}）`
+    this.announce(p, `月夜占卜 · 钦定了下一张${streetName}`)
+    this.logEffect({
+      source: 'skill',
+      title: '月夜占卜',
+      actor: p.name,
+      detail: `从牌库顶三选一钦定了下一张${streetName}，暗弃其余 2 张`,
+      bySeat: {
+        [p.seat]: {
+          detail: `三选一钦定${streetName}为 ${cardText(picked)}（暗弃 ${discarded.map(cardText).join('、')}）`,
+          delta: cardText(picked),
+          private: true,
+        },
+      },
+      tone: 'info',
+    })
     this.turn++
+  }
+  private resolveTargetSeat(p: Player, targets: SuperSkillTarget[], raw?: string): Player {
+    const seatNo = raw === undefined || raw === ''
+      ? (targets.length === 1 ? targets[0].seat : Number.NaN)
+      : Number(raw)
+    ensure(Number.isInteger(seatNo) && targets.some((t) => t.seat === seatNo), '请选择有效的在局对手')
+    const target = this.players.find((q) => q.seat === seatNo && q !== p && live(q))
+    ensure(target, '请选择有效的在局对手')
+    return target
   }
   activateSkill(p: Player, choice?: string, _jokerId?: SkillJoker) {
     if (this.pendingSkill) {
@@ -1347,147 +1523,229 @@ export class Table {
         id !== 'lulu' &&
         id !== 'glacier' &&
         id !== 'lion' &&
-        id !== 'duo',
+        id !== 'duo' &&
+        id !== 'captain',
       '现在无法发动技能',
     )
-    if (skill.hole) ensure(choice === '0' || choice === '1', '请选择一张底牌')
-    else ensure(skill.options ? skill.options.some((o) => o.value === choice) : choice === undefined, '请选择有效的技能选项')
 
     const markPendingWait = () => {
       p.jokerWait = p.bot && this.challengeHooks?.botRecovery !== undefined
         ? this.challengeHooks.botRecovery
-        : JOKER_RECOVERY
+        : jokerCooldown(id)
     }
 
     switch (id) {
-      case 'negative': {
-        const next = this.after(p.seat).find((q) => q !== p && able(q))!
-        this.useSkill(p, '跳过自己，改到本轮最后行动', id)
+      case 'heart': {
+        ensure(choice === undefined, '无需选择参数')
+        const fresh = this.deck.pop()!
+        p.cards.push(fresh)
+        this.clearReadsFor(p.seat)
+        this.solvedCache.clear()
+        p.jokerPrivate = `第三只手 · 额外摸到 ${cardText(fresh)}（共 ${p.cards.length} 张底牌）`
+        this.useSkill(p, `额外摸了 1 张底牌（现持 ${p.cards.length} 张）`, id)
         this.logEffect({
           source: 'skill',
-          title: '换位',
+          title: '第三只手',
           actor: p.name,
-          detail: '跳过自己，改到本轮最后行动',
-          tone: 'info',
-        })
-        this.swapped = true
-        this.actor = next.seat
-        this.turn++
-        if (next.autoCheckFold) this.autoCheckOrFold()
-        return
-      }
-      case 'honey': {
-        const contributors = this.players.filter(able)
-        const ante = Math.min(4 * this.currentBig, Math.min(...contributors.map((q) => q.chips)) - 1)
-        for (const q of contributors) {
-          q.chips -= ante
-          q.invested += ante
-        }
-        this.useSkill(p, '在局者各向底池加投 ' + ante, id)
-        this.logEffect({
-          source: 'skill',
-          title: '采蜜',
-          actor: p.name,
-          detail: `${contributors.length} 名在局者各向底池加投 ${ante}`,
-          delta: `+${ante * contributors.length}池`,
+          detail: `额外摸 1 张底牌并保留至摊牌（共 ${p.cards.length} 张）`,
+          bySeat: {
+            [p.seat]: {
+              detail: `额外摸得 ${cardText(fresh)}，现持 ${p.cards.map(cardText).join(' ')}`,
+              delta: cardText(fresh),
+              private: true,
+            },
+          },
           tone: 'gold',
         })
+        this.turn++
         return
       }
-      case 'heart': {
-        markPendingWait()
+      case 'orbit': {
+        ensure(choice === undefined, '无需选择参数')
         const card = this.deck.pop()!
-        this.pendingSkill = { seat: p.seat, id: 'heart', card }
-        this.announce(p, '换心 · 多摸了一张底牌')
+        this.superExclusiveCards.set(p.seat, card)
+        this.solvedCache.clear()
+        p.jokerPrivate = `独享星轨 · 你的专属暗公牌是 ${cardText(card)}`
+        this.useSkill(p, '展开 1 张仅自己可用的独享暗公牌', id)
+        this.logEffect({
+          source: 'skill',
+          title: '独享星轨',
+          actor: p.name,
+          detail: '展开 1 张仅自己可见且可用的专属暗公牌',
+          bySeat: {
+            [p.seat]: {
+              detail: `获得专属暗公牌 ${cardText(card)}（仅你可见并计力）`,
+              delta: cardText(card),
+              private: true,
+            },
+          },
+          tone: 'gold',
+        })
+        this.turn++
+        return
+      }
+      case 'prism': {
+        const idx = Number(choice)
+        ensure(
+          Number.isInteger(idx) &&
+            idx >= 0 &&
+            idx < this.board.length &&
+            !this.board.some(isWildCard),
+          '请选择要化作鬼牌的公共牌',
+        )
+        const old = this.board[idx]
+        this.board[idx] = WILD_CARD
+        this.publicDead.push(old)
+        this.clearBoardReads()
+        this.solvedCache.clear()
+        this.useSkill(p, `将公牌 ${cardText(old)} 点化为万能鬼牌 ★（全桌共享）！`, id)
+        this.logEffect({
+          source: 'skill',
+          title: '幻彩鬼牌',
+          actor: p.name,
+          detail: this.superLowball
+            ? `将公牌 ${cardText(old)} 点化为万能鬼牌 ★（倒置下自动取最小化牌）！`
+            : `将公牌 ${cardText(old)} 点化为万能鬼牌 ★（全桌共享，支持五条等超规牌型）！`,
+          delta: `${cardText(old)}→★`,
+          tone: 'gold',
+        })
+        this.turn++
+        return
+      }
+      case 'spade': {
+        ensure(choice === undefined, '无需选择参数')
+        this.superShortMadeSeats.add(p.seat)
+        this.solvedCache.clear()
+        this.useSkill(p, '本手仅自己 4 张同花即同花、4 张连张即顺子', id)
+        this.logEffect({
+          source: 'skill',
+          title: '四牌成神',
+          actor: p.name,
+          detail: '本手仅自己生效：4 张同花即同花、4 张连张即顺子',
+          delta: '4牌成牌',
+          tone: 'gold',
+        })
+        this.turn++
+        return
+      }
+      case 'blaze': {
+        const idx = Number(choice)
+        ensure(
+          Number.isInteger(idx) && idx >= 0 && idx < this.board.length,
+          '请选择要烧毁的公共牌',
+        )
+        const [burned] = this.board.splice(idx, 1)
+        this.publicDead.push(burned)
+        this.clearBoardReads()
+        this.solvedCache.clear()
+        this.useSkill(p, `彻底烧毁公牌 ${cardText(burned)}`, id)
+        this.logEffect({
+          source: 'skill',
+          title: '焚桌烧牌',
+          actor: p.name,
+          detail: `彻底烧毁公牌 ${cardText(burned)}（桌面余 ${this.board.length} 张）`,
+          delta: `烧 ${cardText(burned)}`,
+          tone: 'bad',
+        })
+        this.turn++
+        return
+      }
+      case 'sakura': {
+        ensure(choice === undefined, '无需选择参数')
+        const extra = this.deck.pop()!
+        this.board.push(extra)
+        this.clearBoardReads()
+        this.solvedCache.clear()
+        this.useSkill(p, `额外翻出公牌 ${cardText(extra)}（共 ${this.board.length} 张公牌）`, id)
+        this.logEffect({
+          source: 'skill',
+          title: '落樱扩桌',
+          actor: p.name,
+          detail: `额外翻出公牌 ${cardText(extra)} 加入牌桌（现 ${this.board.length} 张公牌）`,
+          delta: `+${cardText(extra)}`,
+          tone: 'good',
+        })
+        this.turn++
+        return
+      }
+      case 'pond': {
+        ensure(choice === undefined, '无需选择参数')
+        this.superDualRiver = true
+        this.superDualRiverSource = 'skill'
+        this.useSkill(p, '开启双河戏法，摊牌多跑 1 张平行河牌对半分池', id)
+        this.logEffect({
+          source: 'skill',
+          title: '双河戏法',
+          actor: p.name,
+          detail: '开启双跑模式：摊牌多跑 1 张平行河牌，底池一分为二各决胜负',
+          delta: '双跑',
+          tone: 'gold',
+        })
+        this.turn++
+        return
+      }
+      case 'clock': {
+        ensure(choice === undefined, '无需选择参数')
+        this.useSkill(p, '跳过后续发牌与下注，全员立即摊牌！', id)
+        this.logEffect({
+          source: 'skill',
+          title: '时光快进',
+          actor: p.name,
+          detail: '立即跳过后续发牌与下注，全员提前摊牌结算！',
+          delta: '提前摊牌',
+          tone: 'gold',
+        })
+        this.finish()
         this.turn++
         return
       }
       case 'scarlet': {
-        const idx = Number(choice)
-        const old = p.cards[idx]
-        const fresh = this.deck.pop()!
-        this.discardHole(p, old)
-        p.cards[idx] = fresh
+        const parts = (choice ?? '').split(':')
+        ensure(parts.length === 2, '请选择 1 张底牌与 1 张公共牌互换')
+        const hIdx = Number(parts[0])
+        const bIdx = Number(parts[1])
+        ensure(
+          Number.isInteger(hIdx) &&
+            hIdx >= 0 &&
+            hIdx < p.cards.length &&
+            Number.isInteger(bIdx) &&
+            bIdx >= 0 &&
+            bIdx < this.board.length,
+          '无效的互换牌位',
+        )
+        const give = p.cards[hIdx]
+        const take = this.board[bIdx]
+        p.cards[hIdx] = take
+        this.board[bIdx] = give
+        p.shown = p.shown.filter((c) => c !== give)
+        this.reveal(p, take)
         this.clearReadsFor(p.seat)
-        this.useSkill(p, '暗换了一张底牌', id)
+        this.clearBoardReads()
+        this.solvedCache.clear()
+        p.jokerPrivate = `天地互换 · 放入 ${cardText(give)}，收入公牌 ${cardText(take)}`
+        this.useSkill(p, `以 ${cardText(give)} 换取公牌 ${cardText(take)}`, id)
         this.logEffect({
           source: 'skill',
-          title: '换牌',
+          title: '天地互换',
           actor: p.name,
-          detail: '暗弃一张底牌并重抽',
-          bySeat: {
-            [p.seat]: {
-              detail: `暗弃 ${cardText(old)} → 重抽 ${cardText(fresh)}`,
-              delta: cardText(fresh),
-              private: true,
-            },
-          },
-          tone: 'info',
+          detail: `将底牌 ${cardText(give)} 放上公共牌，取走公牌 ${cardText(take)}`,
+          delta: `${cardText(give)}⇄${cardText(take)}`,
+          tone: 'gold',
         })
-        return
-      }
-      case 'arcade': {
-        const keep = Number(choice)
-        const drop = 1 - keep
-        const dropped = p.cards[drop]
-        const fresh = this.deck.pop()!
-        const kept = this.reveal(p, p.cards[keep])
-        this.discardHole(p, dropped)
-        p.cards[drop] = fresh
-        this.clearReadsFor(p.seat)
-        this.useSkill(p, '亮留 ' + kept + '，重抽另一张', id)
-        this.logEffect({
-          source: 'skill',
-          title: '续命',
-          actor: p.name,
-          detail: `亮留 ${kept}，重抽另一张底牌`,
-          bySeat: {
-            [p.seat]: {
-              detail: `亮留 ${kept}，暗换 ${cardText(dropped)} → ${cardText(fresh)}`,
-              delta: cardText(fresh),
-              private: true,
-            },
-          },
-          tone: 'info',
-        })
-        return
-      }
-      case 'mask': {
-        const target = (this.lastBettor(p) ?? this.opponent(p))!
-        const idx = Math.floor(Math.random() * 2)
-        const lost = target.cards[idx]
-        const gained = this.deck.pop()!
-        this.discardHole(target, lost)
-        target.cards[idx] = gained
-        this.clearReadsFor(target.seat)
-        this.rangeActions = this.rangeActions.filter((a) => a.seat !== target.seat)
-        target.jokerPrivate = '变脸 · 失去 ' + cardText(lost) + '，换得 ' + cardText(gained)
-        this.useSkill(p, '令 ' + target.name + ' 随机重抽了一张底牌', id)
-        this.logEffect({
-          source: 'skill',
-          title: '变脸',
-          actor: p.name,
-          detail: `令 ${target.name} 随机重抽了一张底牌`,
-          bySeat: {
-            [target.seat]: {
-              detail: `被迫变脸：失去 ${cardText(lost)} → 换得 ${cardText(gained)}`,
-              delta: cardText(gained),
-              private: true,
-            },
-          },
-          tone: 'bad',
-        })
+        this.turn++
         return
       }
       case 'sundae': {
-        const other = this.opponent(p)!
-        const i = Math.floor(Math.random() * 2)
-        const j = Math.floor(Math.random() * 2)
-        const give = p.cards[i]
+        const parts = (choice ?? '').split(':')
+        const hIdx = Number(parts[0])
+        ensure(Number.isInteger(hIdx) && hIdx >= 0 && hIdx < p.cards.length, '请选择要送出的底牌')
+        const other = this.resolveTargetSeat(p, skill.targets ?? [], parts[1])
+        const j = (this.hand * 5 + this.turn * 3 + other.seat) % other.cards.length
+        const give = p.cards[hIdx]
         const take = other.cards[j]
         const giveShown = p.shown.includes(give)
         const takeShown = other.shown.includes(take)
-        p.cards[i] = take
+        p.cards[hIdx] = take
         other.cards[j] = give
         p.shown = p.shown.filter((c) => c !== give)
         other.shown = other.shown.filter((c) => c !== take)
@@ -1496,15 +1754,17 @@ export class Table {
         this.clearReadsFor(p.seat)
         this.clearReadsFor(other.seat)
         this.rangeActions = this.rangeActions.filter((a) => a.seat !== p.seat && a.seat !== other.seat)
-        this.reads.push(cardKnownRead(p.seat, other.seat, give), cardKnownRead(other.seat, p.seat, take))
-        p.jokerPrivate = '换球 · 你送出 ' + cardText(give) + '，换来 ' + cardText(take)
-        other.jokerPrivate = '被换球 · 你送出 ' + cardText(take) + '，换来 ' + cardText(give)
-        this.useSkill(p, '与 ' + other.name + ' 随机互换了一张底牌', id)
+        if (!isWildCard(give)) this.reads.push(cardKnownRead(p.seat, other.seat, give))
+        if (!isWildCard(take)) this.reads.push(cardKnownRead(other.seat, p.seat, take))
+        this.solvedCache.clear()
+        p.jokerPrivate = `换球戏法 · 你送出 ${cardText(give)}，换来 ${other.name} 的 ${cardText(take)}`
+        other.jokerPrivate = `被换球 · 你送出 ${cardText(take)}，换来 ${p.name} 的 ${cardText(give)}`
+        this.useSkill(p, `自选 1 张底牌与 ${other.name} 互换`, id)
         this.logEffect({
           source: 'skill',
-          title: '换球',
+          title: '换球戏法',
           actor: p.name,
-          detail: `与 ${other.name} 随机互换了一张底牌`,
+          detail: `自选 1 张底牌与 ${other.name} 随机 1 张底牌互换`,
           bySeat: {
             [p.seat]: {
               detail: `与 ${other.name} 互换：送出 ${cardText(give)} → 换来 ${cardText(take)}`,
@@ -1512,249 +1772,251 @@ export class Table {
               private: true,
             },
             [other.seat]: {
-              detail: `与 ${p.name} 互换：送出 ${cardText(take)} → 换来 ${cardText(give)}`,
+              detail: `你的 ${cardText(take)} 被 ${p.name} 换成了 ${cardText(give)}`,
               delta: cardText(give),
               private: true,
             },
           },
           tone: 'info',
         })
-        return
-      }
-      case 'moon': {
-        markPendingWait()
-        this.pendingSkill = { seat: p.seat, id: 'moon', card: this.deck[1] }
-        this.announce(p, '占月 · 正在查看下一张公共牌')
         this.turn++
         return
       }
-      case 'sakura': {
-        markPendingWait()
-        const card = this.deck.pop()!
-        this.pendingSkill = { seat: p.seat, id: 'sakura', card }
-        this.announce(p, '拾樱 · 翻出 ' + cardText(card))
-        this.turn++
-        return
-      }
-      case 'clock': {
-        const prev = this.board[this.board.length - 1]
-        const fresh = this.deck.pop()!
-        this.publicDead.push(prev)
-        this.board[this.board.length - 1] = fresh
-        this.clearBoardReads(this.phase === 'turn' ? 'turn' : this.phase === 'river' ? 'river' : undefined)
-        this.useSkill(p, cardText(prev) + ' 重发为 ' + cardText(fresh), id)
+      case 'mime': {
+        const target = this.resolveTargetSeat(p, skill.targets ?? [], choice)
+        const copied = this.randomHidden(target)
+        p.cards.push(copied)
+        if (!isWildCard(copied)) this.reads.push(cardKnownRead(p.seat, target.seat, copied))
+        this.clearReadsFor(p.seat)
+        this.solvedCache.clear()
+        p.jokerPrivate = `借花献佛 · 暗中拓印 ${target.name} 的 ${cardText(copied)} 加入手牌（共 ${p.cards.length} 张）`
+        this.useSkill(p, `暗中拓印了 ${target.name} 的 1 张底牌（现持 ${p.cards.length} 张）`, id)
         this.logEffect({
           source: 'skill',
-          title: '回溯',
+          title: '借花献佛',
           actor: p.name,
-          detail: `重发最新公牌 ${cardText(prev)} → ${cardText(fresh)}`,
-          delta: cardText(fresh),
-          tone: 'info',
-        })
-        return
-      }
-      case 'pond': {
-        const oldFlop = this.board.slice()
-        this.publicDead.push(...oldFlop)
-        this.board = [this.deck.pop()!, this.deck.pop()!, this.deck.pop()!]
-        this.clearBoardReads()
-        this.useSkill(p, '重发翻牌 ' + this.board.map(cardText).join(' '), id)
-        this.logEffect({
-          source: 'skill',
-          title: '跳石',
-          actor: p.name,
-          detail: `重发翻牌 ${oldFlop.map(cardText).join(' ')} → ${this.board.map(cardText).join(' ')}`,
-          delta: '重发翻牌',
-          tone: 'info',
-        })
-        return
-      }
-      case 'gold': {
-        const turnCard = this.deck[1]
-        this.reads.push(
-          forecastRankRead(3, 'turn', turnCard[0]),
-          forecastRead(p.seat, 3, 'turn', turnCard),
-        )
-        p.jokerPrivate = '追光 · 转牌是 ' + cardText(turnCard)
-        this.useSkill(p, '转牌点数是 ' + rankLabel(turnCard), id)
-        this.logEffect({
-          source: 'skill',
-          title: '追光',
-          actor: p.name,
-          detail: `公开转牌点数为 ${rankLabel(turnCard)}`,
+          detail: `暗中拓印了 ${target.name} 的 1 张底牌加入手牌（共 ${p.cards.length} 张）`,
           bySeat: {
             [p.seat]: {
-              detail: `公开转牌点数 ${rankLabel(turnCard)}，独享完整牌面 ${cardText(turnCard)}`,
-              delta: cardText(turnCard),
+              detail: `拓印 ${target.name} 的 ${cardText(copied)} 加入手牌，现持 ${p.cards.map(cardText).join(' ')}`,
+              delta: cardText(copied),
               private: true,
             },
           },
           tone: 'gold',
         })
+        this.turn++
         return
       }
-      case 'orbit': {
-        const riverCard = this.deck[3]
-        this.reads.push(forecastRead(p.seat, 3, 'river', riverCard))
-        p.jokerPrivate = '星轨 · 河牌将是 ' + cardText(riverCard)
-        this.useSkill(p, '', id)
+      case 'honey': {
+        const idx = Number(choice)
+        ensure(
+          Number.isInteger(idx) && idx >= 0 && idx < p.cards.length && !isWildCard(p.cards[idx]),
+          '请选择 1 张常规底牌藏入袖口',
+        )
+        const stashed = p.cards[idx]
+        const fresh = this.deck.pop()!
+        p.stashedCard = stashed
+        const wasShown = p.shown.includes(stashed)
+        if (wasShown) p.shown = p.shown.filter((c) => c !== stashed)
+        p.cards[idx] = fresh
+        this.clearReadsFor(p.seat)
+        this.solvedCache.clear()
+        p.jokerPrivate = `袖口藏蜜 · 暗藏 ${cardText(stashed)} 至下一手，本手重抽 ${cardText(fresh)}`
+        this.useSkill(p, '将 1 张底牌藏入袖口并重抽（下局带入）', id)
         this.logEffect({
           source: 'skill',
-          title: '星轨',
+          title: '袖口藏蜜',
           actor: p.name,
-          detail: '私密偷看了本手河牌',
+          detail: '将 1 张底牌藏入袖口并补抽 1 张（下局开局带入）',
           bySeat: {
             [p.seat]: {
-              detail: `预见本手河牌将是 ${cardText(riverCard)}`,
-              delta: cardText(riverCard),
+              detail: `藏入 ${cardText(stashed)}（下局自动带入），本手补抽 ${cardText(fresh)}`,
+              delta: `藏 ${cardText(stashed)}`,
               private: true,
             },
           },
-          tone: 'info',
+          tone: 'gold',
         })
+        this.turn++
         return
       }
-      case 'blaze': {
-        const picked = p.cards[Number(choice)]
-        const shownCard = this.reveal(p, !p.shown.includes(picked) ? picked : this.randomHidden(p))
-        const nextCard = this.deck[1]
-        const targetStreet = this.phase === 'flop' ? 'turn' : 'river'
-        const streetName = targetStreet === 'turn' ? '转牌' : '河牌'
-        this.reads.push(forecastRead(p.seat, this.board.length, targetStreet, nextCard))
-        p.jokerPrivate = '引火 · ' + streetName + '是 ' + cardText(nextCard)
-        this.useSkill(p, '亮出 ' + shownCard, id)
+      case 'diamond': {
+        const parts = (choice ?? '').split(':')
+        ensure(parts.length === 2 && (parts[1] === '+1' || parts[1] === '-1'), '请选择底牌与 +1 / -1')
+        const hIdx = Number(parts[0])
+        ensure(
+          Number.isInteger(hIdx) && hIdx >= 0 && hIdx < p.cards.length && !isWildCard(p.cards[hIdx]),
+          '请选择 1 张常规底牌',
+        )
+        const delta = parts[1] === '+1' ? 1 : -1
+        const old = p.cards[hIdx]
+        const nextCard = shiftCardRank(old, delta)
+        const wasShown = p.shown.includes(old)
+        p.cards[hIdx] = nextCard
+        if (wasShown) {
+          p.shown = p.shown.filter((c) => c !== old)
+          this.reveal(p, nextCard)
+        }
+        this.clearReadsFor(p.seat)
+        this.solvedCache.clear()
+        p.jokerPrivate = `点数拨盘 · ${cardText(old)} → ${cardText(nextCard)}`
+        this.useSkill(p, `拨动点数拨盘（${delta > 0 ? '+1' : '-1'} 点）`, id)
         this.logEffect({
           source: 'skill',
-          title: '引火',
+          title: '点数拨盘',
           actor: p.name,
-          detail: `亮出 ${shownCard}，私密偷看下一张${streetName}`,
+          detail: `将 1 张底牌点数微调了 ${delta > 0 ? '+1' : '-1'} 点`,
           bySeat: {
             [p.seat]: {
-              detail: `亮出 ${shownCard}，偷看${streetName}为 ${cardText(nextCard)}`,
+              detail: `底牌 ${cardText(old)} → ${cardText(nextCard)}`,
               delta: cardText(nextCard),
               private: true,
             },
           },
-          tone: 'info',
+          tone: 'good',
         })
+        this.turn++
         return
       }
-      case 'captain': {
-        const other = this.opponent(p)!
-        const mine = this.reveal(p, p.cards[Number(choice)])
-        const theirs = this.reveal(other, this.randomHidden(other))
-        this.useSkill(p, '亮出 ' + mine + '，' + other.name + ' 亮出 ' + theirs, id)
+      case 'gold': {
+        const suit = choice ?? ''
+        ensure(SUITS.includes(suit) && suit.length === 1, '请选择目标花色')
+        const before = p.cards.slice()
+        const shownSet = new Set(p.shown)
+        const nextShown: Card[] = []
+        for (let i = 0; i < p.cards.length; i++) {
+          const old = p.cards[i]
+          const dyed = isWildCard(old) ? old : recolorCardSuit(old, suit)
+          p.cards[i] = dyed
+          if (shownSet.has(old)) nextShown.push(dyed)
+        }
+        p.shown = nextShown
+        this.clearReadsFor(p.seat)
+        this.solvedCache.clear()
+        p.jokerPrivate = `点金染花 · 全手染为 ${before.map((c) => (isWildCard(c) ? c : recolorCardSuit(c, suit))).map(cardText).join(' ')}`
+        this.useSkill(p, '将全部底牌染成了同一花色', id)
         this.logEffect({
           source: 'skill',
-          title: '登船',
+          title: '点金染花',
           actor: p.name,
-          detail: `亮出 ${mine}，迫使 ${other.name} 亮出 ${theirs}`,
-          delta: `${mine}/${theirs}`,
-          tone: 'info',
-        })
-        return
-      }
-      case 'prism': {
-        const other = this.opponent(p)!
-        const { cmp, reads } = handCompareReads(p, other, this.board)
-        this.reads.push(...reads)
-        const cmpText =
-          cmp === 0
-            ? '你与 ' + other.name + ' 当前牌力相同'
-            : cmp < 0
-              ? '你的当前牌力大于 ' + other.name
-              : '你的当前牌力小于 ' + other.name
-        p.jokerPrivate = '折光 · ' + cmpText
-        this.useSkill(p, '比对了与 ' + other.name + ' 的当前牌力', id)
-        this.logEffect({
-          source: 'skill',
-          title: '折光',
-          actor: p.name,
-          detail: `私密比对了与 ${other.name} 的当前牌力`,
+          detail: '将全部底牌染成了指定花色（点数不变）',
           bySeat: {
             [p.seat]: {
-              detail: cmpText,
-              delta: cmp === 0 ? '平手' : cmp < 0 ? '领先' : '落后',
+              detail: `全手染花：${before.map(cardText).join(' ')} → ${p.cards.map(cardText).join(' ')}`,
+              delta: p.cards.map(cardText).join(' '),
               private: true,
             },
           },
-          tone: 'info',
+          tone: 'gold',
         })
+        this.turn++
         return
       }
-      case 'spade': {
-        const target = this.lastBettor(p)!
-        const { tier, read } = handTierRead(target.seat, target.cards, this.board)
-        this.reads.push(read)
-        this.useSkill(p, target.name + ' 当前是 ' + tier, id)
+      case 'negative': {
+        ensure(choice === undefined, '无需选择参数')
+        this.superLowball = true
+        this.solvedCache.clear()
+        this.useSkill(p, '本手摊牌彻底反转为「比小」模式！', id)
         this.logEffect({
           source: 'skill',
-          title: '验牌',
+          title: '倒置审判',
           actor: p.name,
-          detail: `公开 ${target.name} 当前牌型为「${tier}」`,
-          delta: tier,
-          tone: 'info',
+          detail: '本手摊牌规则彻底反转：牌型越小、单牌越低越赢！',
+          delta: '比小反转',
+          tone: 'bad',
         })
+        this.turn++
         return
       }
-      case 'diamond': {
-        const target = (this.lastBettor(p) ?? this.opponent(p))!
-        const { has, read } = rankPresenceRead(target.seat, target.cards, choice!)
-        this.reads.push(read)
-        const rLabel = rankLabel(choice!)
-        this.useSkill(p, target.name + (has ? '有' : '没有') + '点数 ' + rLabel + ' 的底牌', id)
+      case 'arcade': {
+        ensure(choice === undefined, '无需选择参数')
+        this.superInsuredSeats.add(p.seat)
+        this.useSkill(p, '开启复活币护盾（本手弃牌退回 50% 已投筹码）', id)
         this.logEffect({
           source: 'skill',
-          title: '定点',
+          title: '复活币',
           actor: p.name,
-          detail: `公开查验：${target.name} ${has ? '持有' : '没有'}点数 ${rLabel}`,
-          delta: (has ? '有 ' : '无 ') + rLabel,
-          tone: has ? 'good' : 'info',
+          detail: '开启弃牌护盾：本手若弃牌，立刻从底池退回 50% 已投入筹码',
+          delta: '50%护盾',
+          tone: 'good',
         })
+        this.turn++
         return
       }
-      case 'mime': {
-        const other = this.opponent(p)!
-        const { highRank, read } = highRankRead(p.seat, other.seat, other.cards)
-        this.reads.push(read)
-        p.jokerPrivate = '窥点 · ' + other.name + ' 较大底牌是 ' + highRank
-        this.useSkill(p, '窥探了 ' + other.name + ' 的较大点数', id)
+      case 'mask': {
+        const target = this.resolveTargetSeat(p, skill.targets ?? [], choice)
+        const idx = (this.hand * 7 + this.turn * 3 + target.seat) % target.cards.length
+        const lost = target.cards[idx]
+        const gained = this.deck.pop()!
+        target.shown = target.shown.filter((c) => c !== lost)
+        if (!isWildCard(lost)) this.publicDead.push(lost)
+        target.cards[idx] = gained
+        this.clearReadsFor(target.seat)
+        this.rangeActions = this.rangeActions.filter((a) => a.seat !== target.seat)
+        this.solvedCache.clear()
+        target.jokerPrivate = `假面换魂 · 被公开弃掉 ${cardText(lost)}，暗抽换得 ${cardText(gained)}`
+        this.useSkill(p, `令 ${target.name} 公开弃掉 ${cardText(lost)} 并重抽`, id)
         this.logEffect({
           source: 'skill',
-          title: '窥点',
+          title: '假面换魂',
           actor: p.name,
-          detail: `私密窥探了 ${other.name} 的较大底牌点数`,
+          detail: `迫使 ${target.name} 公开弃掉 ${cardText(lost)}，并从牌库暗抽 1 张新牌`,
           bySeat: {
-            [p.seat]: {
-              detail: `${other.name} 较大底牌点数为 ${highRank}`,
-              delta: highRank,
+            [target.seat]: {
+              detail: `被迫公开弃掉 ${cardText(lost)}，暗抽换得 ${cardText(gained)}`,
+              delta: cardText(gained),
               private: true,
             },
           },
-          tone: 'info',
+          delta: `弃 ${cardText(lost)}`,
+          tone: 'bad',
         })
+        this.turn++
+        return
+      }
+      case 'moon': {
+        ensure(choice === undefined, '无需选择参数')
+        markPendingWait()
+        const nextScheduled = this.deck[1]
+        const cand2 = this.deck.pop()!
+        const cand3 = this.deck.pop()!
+        this.pendingSkill = { seat: p.seat, id: 'moon', cards: [nextScheduled, cand2, cand3] }
+        this.announce(p, '月夜占卜 · 正在预览牌库顶 3 张牌')
+        this.turn++
         return
       }
       case 'mint': {
-        const target = this.lastBettor(p)!
+        const target = this.resolveTargetSeat(p, skill.targets ?? [], choice)
         const seen = this.randomHidden(target)
-        this.reads.push(cardKnownRead(p.seat, target.seat, seen))
-        p.jokerPrivate = '冷读 · ' + target.name + ' 持有 ' + cardText(seen)
-        this.useSkill(p, '偷看了 ' + target.name + ' 的一张底牌', id)
+        if (!isWildCard(seen)) this.reads.push(cardKnownRead(p.seat, target.seat, seen))
+        const { cmp, reads } = handCompareReads(
+          p,
+          target,
+          this.board,
+          this.superModsForSeat(p.seat),
+          this.superModsForSeat(target.seat),
+          this.superLowball,
+        )
+        this.reads.push(...reads)
+        const cmpShort = cmp === 0 ? '平手' : cmp < 0 ? '你更大' : '对方更大'
+        p.jokerPrivate = `读心冷读 · ${target.name} 持有 ${cardText(seen)}，当前牌力${cmpShort}`
+        this.useSkill(p, `冷读了 ${target.name} 的 1 张暗牌并比对强弱`, id)
         this.logEffect({
           source: 'skill',
-          title: '冷读',
+          title: '读心冷读',
           actor: p.name,
-          detail: `偷看了 ${target.name} 的一张暗牌`,
+          detail: `私密偷看了 ${target.name} 的 1 张暗牌并比对当前牌力`,
           bySeat: {
             [p.seat]: {
-              detail: `偷看 ${target.name} 持有 ${cardText(seen)}`,
-              delta: cardText(seen),
+              detail: `${target.name} 持有 ${cardText(seen)}，当前牌力：${cmpShort}`,
+              delta: `${cardText(seen)} · ${cmpShort}`,
               private: true,
             },
           },
           tone: 'info',
         })
+        this.turn++
         return
       }
     }
@@ -1768,8 +2030,9 @@ export class Table {
     const noCall = this.isNoCall(p)
     const taunted = this.challenge?.type === 'taunt' && this.challenge.to === p
     const opening = this.bet === 0
-    const facingBet = call > 0 && (this.board.length > 0 || this.bet > this.currentBig)
-    const canOpen = !this.board.length && this.bet === this.currentBig && canRaise
+    const street = this.actionStreet()
+    const facingBet = call > 0 && (this.phase !== 'preflop' || this.bet > this.currentBig)
+    const canOpen = this.phase === 'preflop' && this.bet === this.currentBig && canRaise
     const usedSkill = this.availableSkill(p)
     const activeSkillId = p.joker !== DEFAULT_JOKER ? p.joker : undefined
     switch (move.type) {
@@ -1777,9 +2040,28 @@ export class Table {
         ensure(!this.isHooked(p), '被套牢钩锁定，本轮不可弃牌')
         p.folded = true
         p.last = '弃牌'
+        if (this.superInsuredSeats.has(p.seat) && p.invested >= 2) {
+          this.superInsuredSeats.delete(p.seat)
+          const refund = Math.floor(p.invested * 0.5)
+          if (refund > 0) {
+            p.invested -= refund
+            p.arcadeRefunded += refund
+            p.bet = Math.max(0, p.bet - refund)
+            p.chips += refund
+            this.record(`复活币 · ${p.name} 弃牌退回 ${refund}`)
+            this.logEffect({
+              source: 'skill',
+              title: '复活币 · 退注',
+              actor: p.name,
+              detail: `护盾生效：弃牌从底池退回已投入筹码的 50%（${refund}）`,
+              delta: `+${refund}筹`,
+              tone: 'good',
+            })
+          }
+        }
         if (!p.bot) {
-          this.humanFoldStreet = this.board.length
-          if (this.board.length === 0) {
+          this.humanFoldStreet = street
+          if (this.phase === 'preflop') {
             const tax = this.challengeHooks?.preflopFoldTax?.() ?? 0
             if (tax > 0 && p.chips > 0) {
               const paid = Math.min(p.chips, tax)
@@ -1795,7 +2077,7 @@ export class Table {
         this.peekPending = this.peekPending.filter((r) => r.toId !== p.id)
         break
       case 'check':
-        ensure(call === 0, '请先跟注')
+        ensure(call === 0, noCall ? '受加戏压制，本轮不可平跟，须加注或弃牌' : '请先跟注')
         ensure(!taunted, '受狮吼震慑，本轮须下注或弃牌')
         ensure(!move.joker || usedSkill?.check, '现在无法发动过牌技能')
         if (!p.bot && this.phase !== 'preflop') this.humanCheckedPostflop = true
@@ -1806,7 +2088,7 @@ export class Table {
         ensure(!noCall, '受加戏压制，本轮不能平跟，须加注或弃牌')
         ensure(move.show === undefined || luluCall, '这次跟注无需亮牌')
         ensure(!luluCall || p.bot || move.show !== undefined, '请选一张底牌亮出并跟注')
-        this.rangeActions.push({ seat, street: this.board.length, weight: call / (this.amount + call) })
+        this.rangeActions.push({ seat, street, weight: call / (this.amount + call) })
         if (!p.bot && this.phase !== 'preflop' && !this.humanRaisedThisHand) this.humanOnlyCalledPostflop = true
         this.pay(p, call)
         p.last = p.chips ? '跟注 ' + call : '全下 ' + p.bet
@@ -1817,12 +2099,25 @@ export class Table {
           '加注金额无效',
         )
         ensure(!(move.show !== undefined && move.joker), '无法同时发动两个技能')
-        if (move.show !== undefined)
-          ensure(move.to <= (usedSkill?.betMax ?? 0), '现在无法亮牌并下注')
+        ensure(move.hookSeat === undefined || move.joker, '发动船长铁钩须同时启用技能')
+        if (move.show !== undefined) {
+          ensure(
+            move.to <= (usedSkill?.betMax ?? 0) && move.show >= 0 && move.show < p.cards.length,
+            '现在无法亮牌并下注',
+          )
+        }
         if (move.joker) {
           const canFreeze = Boolean(usedSkill?.freezeBet)
           const canDare = Boolean(usedSkill?.dareBetMax && move.to <= usedSkill.dareBetMax)
-          ensure(canFreeze || canDare, '现在无法发动下注技能')
+          const canHook = Boolean(usedSkill?.hookBetMax && move.to <= usedSkill.hookBetMax)
+          ensure(canFreeze || canDare || canHook, '现在无法发动下注技能')
+          if (canHook && activeSkillId === 'captain') {
+            this.resolveTargetSeat(
+              p,
+              usedSkill?.targets ?? [],
+              move.hookSeat !== undefined ? String(move.hookSeat) : undefined,
+            )
+          }
         }
         const added = move.to - p.bet
         if (!p.bot) {
@@ -1832,7 +2127,7 @@ export class Table {
         }
         this.rangeActions.push({
           seat,
-          street: this.board.length,
+          street,
           raise: true,
           weight: this.raiseWeight(p, move.to, canOpen),
         })
@@ -1899,18 +2194,39 @@ export class Table {
         this.useSkill(p, '下注 ' + p.bet + '，本轮禁止加注', activeSkillId)
         this.logEffect({
           source: 'skill',
-          title: '冰封',
+          title: '绝对冰封',
           actor: p.name,
           detail: `下注 ${p.bet}，本轮全桌禁止再加注`,
           delta: '禁加注',
           tone: 'info',
+        })
+      } else if (activeSkillId === 'captain') {
+        const target = this.resolveTargetSeat(
+          p,
+          usedSkill?.targets ?? [],
+          move.hookSeat !== undefined ? String(move.hookSeat) : undefined,
+        )
+        this.hookedTarget = {
+          seat: target.seat,
+          phase: this.phase,
+          maxCall: Math.max(0, p.bet - target.bet),
+          betCap: p.bet,
+        }
+        this.useSkill(p, `铁钩套牢 ${target.name} 下注 ${p.bet}（本轮不可弃牌）`, activeSkillId)
+        this.logEffect({
+          source: 'skill',
+          title: '船长铁钩',
+          actor: p.name,
+          detail: `套牢 ${target.name} 并下注 ${p.bet}，本轮不可弃牌（可加注反击）`,
+          delta: `套牢 ${target.name}`,
+          tone: 'bad',
         })
       } else {
         this.challenge = { from: p, type: 'dare', bet: p.bet }
         this.useSkill(p, '下注 ' + p.bet + '，对手不能平跟', activeSkillId)
         this.logEffect({
           source: 'skill',
-          title: '加戏',
+          title: '强制加戏',
           actor: p.name,
           detail: `下注 ${p.bet}，本轮对手不可平跟（须加注或弃牌）`,
           delta: '禁平跟',
@@ -1923,7 +2239,7 @@ export class Table {
       this.useSkill(p, target.name + ' 本轮须下注或弃牌', activeSkillId)
       this.logEffect({
         source: 'skill',
-        title: '狮吼',
+        title: '醒狮怒吼',
         actor: p.name,
         detail: `过牌震慑 ${target.name}，本轮须下注或弃牌`,
         delta: '禁过牌',
@@ -1937,10 +2253,16 @@ export class Table {
   private autoCheckOrFold() {
     if (!this.current) return
     if (this.pendingSkill?.seat === this.current.seat) {
-      this.resolvePending(this.current, this.pendingSkill.id === 'moon' ? 'keep' : 'skip')
+      this.resolvePending(this.current, '0')
     }
     const taunted = this.challenge?.type === 'taunt' && this.challenge.to === this.current
-    this.move(this.actor, { type: this.choices().call || taunted ? 'fold' : 'check' })
+    const hooked = this.isHooked(this.current)
+    const call = this.choices().call
+    if (hooked && call > 0) {
+      this.move(this.actor, { type: 'call' })
+      return
+    }
+    this.move(this.actor, { type: call || taunted ? 'fold' : 'check' })
   }
   timeout() {
     this.autoCheckOrFold()
@@ -1979,18 +2301,19 @@ export class Table {
     }
     const street: Street = this.phase === 'preflop' ? 'flop' : this.phase === 'flop' ? 'turn' : 'river'
     this.phase = street
-    if (street === 'river') this.reachedRiver = true
+    if (street === 'flop') this.reachedFlop = true
+    else if (street === 'turn') this.reachedTurn = true
+    else if (street === 'river') this.reachedRiver = true
     this.deck.shift() // burn
     const dealCount =
       street === 'flop'
-        ? 3 + (this.challengeHooks?.extraFlopCards?.() ?? 0)
+        ? 3 + (this.challengeHooks?.extraFlopCards?.() ?? 0) + this.superExtraFlop
         : street === 'river'
           ? 1 + (this.challengeHooks?.extraRiverCards?.() ?? 0)
           : 1
     this.board.push(...this.deck.splice(0, Math.min(dealCount, this.deck.length)))
     this.pruneBoardPeeks(this.board.length)
     this.record('· ' + STREETS[street] + ' ·')
-    this.swapped = false
     this.bet = 0
     this.lastRaise = this.currentBig
     for (const p of this.players) {
@@ -2004,13 +2327,19 @@ export class Table {
   }
 
   // Uncalled chips are never part of a pot or counted as winnings.
+  // Use committed total (`invested + arcadeRefunded`) so Arcade's 50% fold refund never slashes an opponent's already-matched pot!
   private refund() {
-    const { top, excess: diff } = uncalled(this.active)
-    if (diff <= 0) return
-    top.invested -= diff
-    top.bet = Math.max(0, top.bet - diff)
-    top.chips += diff
-    this.record(top.name + ' · 退回 ' + diff)
+    const active = this.active
+    if (active.length < 2) return
+    const { top, excess: diff } = uncalled(
+      active.map((p) => ({ p, invested: p.invested + p.arcadeRefunded })),
+    )
+    const refundable = Math.min(diff, top.p.invested)
+    if (refundable <= 0) return
+    top.p.invested -= refundable
+    top.p.bet = Math.max(0, top.p.bet - refundable)
+    top.p.chips += refundable
+    this.record(top.p.name + ' · 退回 ' + refundable)
   }
   private settleSideBets() {
     if (!this.sideBets.length) return
@@ -2204,11 +2533,13 @@ export class Table {
   }
 
   private finish() {
+    this.actor = -1
     this.refund()
     this.peekPending = []
     this.showdown = this.players.filter(live).length > 1
     const human = this.players.find((p) => !p.bot)
     const humanMods = this.challengeHooks?.humanHandMods?.()
+    const useSuperEval = this.rules.mode === 'skills' && !this.challengeHooks
     const useMods = Boolean(this.challengeHooks || (human && hasActiveHandMods(humanMods)))
     const effectiveMods: ChallengeHandMods | undefined = this.challengeHooks
       ? { superHands: true, ...humanMods }
@@ -2241,10 +2572,83 @@ export class Table {
       }
     }
 
-    // Parallel River Runout (`双跑 · 平行河牌`): test extra alternate rivers and win if ANY line wins!
-    let settledPots = useMods
-      ? distributeWithMods(order, this.board, potLayers, human?.seat ?? -1, effectiveMods)
-      : distribute(order, this.board)
+    // Parallel River Runout (`双跑 · 平行河牌`) or Super Mode seat-level evaluation
+    let settledPots: Pot[]
+    if (useSuperEval) {
+      if (this.showdown && this.superExclusiveCards.size > 0) {
+        const reveals: string[] = []
+        for (const [seatNo, card] of this.superExclusiveCards) {
+          const owner = this.players.find((q) => q.seat === seatNo)
+          if (owner && live(owner)) reveals.push(`${owner.name} 独享 ${cardText(card)}`)
+        }
+        if (reveals.length) {
+          this.logEffect({
+            phase: 'showdown',
+            source: 'skill',
+            title: '独享星轨 · 摊牌揭晓',
+            detail: reveals.join('；'),
+            tone: 'gold',
+          })
+        }
+      }
+      if (this.showdown && this.superDualRiver && this.board.length >= 1 && this.deck.length >= 1) {
+        const altRiver = this.deck.pop()!
+        const altBoard = [...this.board.slice(0, -1), altRiver]
+        const pots1 = distributeBySeatMods(
+          order,
+          this.board,
+          potLayers,
+          (s) => this.superModsForSeat(s),
+          this.superLowball,
+        )
+        const pots2 = distributeBySeatMods(
+          order,
+          altBoard,
+          potLayers,
+          (s) => this.superModsForSeat(s),
+          this.superLowball,
+        )
+        const combined: Pot[] = []
+        for (let i = 0; i < pots1.length; i++) {
+          const p1 = pots1[i]
+          const p2 = pots2[i]
+          const half1 = Math.ceil(p1.amount / 2)
+          const half2 = p1.amount - half1
+          if (half1 > 0) combined.push({ amount: half1, winners: p1.winners, rank: `河1·${p1.rank}` })
+          if (half2 > 0) {
+            combined.push({
+              amount: half2,
+              winners: p2.winners,
+              rank: `河2(${cardText(altRiver)})·${p2.rank}`,
+            })
+          }
+        }
+        settledPots = combined
+        const nameOf = (s: number) => this.players.find((q) => q.seat === s)?.name ?? String(s)
+        const w1 = pots1[0]?.winners.map(nameOf).join('/') ?? ''
+        const w2 = pots2[0]?.winners.map(nameOf).join('/') ?? ''
+        this.logEffect({
+          phase: 'showdown',
+          source: this.superDualRiverSource === 'event' ? 'mutator' : 'skill',
+          title: this.superDualRiverSource === 'event' ? '双河决战 · 摊牌' : '双河戏法 · 摊牌',
+          detail: `河1(${cardText(this.board.at(-1)!)}) ${w1} 胜（${pots1[0]?.rank}）｜河2(${cardText(altRiver)}) ${w2} 胜（${pots2[0]?.rank}）`,
+          delta: cardText(altRiver),
+          tone: 'gold',
+        })
+      } else {
+        settledPots = distributeBySeatMods(
+          order,
+          this.board,
+          potLayers,
+          (s) => this.superModsForSeat(s),
+          this.superLowball,
+        )
+      }
+    } else {
+      settledPots = useMods
+        ? distributeWithMods(order, this.board, potLayers, human?.seat ?? -1, effectiveMods)
+        : distribute(order, this.board)
+    }
     const extraLines = this.challengeHooks?.extraRiverRunouts?.() ?? 0
     if (
       this.showdown &&
@@ -2310,6 +2714,11 @@ export class Table {
     const standardHighlightSafe =
       this.showdown &&
       this.board.length === 5 &&
+      !this.superLowball &&
+      !this.superDualRiver &&
+      !this.superAllShortMade &&
+      this.superShortMadeSeats.size === 0 &&
+      this.superExclusiveCards.size === 0 &&
       !this.challengeHooks?.humanHandMods?.()?.invertShowdown &&
       !this.board.some(isWildCard) &&
       this.players.filter(live).every((p) => p.cards.length === 2 && !p.cards.some(isWildCard)) &&
@@ -2413,7 +2822,7 @@ export class Table {
       ? this.active.filter((p) => p.chips === 0)
       : []
     if (bustedBeforeBounty.length) {
-      for (const p of bustedBeforeBounty) this.record(`${p.name} · 筹码归零，淘汰出局`)
+      this.logEliminations(bustedBeforeBounty)
       const latest = this.history[0]
       if (latest && latest.hand === this.hand) latest.log = this.log.slice()
     }
@@ -2474,7 +2883,19 @@ export class Table {
       if (latest && latest.hand === this.hand) latest.log = this.log.slice()
     }
   }
-  private solvedHand(cards: Card[], isHuman = false): { rank: string; best: Card[] } {
+  private solvedHand(cards: Card[], isHuman = false, seat?: number): { rank: string; best: Card[] } {
+    if (this.rules.mode === 'skills' && !this.challengeHooks && seat !== undefined) {
+      const mods = this.superModsForSeat(seat)
+      const excl = mods?.exclusiveBoard?.join('') ?? ''
+      const key = `S|${seat}|${mods?.fourFlush ? 1 : 0}|${mods?.invertShowdown ? 1 : 0}|${excl}|${cards.join('')}|${this.board.join('')}`
+      let cached = this.solvedCache.get(key)
+      if (!cached) {
+        const ev = evaluateChallengeHand(cards, this.board, mods)
+        cached = { rank: ev.rank, best: ev.best }
+        this.solvedCache.set(key, cached)
+      }
+      return cached
+    }
     const mods = isHuman ? this.challengeHooks?.humanHandMods?.() : undefined
     const useChallengeEval = Boolean(
       this.challengeHooks ||
@@ -2507,6 +2928,9 @@ export class Table {
     if (!this.hookedTarget || this.hookedTarget.seat !== p.seat || this.hookedTarget.phase !== this.phase) {
       return false
     }
+    if (this.hookedTarget.betCap !== undefined && this.bet > this.hookedTarget.betCap) {
+      return false
+    }
     const callAmt = this.choices().call
     if (callAmt <= 0) return false
     if (this.hookedTarget.maxCall !== undefined && callAmt > this.hookedTarget.maxCall) return false
@@ -2514,6 +2938,9 @@ export class Table {
   }
   isHookedSeat(seat: number): boolean {
     if (!this.hookedTarget || this.hookedTarget.seat !== seat || this.hookedTarget.phase !== this.phase) {
+      return false
+    }
+    if (this.hookedTarget.betCap !== undefined && this.bet > this.hookedTarget.betCap) {
       return false
     }
     if (this.hookedTarget.maxCall !== undefined && this.current?.seat === seat) {
@@ -2671,7 +3098,7 @@ export class Table {
     return { fresh: bestCard, candidates: cands }
   }
   cheatBorrowEnemyCard(p: Player, targetId: number, label = '借花献佛') {
-    ensure(this.inActiveStreet() && live(p) && this.phase !== 'preflop' && this.board.length >= 1, '翻牌后才可借牌')
+    ensure(this.inActiveStreet() && live(p) && this.phase !== 'preflop', '翻牌后才可借牌')
     ensure(p.cards.length < 6, '手牌已达上限')
     const target = this.players.find((q) => q.id === targetId && q !== p && live(q) && q.cards.length >= 1)
     ensure(target, '请选择在局对手')
@@ -2763,8 +3190,8 @@ export class Table {
     return { gave: myOld, got: theirOld, target }
   }
   cheatBurnBoardCard(p: Player, boardIndex: number, label = '焚牌魔术师') {
-    ensure(this.inActiveStreet() && this.phase !== 'preflop' && this.board.length >= 1, '翻牌后才可烧牌')
-    ensure(this.board.length > 2, '桌面至少保留 2 张公牌')
+    ensure(this.inActiveStreet() && this.phase !== 'preflop', '翻牌后才可烧牌')
+    ensure(this.board.length >= 1, '桌面已无公牌可烧')
     ensure(boardIndex >= 0 && boardIndex < this.board.length, '公牌索引无效')
     const old = this.board[boardIndex]
     this.publicDead.push(old)
@@ -2777,7 +3204,7 @@ export class Table {
     return { old }
   }
   cheatBurnEnemyHole(p: Player, targetId: number, highestFirst: boolean, label = '缴械射线') {
-    ensure(this.inActiveStreet() && live(p) && this.phase !== 'preflop' && this.board.length >= 1, '翻牌后才可缴械')
+    ensure(this.inActiveStreet() && live(p) && this.phase !== 'preflop', '翻牌后才可缴械')
     const target = this.players.find((q) => q.id === targetId && q !== p && live(q) && q.cards.length >= 2)
     ensure(target, '请选择至少有 2 张底牌的在局对手')
     let pickIdx = 0
@@ -3237,12 +3664,13 @@ export class Table {
     return card
   }
   getBluffingSeats(): number[] {
-    if (!this.inActiveStreet() || this.phase === 'preflop' || this.board.length < 1) return []
+    if (!this.inActiveStreet() || this.phase === 'preflop') return []
+    const street = this.actionStreet()
     const bluffers: number[] = []
     for (const p of this.players) {
       if (!p.bot || !live(p) || p.cards.length !== 2) continue
       const madePostflopRaise = this.rangeActions.some(
-        (a) => a.seat === p.seat && a.raise && a.street === this.board.length && a.weight >= 0.3,
+        (a) => a.seat === p.seat && a.raise && a.street === street && a.weight >= 0.3,
       )
       if (!madePostflopRaise) continue
       const cat = scoreCategory(scoreCards([...p.cards, ...this.board]))
@@ -3298,16 +3726,21 @@ export class Table {
       const handRevealed = Boolean((this.showdown && live(p)) || p.voluntaryShown || peeked)
       const cards = (visible ? p.cards : p.shown).slice()
       const solved = visible && cards.length && !p.folded
-        ? this.board.length >= 1
-          ? this.solvedHand(cards, !p.bot)
+        ? this.board.length >= 1 || this.reachedFlop
+          ? this.solvedHand(cards, !p.bot, p.seat)
           : !p.bot && hasActiveHandMods(this.challengeHooks?.humanHandMods?.())
             ? (() => {
                 const ev = evaluateChallengeHand(cards, [], this.challengeHooks?.humanHandMods?.())
                 return ev.best.length ? { rank: ev.rank, best: ev.best } : undefined
               })()
-            : cards.length === 2 && cards[0][0] === cards[1][0]
-              ? { rank: HAND_NAMES[1], best: cards.slice() }
-              : undefined
+            : this.rules.mode === 'skills' && !this.challengeHooks && (cards.length > 2 || cards.some(isWildCard))
+              ? (() => {
+                  const ev = evaluateChallengeHand(cards, [], this.superModsForSeat(p.seat))
+                  return ev.score >= 1 << 20 ? { rank: ev.rank, best: ev.best } : undefined
+                })()
+              : cards.length === 2 && cards[0][0] === cards[1][0]
+                ? { rank: HAND_NAMES[1], best: cards.slice() }
+                : undefined
         : undefined
       if (own) ownBestCards = solved?.best
       const emote = this.activeEmote(p)
@@ -3386,38 +3819,57 @@ export class Table {
     })
     const pending = viewer && this.pendingSkill?.seat === viewer.seat ? this.pendingSkill : undefined
     const skillPending = pending
-      ? pending.id === 'moon'
-        ? {
-            id: pending.id,
-            card: pending.card,
-            prompt: '下一张公共牌，保留或公开烧掉？',
-            options: [
-              { value: 'keep', label: '保留这张' },
-              { value: 'burn', label: '公开烧掉' },
-            ],
-          }
-        : pending.id === 'heart'
-          ? {
-              id: pending.id,
-              card: pending.card,
-              prompt: '多摸了一张底牌，选一张替换或放弃',
-              options: [
-                { value: '0', label: '换掉 ' + cardText(viewer!.cards[0]) },
-                { value: '1', label: '换掉 ' + cardText(viewer!.cards[1]) },
-                { value: 'skip', label: '放弃新牌' },
-              ],
-            }
-          : {
-              id: pending.id,
-              card: pending.card,
-              prompt: '选一张底牌替换，或放弃不换',
-              options: [
-                { value: '0', label: '换掉 ' + cardText(viewer!.cards[0]) },
-                { value: '1', label: '换掉 ' + cardText(viewer!.cards[1]) },
-                { value: 'skip', label: '放弃不换' },
-              ],
-            }
+      ? {
+          id: pending.id,
+          card: pending.cards[0],
+          cards: pending.cards.slice(),
+          prompt: `从牌库顶 3 张牌中钦定 1 张作为下一张${this.phase === 'flop' ? '转牌' : '河牌'}（其余暗弃）`,
+          options: pending.cards.map((c, idx) => ({
+            value: String(idx),
+            label: `钦定 ${cardText(c)}`,
+          })),
+        }
       : undefined
+    let superState: SuperHandState | undefined
+    if (this.rules.mode === 'skills' && !this.challengeHooks && this.hand > 0) {
+      const evSpec = this.superTableEvent
+        ? SUPER_TABLE_EVENTS.find((ev) => ev.id === this.superTableEvent)
+        : undefined
+      const exclCard = viewer ? this.superExclusiveCards.get(viewer.seat) : undefined
+      const stashed = viewer?.stashedCard
+      const shortMadeSeats = [...this.superShortMadeSeats]
+      const exclusiveSeats = [...this.superExclusiveCards.keys()]
+      const viewerShortMade = Boolean(viewer && (this.superAllShortMade || this.superShortMadeSeats.has(viewer.seat)))
+      const viewerInsured = Boolean(viewer && this.superInsuredSeats.has(viewer.seat))
+      const hookedSeat = this.getHookedSeat()
+      const viewerHooked = Boolean(viewer && viewer === this.current && this.isHooked(viewer))
+      if (
+        evSpec ||
+        this.superLowball ||
+        this.superDualRiver ||
+        viewerShortMade ||
+        shortMadeSeats.length ||
+        exclCard ||
+        exclusiveSeats.length ||
+        stashed ||
+        viewerInsured ||
+        hookedSeat !== undefined
+      ) {
+        superState = {
+          ...(evSpec ? { tableEvent: { id: evSpec.id, name: evSpec.name, text: evSpec.text } } : {}),
+          ...(this.superLowball ? { lowball: true } : {}),
+          ...(this.superDualRiver ? { dualRiver: true } : {}),
+          ...(viewerShortMade ? { shortMade: true } : {}),
+          ...(shortMadeSeats.length ? { shortMadeSeats } : {}),
+          ...(exclCard ? { exclusiveCard: exclCard } : {}),
+          ...(exclusiveSeats.length ? { exclusiveSeats } : {}),
+          ...(stashed ? { stashedCard: stashed } : {}),
+          ...(viewerInsured ? { insured: true } : {}),
+          ...(viewerHooked ? { hooked: true } : {}),
+          ...(hookedSeat !== undefined ? { hookedSeat } : {}),
+        }
+      }
+    }
     const incomingPeeks = viewer ? this.peekPending.filter((r) => r.toId === viewer.id) : []
     const itemThrows = this.activeThrows
     const liveCount = this.players.filter(live).length
@@ -3457,6 +3909,7 @@ export class Table {
     return {
       me,
       players,
+      ...(this.eliminatedPlayers.length ? { eliminatedPlayers: this.eliminatedPlayers.slice() } : {}),
       ...(itemThrows ? { itemThrows } : {}),
       phase: this.phase,
       board: [...this.board],
@@ -3475,7 +3928,7 @@ export class Table {
       effectLog: this.effectLogForSeat(me),
       history: this.history.slice(),
       chat: this.chat.slice(),
-      canShowHand: viewer?.cards.length === 2 && !this.draft ? !this.handPublic(viewer) : undefined,
+      canShowHand: viewer && viewer.cards.length >= 2 && !this.draft ? !this.handPublic(viewer) : undefined,
       canClaimSevenTwo: viewer && this.canClaimSevenTwo(viewer) && !this.handPublic(viewer) ? true : undefined,
       ...(canPeekBoard ? { canPeekBoard: true } : {}),
       ...(boardPeeks.length ? { boardPeeks } : {}),
@@ -3499,6 +3952,7 @@ export class Table {
       },
       skill: viewer && this.availableSkill(viewer),
       skillPending,
+      ...(superState ? { superState } : {}),
       showOnCall: Boolean(viewer && viewer === this.current && this.isLuluCall(viewer)),
       mustBet: Boolean(viewer && viewer === this.current && this.challenge?.type === 'taunt' && this.challenge.to === viewer && this.bet === 0),
       noCall: Boolean(viewer && viewer === this.current && this.isNoCall(viewer)),

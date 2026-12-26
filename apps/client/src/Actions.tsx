@@ -3,8 +3,11 @@ import { ArrowRight, Backpack, ChevronsUp, Dices, Lightbulb, Minus, Plus, Rotate
 import {
   DEFAULT_JOKER,
   JOKER_SKILLS,
+  RANKS,
   SUIT_GLYPH,
+  isWildCard,
   rankLabel,
+  type Card,
   type ChallengeJokerId,
   type Move,
 } from '@deveek/protocol'
@@ -57,8 +60,10 @@ export function Actions({
   const [callOpen, setCallOpen] = useState(false)
   const [gtoOpen, setGtoOpen] = useState(false)
   const [sideBetOpen, setSideBetOpen] = useState(false)
-  const [show, setShow] = useState<0 | 1>()
-  const [betSkill, setBetSkill] = useState<'freeze' | 'dare'>()
+  const [show, setShow] = useState<number>()
+  const [betSkill, setBetSkill] = useState<'freeze' | 'dare' | 'hook'>()
+  const [hookSeat, setHookSeat] = useState<number>()
+  const [superStepHole, setSuperStepHole] = useState<number>()
   const me = v.players.find((p) => p.seat === v.me)!
   const ch = v.challenge
   const squadReady = ch ? ch.activeSkills.filter((a) => a.ready) : []
@@ -250,7 +255,9 @@ export function Actions({
     ? (v.skill?.betMax ?? 0)
     : betSkill === 'dare'
       ? (v.skill?.dareBetMax ?? 0)
-      : regularMax
+      : betSkill === 'hook'
+        ? (v.skill?.hookBetMax ?? 0)
+        : regularMax
   const raise = v.bet ? '加注' : '下注'
   const adjust = (n: number) => setAmount(Math.min(maxTo, Math.max(minTo, n)))
   const invalid = !canRaise || amount < minTo || amount > maxTo || !Number.isSafeInteger(amount)
@@ -259,22 +266,32 @@ export function Actions({
     if (v.skill?.check) move({ type: 'check', joker: true })
     else send({ op: 'skill', hand: v.hand, turn: v.turn, choice })
     setSkillOpen(false)
+    setSuperStepHole(undefined)
   }
   const mustBet = Boolean(v.mustBet && !call)
   const noCall = Boolean(v.noCall && call > 0)
+  const hooked = Boolean(v.superState?.hooked && call > 0)
+  const hookTargetName =
+    hookSeat !== undefined ? v.players.find((p) => p.seat === hookSeat)?.name : undefined
+  const shiftPreview = (card: Card, delta: 1 | -1) => {
+    const idx = RANKS.indexOf(card[0])
+    const next = RANKS[(idx + delta + RANKS.length) % RANKS.length]
+    return `${rankLabel(next)}${SUIT_GLYPH[card[1]]}`
+  }
   return (
     <>
       <div className="action-switch">
         <div className="actions moves" inert={open}>
           <button
             className="block fold"
-            disabled={turnPending}
+            disabled={turnPending || hooked}
             data-poker-move={moveAttr}
             data-pending={turnTarget === 'fold' || undefined}
             data-slow={(turnTarget === 'fold' && turnSlow) || undefined}
             onClick={() => move({ type: 'fold' })}
+            {...(hooked ? tipEvents(() => buildConceptTip('hook_enemy'), 'top') : {})}
           >
-            弃牌
+            {hooked ? '不可弃牌' : '弃牌'}
           </button>
           <button
             className="block blue"
@@ -384,7 +401,12 @@ export function Actions({
             )}
             {betSkill === 'dare' && (
               <strong className="joker-action-hint" {...tipEvents(() => buildConceptTip('force_dare'), 'top')}>
-                加戏 · 对手须加注或弃牌
+                强制加戏 · 对手须加注或弃牌
+              </strong>
+            )}
+            {betSkill === 'hook' && (
+              <strong className="joker-action-hint" {...tipEvents(() => buildConceptTip('hook_enemy'), 'top')}>
+                船长铁钩 · 套牢 {hookTargetName ?? '对手'}（≤1 倍底池，不可弃牌）
               </strong>
             )}
             <span id="raise-amount-help" className={invalid ? 'invalid-amount' : undefined} aria-live="polite">
@@ -403,6 +425,7 @@ export function Actions({
                 if (show !== undefined || betSkill) {
                   setShow(undefined)
                   setBetSkill(undefined)
+                  setHookSeat(undefined)
                   setAmount(minTo)
                 }
               }}
@@ -411,7 +434,7 @@ export function Actions({
             </button>
             <button className="preset" disabled={turnPending} onClick={() => adjust(v.bet + Math.round((v.amount + call) / 2))}>半池</button>
             <button className="preset" disabled={turnPending} onClick={() => adjust(v.bet + v.amount + call)}>满池</button>
-            {show === undefined && betSkill !== 'dare' && <button className="preset allin" disabled={turnPending} onClick={() => adjust(maxTo)}>全下</button>}
+            {show === undefined && betSkill !== 'dare' && betSkill !== 'hook' && <button className="preset allin" disabled={turnPending} onClick={() => adjust(maxTo)}>全下</button>}
           </div>
           <div className="slider">
             <button aria-label="减少筹码" disabled={turnPending} onClick={() => adjust(amount - v.rules.big)}>
@@ -457,6 +480,7 @@ export function Actions({
                   to: amount,
                   show,
                   ...(betSkill ? { joker: true as const } : {}),
+                  ...(betSkill === 'hook' && hookSeat !== undefined ? { hookSeat } : {}),
                 })
               }
             >
@@ -780,8 +804,12 @@ export function Actions({
             <div className="ch-action-list">
               {ch.items.map((item) => {
                 const spec = CHALLENGE_ITEMS[item.id]
-                const disabledPostflop = Boolean(spec.postflopOnly && (v.phase === 'preflop' || v.board.length < 1))
-                const disabledBurnFloor = Boolean(item.id === 'burn_board' && !disabledPostflop && v.board.length <= 2)
+                const disabledPreflop = Boolean(spec.postflopOnly && v.phase === 'preflop')
+                const disabledNoBoard = Boolean(
+                  (spec.needsTarget === 'board' || spec.needsTarget === 'holeAndBoard') &&
+                    !disabledPreflop &&
+                    v.board.length < 1,
+                )
                 const noEnemy =
                   (spec.needsTarget === 'enemy' || spec.needsTarget === 'hiddenEnemy') &&
                   !v.players.some(
@@ -790,10 +818,10 @@ export function Actions({
                       (p.status === 'playing' || p.status === 'allin') &&
                       (spec.needsTarget !== 'hiddenEnemy' || p.cards.length < 2),
                   )
-                const disabledReason = disabledPostflop
+                const disabledReason = disabledPreflop
                   ? '翻牌后可用'
-                  : disabledBurnFloor
-                    ? '桌面至少保留 2 张公牌'
+                  : disabledNoBoard
+                    ? '桌面已无公牌'
                     : noEnemy
                       ? '无目标'
                       : undefined
@@ -839,35 +867,183 @@ export function Actions({
         )
       })()}
       {skillOpen && !ch && v.skill && skill && (
-        <Modal title={skill.name} close={() => setSkillOpen(false)} small>
+        <Modal
+          title={`${skill.name} · ${skill.tag}`}
+          close={() => {
+            setSkillOpen(false)
+            setSuperStepHole(undefined)
+          }}
+          small
+        >
           <TurnFuse deadline={v.localDeadline} duration={v.rules.seconds * 1000} paused={turnPending} />
           <p>{skill.text}</p>
-          {v.skill.betMax ? (
+          {v.skill.kind === 'bet_show' ? (
             <ChooseHole
               cards={me.cards}
               select={(i) => {
-                setShow(i === 0 ? 0 : 1)
+                setShow(i)
                 setBetSkill(undefined)
+                setHookSeat(undefined)
                 setSkillOpen(false)
                 setAmount(minTo)
                 setOpen(true)
               }}
             />
-          ) : v.skill.freezeBet || v.skill.dareBetMax ? (
+          ) : v.skill.kind === 'bet_freeze' || v.skill.kind === 'bet_dare' ? (
             <button
               className="block red"
               onClick={() => {
-                setBetSkill(v.skill!.freezeBet ? 'freeze' : 'dare')
+                setBetSkill(v.skill!.kind === 'bet_freeze' ? 'freeze' : 'dare')
                 setShow(undefined)
+                setHookSeat(undefined)
                 setSkillOpen(false)
                 setAmount(minTo)
                 setOpen(true)
               }}
             >
-              {v.skill.freezeBet ? '冰封并下注' : '加戏并下注'}
+              {v.skill.kind === 'bet_freeze' ? '冰封并下注' : '加戏并下注'}
             </button>
-          ) : v.skill.hole ? (
-            <ChooseHole cards={me.cards} select={(i) => activate(String(i))} />
+          ) : v.skill.kind === 'bet_hook' && v.skill.targets?.length ? (
+            v.skill.targets.length === 1 ? (
+              <button
+                className="block red"
+                onClick={() => {
+                  setBetSkill('hook')
+                  setHookSeat(v.skill!.targets![0].seat)
+                  setShow(undefined)
+                  setSkillOpen(false)
+                  setAmount(minTo)
+                  setOpen(true)
+                }}
+              >
+                套牢 {v.skill.targets[0].name} 并下注
+              </button>
+            ) : (
+              <div className="joker-target-list">
+                {v.skill.targets.map((t) => (
+                  <button
+                    key={t.seat}
+                    type="button"
+                    className="joker-target-row"
+                    onClick={() => {
+                      setBetSkill('hook')
+                      setHookSeat(t.seat)
+                      setShow(undefined)
+                      setSkillOpen(false)
+                      setAmount(minTo)
+                      setOpen(true)
+                    }}
+                  >
+                    <Avatar id={t.joker} />
+                    <span>
+                      <b>{t.name}</b>
+                      <em>{fmt(t.chips)}</em>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )
+          ) : v.skill.kind === 'hole' ? (
+            <ChooseHole
+              cards={me.cards.filter((c) => !isWildCard(c))}
+              select={(filteredIdx) => {
+                const realIdx = me.cards
+                  .map((c, idx) => (!isWildCard(c) ? idx : -1))
+                  .filter((idx) => idx >= 0)[filteredIdx]
+                if (realIdx !== undefined) activate(String(realIdx))
+              }}
+            />
+          ) : v.skill.kind === 'board' ? (
+            <ChooseHole cards={v.board} select={(i) => activate(String(i))} />
+          ) : v.skill.kind === 'hole_board' ? (
+            superStepHole === undefined ? (
+              <>
+                <p>第 1 步：选一张你要放上公牌的底牌</p>
+                <ChooseHole cards={me.cards} select={(i) => setSuperStepHole(i)} />
+              </>
+            ) : (
+              <>
+                <p>第 2 步：选一张要取走收入手牌的公共牌</p>
+                <ChooseHole cards={v.board} select={(bi) => activate(`${superStepHole}:${bi}`)} />
+              </>
+            )
+          ) : v.skill.kind === 'target' && v.skill.targets?.length ? (
+            v.skill.targets.length === 1 ? (
+              <button className="block red" onClick={() => activate(String(v.skill!.targets![0].seat))}>
+                指定 {v.skill.targets[0].name} 发动
+              </button>
+            ) : (
+              <div className="joker-target-list">
+                {v.skill.targets.map((t) => (
+                  <button
+                    key={t.seat}
+                    type="button"
+                    className="joker-target-row"
+                    onClick={() => activate(String(t.seat))}
+                  >
+                    <Avatar id={t.joker} />
+                    <span>
+                      <b>{t.name}</b>
+                      <em>{fmt(t.chips)}</em>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )
+          ) : v.skill.kind === 'hole_target' && v.skill.targets?.length ? (
+            superStepHole === undefined ? (
+              <>
+                <p>第 1 步：选一张你要送出的底牌</p>
+                <ChooseHole
+                  cards={me.cards}
+                  select={(i) => {
+                    if (v.skill!.targets!.length === 1) {
+                      activate(`${i}:${v.skill!.targets![0].seat}`)
+                    } else {
+                      setSuperStepHole(i)
+                    }
+                  }}
+                />
+              </>
+            ) : (
+              <>
+                <p>第 2 步：选择要互换底牌的对手</p>
+                <div className="joker-target-list">
+                  {v.skill.targets.map((t) => (
+                    <button
+                      key={t.seat}
+                      type="button"
+                      className="joker-target-row"
+                      onClick={() => activate(`${superStepHole}:${t.seat}`)}
+                    >
+                      <Avatar id={t.joker} />
+                      <span>
+                        <b>{t.name}</b>
+                        <em>{fmt(t.chips)}</em>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )
+          ) : v.skill.kind === 'hole_rank_shift' ? (
+            <div className="joker-rank-dial">
+              {me.cards.map((card, i) =>
+                isWildCard(card) ? null : (
+                  <div className="joker-rank-card" key={`${card}-${i}`}>
+                    <Face card={card} />
+                    <div className="joker-rank-btns">
+                      <button type="button" className="block green" onClick={() => activate(`${i}:+1`)}>
+                        +1 → {shiftPreview(card, 1)}
+                      </button>
+                      <button type="button" className="block blue" onClick={() => activate(`${i}:-1`)}>
+                        -1 → {shiftPreview(card, -1)}
+                      </button>
+                    </div>
+                  </div>
+                ),
+              )}
+            </div>
           ) : v.skill.options ? (
             <div className="joker-options">
               {v.skill.options.map(({ value, label }) => (
@@ -894,7 +1070,9 @@ export function Actions({
           )}
           <p>{v.skillPending.prompt}</p>
           <div className="joker-pending-card">
-            <Face card={v.skillPending.card} />
+            {(v.skillPending.cards ?? (v.skillPending.card ? [v.skillPending.card] : [])).map((card, idx) => (
+              <Face key={`${card}-${idx}`} card={card} />
+            ))}
           </div>
           <div className="joker-options">
             {v.skillPending.options.map(({ value, label }) => (
@@ -920,7 +1098,7 @@ export function Actions({
           <p>选择一张底牌公开。</p>
           <ChooseHole cards={me.cards} select={(i) => {
             setCallOpen(false)
-            move({ type: 'call', show: i === 0 ? 0 : 1 })
+            move({ type: 'call', show: i })
           }} />
         </Modal>
       )}

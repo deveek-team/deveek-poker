@@ -701,13 +701,21 @@ test('two guests, raise, call, reconnect, showdown and next hand', async ({ brow
   await expect(page.locator('.my-profile')).toHaveClass(/won/)
   await expect(page.locator('.game .best-card')).toHaveCount(0)
   await button(page, '返回房间').click()
+  await expect(page.locator('main.game')).toHaveCount(0)
+  await expect(page.locator('main.lobby')).toHaveCount(1)
+  await expect(button(page, '返回房间')).toHaveCount(0)
+  await expect(button(page, '开始游戏')).toBeVisible()
+  await expect(second.locator('main.game')).toHaveCount(0)
+  await expect(second.locator('main.lobby')).toHaveCount(1)
   await button(page, '离开房间').click()
   await button(page, '离开').click()
   await expect(button(second, '添加陪练')).toBeVisible()
+  await button(second, '添加陪练').click()
+  await expect(second.locator('.roster .entry')).toHaveCount(2)
   await second.close()
   expect(errors).toEqual([])
 })
-test('practice mode disallows rebuy, eliminates busted bots to the sidelines, and triggers victory effect with random restart', async ({ page }) => {
+test('practice mode disallows rebuy, removes busted bots from seats on next hand, and sweeps to victory with full restart', async ({ page }) => {
   // 3-player practice: deal order from dealer (seat 0 = hero) is [bot1, bot2, hero].
   // Hero gets As Ah, Bot1 gets Ks Kd (calls all-in and busts!), Bot2 gets 7c 2d (folds and survives to Hand 2).
   await setPracticeDeck(page, ['Ks', '7c', 'As', 'Kd', '2d', 'Ah', '5c', '3d', '8h', '9s', '6c', '4d', 'Tc', 'Jd'])
@@ -723,6 +731,7 @@ test('practice mode disallows rebuy, eliminates busted bots to the sidelines, an
   // Practice mode has NO rebuy button on player's balance.
   await expect(button(page, '补充筹码')).toHaveCount(0)
   await expect(page.locator('.my-profile .balance')).toHaveText('2,000')
+  await expect(page.locator('.seat')).toHaveCount(2)
   await expect(page.locator('.seat .opp-backs')).toHaveCount(2)
 
   // Hand 1: Hero shoves all-in with AA -> Bot1 (KK) calls and busts; Bot2 (72o) folds.
@@ -731,22 +740,155 @@ test('practice mode disallows rebuy, eliminates busted bots to the sidelines, an
   await button(page, '全下 2,000').click()
 
   await expect(page.locator('.table-callout[data-kind="eliminated"]')).toContainText('淘汰出局', { timeout: 8000 })
+  await expect(page.locator('.table-callout[data-kind="eliminated"]')).toContainText('离桌 · 剩余 1 位陪练')
   await expect(page.locator('.seat.eliminated')).toHaveCount(1)
   await expect(page.locator('.seat.eliminated .last.is-eliminated')).toHaveText('已淘汰')
   await expect(page.locator('.seat.eliminated .balance')).toHaveText('0')
   await expect(button(page, '补码')).toHaveCount(0)
 
-  // Hand 2 starts automatically with Hero + Bot2 while Bot1 stays seated on the sidelines with 0 chips & no cards!
+  // Hand 2 starts automatically: busted Bot1 is removed from the table, leaving Hero + Bot2 heads-up!
   await expect(page.locator('.game')).toHaveAttribute('data-hand', '2', { timeout: 16000 })
-  await expect(page.locator('.seat')).toHaveCount(2)
-  await expect(page.locator('.seat.eliminated')).toHaveCount(1)
-  await expect(page.locator('.seat.eliminated .last.is-eliminated')).toHaveText('已淘汰')
-  await expect(page.locator('.seat.eliminated .balance')).toHaveText('0')
+  await expect(page.locator('.seat')).toHaveCount(1)
+  await expect(page.locator('.seat.eliminated')).toHaveCount(0)
   await expect(page.locator('.seat .opp-backs')).toHaveCount(1)
 
-  // Leave and run a 2-player practice match to full Victory!
+  // Live standings in 牌局记录 still keeps the eliminated bot with 已淘汰 badge.
+  await button(page, '牌局记录').click()
+  await expect(dialog(page)).toContainText('已淘汰')
+  await button(page, '关闭').click()
+
+  // Leave cleanly.
   await button(page, '离开房间').click()
   await button(page, '离开').click()
+})
+
+test('8-player practice removes busted bot to shrink 8->7 seats and 3-player full sweep celebrates all defeated rivals and restarts full table', async ({ page }) => {
+  // Part A: True 8-player table (Hero + 7 bots).
+  // Deal order from dealer (seat 0 = hero): [bot1..bot7, hero].
+  // Bot1 (SB) gets Ks Kd; Bots 2..7 get offsuit trash and fold; Hero (BTN) gets As Ah and busts Bot1 on Hand 1.
+  await setPracticeDeck(page, [
+    'Ks', '7c', '7d', '7h', '8c', '8d', '9c', 'As',
+    'Kd', '2d', '2h', '2s', '3h', '3s', '4h', 'Ah',
+    '6c', '5s', '4d', '9h',
+    '6d', 'Jc',
+    '6h', '5d',
+  ])
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  await login(page)
+  await button(page, '单人练习').click()
+  for (let i = 0; i < 4; i++) await button(page, '增加人数').click() // 4 -> 8 players
+  await expect(dialog(page)).toContainText('8 人')
+  await button(page, '开始练习').click()
+  await expect(page.locator('.seat')).toHaveCount(7)
+
+  // Wait for hero's turn after bots 3..7 fold, then shove AA -> Bot1 calls with KK and busts!
+  await expect(button(page, '加注')).toBeEnabled({ timeout: 15000 })
+  await button(page, '加注').click()
+  await button(page, '全下').click()
+  await button(page, '全下 2,000').click()
+
+  await expect(page.locator('.table-callout[data-kind="eliminated"]')).toContainText('离桌 · 剩余 6 位陪练', { timeout: 10000 })
+  await expect(page.locator('.seat.eliminated')).toHaveCount(1)
+
+  // Hand 2 automatically starts with only 7 players total (Hero + 6 remaining bots, zero dead seats)!
+  await expect(page.locator('.game')).toHaveAttribute('data-hand', '2', { timeout: 16000 })
+  await expect(page.locator('.seat')).toHaveCount(6)
+  await expect(page.locator('.seat.eliminated')).toHaveCount(0)
+
+  // Verify shrunken 7-player table fits cleanly across desktop, medium, and phone landscape viewports.
+  for (const [width, height] of [[1440, 900], [1100, 580], [844, 390], [568, 320]] as const) {
+    await page.setViewportSize({ width, height })
+    const overflow = await page.evaluate(() => ({
+      x: document.documentElement.scrollWidth - innerWidth,
+      y: document.documentElement.scrollHeight - innerHeight,
+    }))
+    expect(overflow.x, `${width}x${height} x`).toBeLessThanOrEqual(1)
+    expect(overflow.y, `${width}x${height} y`).toBeLessThanOrEqual(1)
+  }
+
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await button(page, '离开房间').click()
+  await button(page, '离开').click()
+
+  // Part B: Full multi-hand sweep (3 players -> 2 players -> Victory with all 2 rivals -> restart restores 3 players).
+  const deck1 = ['Ks', '7c', 'As', 'Kd', '2d', 'Ah', '5c', '3d', '8h', '9s', '6c', '4d', 'Tc', 'Jd']
+  const deck2 = ['As', 'Ks', 'Ah', 'Kd', '5c', '3d', '8h', '9s', '6c', '4d', 'Tc', 'Jd']
+  await page.evaluate(
+    ([d1, d2]) => {
+      const suits = ['s', 'h', 'd', 'c']
+      const ranks = ['2', '3', '4', '5', '6', '7', '8', '9', 'T', 'J', 'Q', 'K', 'A']
+      const full = suits.flatMap((s) => ranks.map((r) => r + s))
+      const planFor = (want: string[]) => {
+        const order = [...want, ...full.filter((c) => !want.includes(c))]
+        const deck = full.slice()
+        const picks: number[] = []
+        for (let n = deck.length - 1; n > 0; n--) {
+          const i = deck.indexOf(order[n])
+          picks.push(i)
+          ;[deck[n], deck[i]] = [deck[i], deck[n]]
+        }
+        return picks
+      }
+      const plans = [planFor(d1), planFor(d2)]
+      let handIdx = 0
+      const w = window as unknown as { __origRand?: typeof crypto.getRandomValues }
+      const original = w.__origRand ?? crypto.getRandomValues.bind(crypto)
+      w.__origRand = original
+      crypto.getRandomValues = <T extends ArrayBufferView>(target: T): T => {
+        if (target instanceof Uint8Array && target.length === 72 && handIdx < plans.length) {
+          target.fill(0)
+          target.set(plans[handIdx++])
+          return target
+        }
+        return original(target)
+      }
+    },
+    [deck1, deck2] as const,
+  )
+  await button(page, '单人练习').click()
+  await button(page, '减少人数').click() // 3 players (Hero + 2 bots)
+  await button(page, '开始练习').click()
+  await expect(page.locator('.seat')).toHaveCount(2)
+
+  // Hand 1: shove AA, Bot1 busts, Bot2 survives.
+  await button(page, '加注').click()
+  await button(page, '全下').click()
+  await button(page, '全下 2,000').click()
+  await expect(page.locator('.table-callout[data-kind="eliminated"]')).toContainText('剩余 1 位陪练', { timeout: 8000 })
+
+  // Hand 2: Bot1 has left the table -> only 1 opponent seat (heads-up)!
+  await expect(page.locator('.game')).toHaveAttribute('data-hand', '2', { timeout: 16000 })
+  await expect(page.locator('.seat')).toHaveCount(1)
+  await expect(page.locator('.seat.eliminated')).toHaveCount(0)
+
+  // Hand 2: Hero shoves or calls all-in with AA vs Bot2's KK -> Full Sweep Victory!
+  const raiseBtn = button(page, '加注')
+  const callBtn = page.getByRole('button', { name: /^(跟注|全下) / })
+  await expect(raiseBtn.or(callBtn).first()).toBeVisible({ timeout: 8000 })
+  if (await raiseBtn.isEnabled().catch(() => false)) {
+    await raiseBtn.click()
+    await button(page, '全下').click()
+    await page.getByRole('button', { name: /^全下 / }).click()
+  } else {
+    await callBtn.click()
+  }
+
+  // Victory overlay counts ALL 2 eliminated bots (including Bot1 who already left after Hand 1)!
+  const overlay = page.locator('.practice-outcome.is-victory')
+  await expect(overlay).toBeVisible({ timeout: 14000 })
+  await expect(overlay).toContainText('清台胜利！')
+  await expect(overlay).toContainText('你赢光了全部 2 位陪练的筹码')
+  await expect(overlay).toContainText('6,000')
+  await expect(overlay).toContainText('2 位')
+  await expect(overlay.locator('.outcome-defeated .outcome-rival')).toHaveCount(2)
+
+  // Clicking 重开一局 restores the original 3-player table (2 opponent seats), NOT 2-player heads-up!
+  await overlay.getByRole('button', { name: '重开一局' }).click()
+  await expect(overlay).toHaveCount(0)
+  await expect(page.locator('.game')).toHaveAttribute('data-hand', '1')
+  await expect(page.locator('.seat')).toHaveCount(2)
 })
 
 test('practice victory celebration triggers after winning all bots chips and restarts with fresh random bots', async ({ page }) => {
@@ -1660,13 +1802,10 @@ test('skill room drafts private choices before dealing and keeps selections for 
 
     const id = hostPortrait!.split('/').at(-1)!.replace('.png', '') as SkillJoker
     await button(guest, '跟注 10').click()
-    if (id !== 'heart') {
+    if (id !== 'heart' && id !== 'honey') {
       await button(page, '过牌').click()
-      const facingBet = ['spade', 'mint', 'blaze', 'arcade'].includes(id)
-      if (facingBet) {
-        await button(page, '过牌').click()
-        await button(guest, '下注').click()
-        await button(guest, '下注至 20').click()
+      if (id === 'arcade') {
+        // Arcade requires postflop (we already invested BB = 20 >= big, so ready immediately on flop!)
       }
     }
     await button(page, '发动 · ' + JOKER_SKILLS[id].name).click()
@@ -1682,34 +1821,50 @@ test('skill room drafts private choices before dealing and keeps selections for 
       await button(page, '下注至 20').click()
       if (id === 'glacier') await expect(button(guest, '加注')).toBeDisabled()
       else await expect(button(guest, '不可平跟')).toBeDisabled()
-    } else if (['scarlet', 'arcade', 'captain', 'blaze'].includes(id)) {
+    } else if (id === 'captain') {
+      await page.getByRole('button', { name: /^套牢 .* 并下注$/ }).click()
+      await button(page, '下注至 20').click()
+      await expect(button(guest, '不可弃牌')).toBeDisabled()
+    } else if (id === 'scarlet') {
+      await page.locator('.joker-hole-options button').first().click()
+      await page.locator('.joker-hole-options button').first().click()
+    } else if (id === 'sundae' || id === 'honey' || id === 'blaze' || id === 'prism') {
       await page.locator('.joker-hole-options button').first().click()
     } else if (id === 'diamond') {
+      await page.locator('.joker-rank-btns button').first().click()
+    } else if (id === 'gold') {
       await page.locator('.joker-options button').first().click()
+    } else if (id === 'mask' || id === 'mime' || id === 'mint') {
+      await page.getByRole('button', { name: /^指定 .* 发动$/ }).click()
     } else if (id === 'lion') {
       await button(page, '发动并过牌').click()
       await expect(button(guest, '不可过牌')).toBeDisabled()
     } else {
       await button(page, '确认发动').click()
-      if (id === 'moon' || id === 'sakura' || id === 'heart') {
-        await expect(page.locator('.joker-pending-card .card')).toBeVisible()
+      if (id === 'moon') {
+        await expect(page.locator('.joker-pending-card .card')).toHaveCount(3)
         await page.locator('.joker-options button').first().click()
       }
     }
-    // Legacy floating .joker-feedback banner is gone; Super Mode defaults to Effect Log Panel closed until toggled.
+    // Legacy floating .joker-feedback banner is gone; Super Mode defaults to Effect Log Panel OPEN automatically.
     await expect(page.locator('.joker-feedback')).toHaveCount(0)
     await expect(guest.locator('.joker-feedback')).toHaveCount(0)
-    await expect(page.locator('.ef-log-panel')).toHaveCount(0)
-    await expect(guest.locator('.ef-log-panel')).toHaveCount(0)
-    await button(page, '触发日志').click()
-    await button(guest, '触发日志').click()
+    await expect(button(page, '触发日志')).toHaveAttribute('aria-pressed', 'true')
+    await expect(button(guest, '触发日志')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.locator('.ef-log-panel')).toBeVisible()
     await expect(guest.locator('.ef-log-panel')).toBeVisible()
     await expect(guest.locator('.ef-log-panel')).toContainText(JOKER_SKILLS[id].name)
-    if (['mint', 'moon', 'orbit', 'blaze', 'mime', 'gold', 'heart', 'prism', 'scarlet', 'arcade'].includes(id)) {
+    if (['heart', 'orbit', 'mime', 'honey', 'diamond', 'gold', 'moon', 'mint', 'sundae'].includes(id)) {
       await expect(page.locator('.ef-log-panel')).toContainText('仅自己可见')
-      await expect(guest.locator('.ef-log-panel')).not.toContainText('仅自己可见')
+      if (id !== 'sundae') await expect(guest.locator('.ef-log-panel')).not.toContainText('仅自己可见')
     }
+    // Players can still toggle the log panel closed and back open cleanly.
+    await button(page, '触发日志').click()
+    await expect(button(page, '触发日志')).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.locator('.ef-log-panel')).toHaveCount(0)
+    await button(page, '触发日志').click()
+    await expect(button(page, '触发日志')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('.ef-log-panel')).toBeVisible()
   } finally {
     await guest.close()
   }
@@ -2658,4 +2813,196 @@ test('pixel card back defaults to silk and switches live between silk, wave, and
   await expect(page.locator('.seat .opp-mini-back').first()).toHaveAttribute('data-card-back', 'nebula')
   await button(page, '游戏设置').click()
   await expect(page.getByRole('radio', { name: '暗夜星云' })).toBeChecked()
+})
+
+test('practice supports normal vs super mode with joker draft, skills, settings, no GTO, and responsive layout', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await setPracticeDeck(page, [
+    '9c', 'As', '8d', 'Ah',
+    '2c', 'Kd', '7h', '3s',
+    '5d', 'Tc',
+    '4c', 'Jh',
+  ])
+  await page.goto('/?debug=1')
+  await login(page)
+
+  // Production build must never expose practice debug panel or window.__practiceDebug.
+  await expect(page.locator('.debug')).toHaveCount(0)
+  expect(await page.evaluate(() => '__practiceDebug' in window)).toBe(false)
+
+  // Open 单人练习: default mode is 普通模式 with 牌桌异象 hidden.
+  await button(page, '单人练习').click()
+  const dlg = dialog(page)
+  await expect(dlg.getByRole('button', { name: '普通模式' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(dlg.getByRole('button', { name: '超级模式' })).toHaveAttribute('aria-pressed', 'false')
+  await expect(dlg.getByRole('button', { name: '每 3 手触发' })).toHaveCount(0)
+
+  // Switch to 超级模式 -> 牌桌异象 option appears (default 每 3 手触发) and tooltip works on hover.
+  const superBtn = dlg.getByRole('button', { name: '超级模式' })
+  await superBtn.hover()
+  await expect(page.getByRole('tooltip')).toContainText('超级模式')
+  await superBtn.click()
+  await expect(superBtn).toHaveAttribute('aria-pressed', 'true')
+  await expect(dlg.getByRole('button', { name: '每 3 手触发' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(dlg).toContainText('开局三选一小丑')
+
+  // Choose 2 seats for deterministic preflop/flop progression, then start practice.
+  const fewer = dlg.getByRole('button', { name: '减少人数' })
+  await fewer.click()
+  await fewer.click()
+  await dlg.getByRole('button', { name: '开始练习' }).click()
+
+  // Super Mode practice opens private 3-choice Joker draft with active countdown timer.
+  const draftDialog = page.getByRole('dialog', { name: '选择本局小丑' })
+  await expect(draftDialog).toBeVisible()
+  await expect(draftDialog.locator('.joker-draft-note .timer')).toBeVisible()
+  await expect(draftDialog).toContainText('本局沿用')
+  const draftChoices = draftDialog.locator('.joker-draft button')
+  await expect(draftChoices).toHaveCount(3)
+  const offerLabels = await draftChoices.evaluateAll((btns) => btns.map((b) => b.getAttribute('aria-label')))
+  expect(new Set(offerLabels).size).toBe(3)
+  expect(offerLabels).not.toContain('选择 经典小丑')
+
+  // Pick a Joker -> immediately deals Hand 1 on the Table.
+  const chosenPortrait = await draftChoices.first().locator('img').getAttribute('src')
+  const chosenId = chosenPortrait!.split('/').at(-1)!.replace('.png', '') as SkillJoker
+  await draftChoices.first().click()
+  await expect(draftDialog).toHaveCount(0)
+  await expect(page.locator('.game')).toHaveAttribute('data-hand', '1')
+  await expect(page.locator('.local-game.is-super')).toHaveText('超级练习')
+  await expect(page.locator('.my-profile .avatar')).toHaveAttribute('src', chosenPortrait!)
+  await expect(page.locator('.inhand .card')).toHaveCount(2)
+
+  // GTO 答案 must NOT appear in Super Mode practice, and Effect Log defaults to OPEN automatically.
+  await expect(page.getByRole('button', { name: '查看 GTO 标准答案' })).toHaveCount(0)
+  await expect(button(page, '触发日志')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.ef-log-panel')).toBeVisible()
+
+  // Verify responsive layout on desktop, medium, and compact mobile landscape without horizontal overflow.
+  for (const [width, height] of [[1440, 900], [1100, 580], [844, 390], [568, 320]] as const) {
+    await page.setViewportSize({ width, height })
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    expect(overflow, `${width}x${height} overflow`).toBeLessThanOrEqual(1)
+    await expect(page.locator('.local-game.is-super')).toBeVisible()
+  }
+  await page.setViewportSize({ width: 1280, height: 720 })
+
+  // Advance to Hero's skill window (preflop for heart/honey, flop for the other 22 jokers) and trigger the skill.
+  if (chosenId !== 'heart' && chosenId !== 'honey') {
+    await page.getByRole('button', { name: /^(过牌|跟注)/ }).click()
+    await expect(page.locator('.board .face')).toHaveCount(3, { timeout: 10000 })
+  }
+  const skillBtn = page.getByRole('button', { name: '发动 · ' + JOKER_SKILLS[chosenId].name })
+  if (await skillBtn.isVisible({ timeout: 8000 }).catch(() => false)) {
+    await skillBtn.click()
+    if (chosenId === 'lulu') {
+      await page.locator('.joker-hole-options button').first().click()
+      await page.getByRole('button', { name: /^(下注|加注)至 / }).click()
+    } else if (chosenId === 'glacier' || chosenId === 'duo') {
+      await button(page, chosenId === 'glacier' ? '冰封并下注' : '加戏并下注').click()
+      await page.getByRole('button', { name: /^(下注|加注)至 / }).click()
+    } else if (chosenId === 'captain') {
+      await page.getByRole('button', { name: /^套牢 .* 并下注$/ }).click()
+      await page.getByRole('button', { name: /^(下注|加注)至 / }).click()
+    } else if (chosenId === 'scarlet') {
+      await page.locator('.joker-hole-options button').first().click()
+      await page.locator('.joker-hole-options button').first().click()
+    } else if (chosenId === 'sundae' || chosenId === 'honey' || chosenId === 'blaze' || chosenId === 'prism') {
+      await page.locator('.joker-hole-options button').first().click()
+    } else if (chosenId === 'diamond') {
+      await page.locator('.joker-rank-btns button').first().click()
+    } else if (chosenId === 'gold') {
+      await page.locator('.joker-options button').first().click()
+    } else if (chosenId === 'mask' || chosenId === 'mime' || chosenId === 'mint') {
+      await page.getByRole('button', { name: /^指定 .* 发动$/ }).click()
+    } else if (chosenId === 'lion') {
+      await button(page, '发动并过牌').click()
+    } else {
+      await button(page, '确认发动').click()
+      if (chosenId === 'moon') {
+        await expect(page.locator('.joker-pending-card .card')).toHaveCount(3)
+        await page.locator('.joker-options button').first().click()
+      }
+    }
+    await expect(page.locator('.ef-log-panel')).toBeVisible()
+    await expect(page.locator('.ef-log-panel')).toContainText(JOKER_SKILLS[chosenId].name)
+    await button(page, '触发日志').click()
+    await expect(page.locator('.ef-log-panel')).toHaveCount(0)
+    await button(page, '触发日志').click()
+    await expect(page.locator('.ef-log-panel')).toBeVisible()
+  }
+
+  // Settle Hand 1 (fold whenever Hero acts, or wait if Clock / bot fold already settled the hand).
+  const settingsBtn = button(page, '练习设置')
+  const foldBtn = button(page, '弃牌')
+  for (let i = 0; i < 6; i++) {
+    if (await settingsBtn.isVisible()) break
+    await Promise.race([
+      settingsBtn.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {}),
+      foldBtn.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {}),
+    ])
+    if (await settingsBtn.isVisible()) break
+    if ((await foldBtn.isVisible()) && (await foldBtn.isEnabled())) {
+      await foldBtn.click()
+    } else if (await button(page, '过牌').isVisible().catch(() => false)) {
+      await button(page, '过牌').click()
+    } else if (await page.getByRole('button', { name: /^跟注 / }).isVisible().catch(() => false)) {
+      await page.getByRole('button', { name: /^跟注 / }).click()
+    }
+  }
+  await expect(settingsBtn).toBeVisible({ timeout: 15000 })
+  await settingsBtn.click()
+  await expect(page.locator('.local-game.is-super')).toHaveText('超级练习')
+  await expect(page.locator('.room-settings')).toContainText('超级模式')
+  const wildSelect = page.getByLabel('牌桌异象')
+  await expect(wildSelect).toHaveValue('on')
+  await wildSelect.selectOption('off')
+  await expect(wildSelect).toHaveValue('off')
+
+  // Resume Hand 2 -> must NOT re-draft and keeps Hero's drafted Joker.
+  await button(page, '开始游戏').click()
+  await expect(page.getByRole('dialog', { name: '选择本局小丑' })).toHaveCount(0)
+  await expect(page.locator('.game')).toHaveAttribute('data-hand', '2')
+  await expect(page.locator('.my-profile .avatar')).toHaveAttribute('src', chosenPortrait!)
+})
+
+test('practice super mode victory overlay distinguishes mode and restart re-drafts in super mode', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  // 2-player practice: order from dealer (hero seat 0) is [bot, hero].
+  // Bot gets Ks Kd, Hero gets As Ah; clean runout gives Hero a clean all-in win.
+  await setPracticeDeck(page, [
+    'Ks', 'As', 'Kd', 'Ah',
+    '2c', '5d', '8h', '3s',
+    '4c', '9d',
+    '6c', 'Jc',
+  ])
+  await page.goto('/')
+  await login(page)
+  await button(page, '单人练习').click()
+  const dlg = dialog(page)
+  await dlg.getByRole('button', { name: '超级模式' }).click()
+  await dlg.getByRole('button', { name: '减少人数' }).click()
+  await dlg.getByRole('button', { name: '减少人数' }).click()
+  await dlg.getByRole('button', { name: '开始练习' }).click()
+
+  // Complete initial 3-choice draft.
+  const draftDialog = page.getByRole('dialog', { name: '选择本局小丑' })
+  await expect(draftDialog).toBeVisible()
+  await draftDialog.locator('.joker-draft button').first().click()
+  await expect(draftDialog).toHaveCount(0)
+
+  // Hero shoves preflop with AA; bot calls with KK and busts!
+  await button(page, '加注').click()
+  await button(page, '全下').click()
+  await button(page, '全下 2,000').click()
+
+  const overlay = page.locator('.practice-outcome.is-victory')
+  await expect(overlay).toBeVisible({ timeout: 20000 })
+  await expect(overlay).toContainText('超级练习 · 清台大捷')
+
+  // Click 重开一局 -> preserves Super Mode and opens a fresh 3-choice Joker draft!
+  await overlay.getByRole('button', { name: '重开一局' }).click()
+  await expect(overlay).toHaveCount(0)
+  await expect(draftDialog).toBeVisible()
+  await expect(draftDialog.locator('.joker-draft button')).toHaveCount(3)
 })

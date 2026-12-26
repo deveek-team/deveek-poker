@@ -6,7 +6,7 @@ import { playBot } from '@deveek/poker-engine/bots'
 import { analyzeGto } from '@deveek/poker-engine/gto'
 import { DEFAULT_RULES, SKILL_JOKERS, type Move } from '@deveek/protocol'
 import { botProfileByJoker, practiceBotOrder } from '../packages/poker-engine/src/bot-styles'
-import { solve } from '../packages/poker-engine/src/cards'
+import { evaluateChallengeHand } from '../packages/poker-engine/src/challenge-eval'
 import { pack } from './oracle'
 
 type ModeFilter = 'all' | 'classic' | 'exploit' | 'skills'
@@ -149,20 +149,21 @@ function exploitMove(table: Table, style: 'shove' | 'steal', roll: number): Move
 }
 
 function leaderSeat(t: Table) {
-  if (t.board.length < 3) return -1
-  const live = t.players.filter((p) => !p.folded && p.cards.length === 2)
+  if (t.board.length < 2) return -1
+  const live = t.players.filter((p) => !p.folded && p.cards.length >= 2)
   if (live.length < 2) return -1
+  const invert = Boolean(t.view(live[0].seat).superState?.lowball)
   let best = live[0].seat
-  let bestHand = solve([...live[0].cards, ...t.board])
+  let bestScore = evaluateChallengeHand(live[0].cards, t.board, t.superModsForSeat(live[0].seat)).score
   let tied = false
   for (let i = 1; i < live.length; i++) {
-    const h = solve([...live[i].cards, ...t.board])
-    const cmp = h.compare(bestHand)
-    if (cmp < 0) {
-      bestHand = h
+    const s = evaluateChallengeHand(live[i].cards, t.board, t.superModsForSeat(live[i].seat)).score
+    const beats = invert ? s < bestScore : s > bestScore
+    if (beats) {
+      bestScore = s
       best = live[i].seat
       tied = false
-    } else if (cmp === 0) tied = true
+    } else if (s === bestScore) tied = true
   }
   return tied ? -1 : best
 }
@@ -378,9 +379,8 @@ function runSkillBlock(job: Extract<Job, { kind: 'skills' }>): SkillMetrics {
   for (let h = offset; h < end; h++) {
     const random = rng(seed + h * 74231 + seats * 17)
     Math.random = rng(seed + h * 47237 + seats * 29)
-    const floor = botRebuyFloor(t.rules)
-    const money = t.players.reduce((sum, p) => sum + (p.bot && p.chips < floor ? t.rules.stack : p.chips), 0)
     t.start(shuffledDeck(random))
+    const money = t.players.reduce((sum, p) => sum + p.chips + p.invested, 0)
 
     const used = new Set<number>()
     const checks = new Set<string>()
@@ -416,12 +416,12 @@ function runSkillBlock(job: Extract<Job, { kind: 'skills' }>): SkillMetrics {
       assert(++actions < 512)
       const p = t.current
       const before = p.jokerWait
-      if (t.board.length >= 3) {
+      if (t.board.length >= 2) {
         const cur = leaderSeat(t)
         if (prevLeader !== -1 && cur !== -1 && cur !== prevLeader) leadChanged = true
         if (cur !== -1) prevLeader = cur
       }
-      if (t.board.length === 5) handRiver = true
+      if (t.phase === 'river') handRiver = true
       playBot(t, Uint32Array.from([random(), random()], (v) => v * 2 ** 32))
       if (!before && p.jokerWait) used.add(p.seat)
     }

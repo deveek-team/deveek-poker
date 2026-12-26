@@ -1183,7 +1183,7 @@ export function revealBoard(
 
   let at = GAP_SECONDS
   const streets: [number, number, number, 'flop' | 'turn' | 'river'][] =
-    from > 0 && from < 3
+    from < 3 && (from > 0 || revealedCount < 3)
       ? (() => {
           const burned: [number, number, number, 'flop' | 'turn' | 'river'][] = []
           if (from < revealedCount) burned.push([from, 1, TABLE_TIMING_MS.turn, 'turn'])

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Bot, Check, Copy, Crown, Gift, Minus, Play, Swords, UserRound, Users } from 'lucide-react'
+import { Bot, Check, Copy, Crown, Gift, Minus, Play, Sparkles, Swords, UserRound, Users } from 'lucide-react'
 import { jokerOf, NEXT_HAND_SECONDS, SEVEN_TWO_BOUNTIES, type Command } from '@deveek/protocol'
 import { Avatar, fmt, Modal } from './common'
 import { canGift, GiftDialog } from './GiftChips'
@@ -13,12 +13,24 @@ import { tipEvents } from './Tooltip'
 import { buildConceptTip, buildSkillJokerTip } from './tooltip-builders'
 export type Send = (cmd: Command) => void
 
-export function Code({ code, challenge = false }: { code: string; challenge?: boolean }) {
+export function Code({ code, challenge = false, superMode = false }: {
+  code: string
+  challenge?: boolean
+  superMode?: boolean
+}) {
   const [copied, setCopied] = useState(false)
   const [manual, setManual] = useState(false)
-  if(!code)return challenge
-    ? <span className="local-game"><Swords size={18}/>肉鸽爬塔</span>
-    : <span className="local-game"><Bot size={18}/>单人练习</span>
+  if (!code) {
+    if (challenge) return <span className="local-game"><Swords size={18} />肉鸽爬塔</span>
+    if (superMode) {
+      return (
+        <span className="local-game is-super" {...tipEvents(() => buildConceptTip('super_mode'))}>
+          <Sparkles size={18} />超级练习
+        </span>
+      )
+    }
+    return <span className="local-game"><Bot size={18} />单人练习</span>
+  }
   return (
     <>
       <button
@@ -72,13 +84,15 @@ export function Lobby({ v, send, pending = emptyPending, motion, openRebuy }: {
   const nextHandSeconds = pending.value<number>('nextHandSeconds') ?? v.rules.nextHandSeconds
   const sevenTwoBounty = pending.value<number>('sevenTwoBounty') ?? v.rules.sevenTwoBounty
   const squidGame = pending.value<boolean>('squidGame') ?? v.rules.squidGame
+  const wildEvents = pending.value<boolean>('wildEvents') ?? v.rules.wildEvents
   return (
     <main className="lobby" ref={lobby}>
       <div className="room-heading">
-        <Code code={v.code} />
+        <Code code={v.code} superMode={v.rules.mode === 'skills'} />
         <span>
           <Users />
           {v.players.length} / {v.rules.limit}
+          {Boolean(v.eliminatedPlayers?.length) && `（已淘汰 ${v.eliminatedPlayers!.length}）`}
         </span>
       </div>
       <div className="room-settings">
@@ -149,6 +163,24 @@ export function Lobby({ v, send, pending = emptyPending, motion, openRebuy }: {
             <b>{v.rules.squidGame ? '开启' : '关闭'}</b>
           )}
         </span>
+        {v.rules.mode === 'skills' && (
+          <span {...tipEvents(() => buildConceptTip('super_events'))}>
+            异象{' '}
+            {host && !v.draft ? (
+              <select
+                aria-label="牌桌异象"
+                disabled={roomPending}
+                value={wildEvents ? 'on' : 'off'}
+                onChange={(e) => send({ op: 'setWildEvents', enabled: e.currentTarget.value === 'on' })}
+              >
+                <option value="on">每 3 手</option>
+                <option value="off">关闭</option>
+              </select>
+            ) : (
+              <b>{v.rules.wildEvents ? '每 3 手' : '关闭'}</b>
+            )}
+          </span>
+        )}
       </div>
       <div className="roster">
         {v.players.map((q) => (

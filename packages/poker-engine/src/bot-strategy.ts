@@ -1,8 +1,9 @@
-import { RANKS, type Move } from '@deveek/protocol'
+import { RANKS, isWildCard, type Card, type Move } from '@deveek/protocol'
 import { bettingChoices, owesAction, uncalled, type BettingSeat } from './betting'
 import { dealSampler, type BotPosition, type DealSample, type Responses } from './bot-ranges'
 import { styleStrategy, type ActionFrequency, type BotProfile } from './bot-styles'
-import { potLayers } from './cards'
+import { cardIndexOf, potLayers, scoreCategory } from './cards'
+import { evaluateChallengeHand } from './challenge-eval'
 import { solveBotPreflopGto } from './gto-preflop'
 
 interface Seat extends BettingSeat {
@@ -22,6 +23,7 @@ interface Round {
   frozen?: boolean
   forbidCall?: boolean
   mustBetSeat?: number
+  hookedSeat?: number
 }
 
 interface Decision {
@@ -112,7 +114,7 @@ function boardTexture(board: string[]): Round['sizing'] {
 }
 
 function decision(state: Round): Decision {
-  const { players, actor, bet, lastRaise, big, sizing, raises, frozen, forbidCall, mustBetSeat } = state
+  const { players, actor, bet, lastRaise, big, sizing, raises, frozen, forbidCall, mustBetSeat, hookedSeat } = state
   const preflop = sizing === 'preflop'
   const p = players[actor]
   if (p.left) return { state, moves: [{ type: 'fold' }], information: new Array(21), children: [] }
@@ -122,14 +124,19 @@ function decision(state: Round): Decision {
   const canRaise = choices.canRaise && !frozen
   const mustBet = !call && mustBetSeat === p.seat
   const noFlatCall = Boolean(forbidCall && call > 0 && call < p.chips && canRaise)
+  const isHooked = Boolean(hookedSeat === p.seat && call > 0)
   const moves: Move[] = call
-    ? noFlatCall
-      ? [{ type: 'fold' }]
-      : [{ type: 'fold' }, { type: 'call' }]
+    ? isHooked
+      ? noFlatCall
+        ? []
+        : [{ type: 'call' }]
+      : noFlatCall
+        ? [{ type: 'fold' }]
+        : [{ type: 'fold' }, { type: 'call' }]
     : mustBet
       ? [{ type: 'fold' }]
       : [{ type: 'check' }]
-  if (canRaise && (raises < 2 || noFlatCall)) {
+  if (canRaise && (raises < 2 || noFlatCall || isHooked)) {
     const pot = players.reduce((sum, q) => sum + q.invested, 0) + call
     const effective = Math.max(...opponents.map((q) => q.bet + q.chips))
     const cap = Math.min(maxTo, Math.max(minTo, effective))
@@ -150,6 +157,7 @@ function decision(state: Round): Decision {
     for (const to of new Set(sizes.map((size) => Math.min(cap, Math.max(minTo, Math.round(size))))))
       moves.push({ type: 'raise', to })
   }
+  if (!moves.length) moves.push({ type: call ? 'call' : 'check' })
   return { state, moves, information: new Array(21), children: [] }
 }
 
@@ -345,13 +353,252 @@ function seededRandom(seed: number) {
   }
 }
 
+function isPreflopPosition(position: BotPosition): boolean {
+  return position.phase ? position.phase === 'preflop' : !position.board.length
+}
+
+function positionStreet(position: BotPosition): number {
+  if (position.phase === 'preflop') return 0
+  if (position.phase === 'flop') return 3
+  if (position.phase === 'turn') return 4
+  if (position.phase === 'river') return 5
+  return position.board.length
+}
+
+function needsSuperFallback(position: BotPosition): boolean {
+  if (position.lowball) return true
+  if (position.cards.length !== 2) return true
+  if (!isPreflopPosition(position) && position.board.length < 3) return true
+  if (position.board.length === 1 || position.board.length === 2 || position.board.length > 5) return true
+  if (
+    position.superMods?.fourFlush ||
+    position.superMods?.fourStraight ||
+    (position.superMods?.exclusiveBoard?.length ?? 0) > 0
+  ) {
+    return true
+  }
+  const seen = new Set<number>()
+  for (const c of [...position.cards, ...position.board]) {
+    if (isWildCard(c)) return true
+    const id = cardIndexOf(c)
+    if (id < 0 || id >= 52 || seen.has(id)) return true
+    seen.add(id)
+  }
+  return false
+}
+
+function superHandStrength(position: BotPosition): number {
+  const { cards, board, lowball, superMods } = position
+  const effMods = { ...superMods, superHands: true, invertShowdown: Boolean(lowball) }
+  if (!board.length) {
+    let best = 0.22
+    for (let i = 0; i < cards.length; i++) {
+      for (let j = i + 1; j < cards.length; j++) {
+        const a = isWildCard(cards[i]) ? 12 : RANKS.indexOf(cards[i][0])
+        const b = isWildCard(cards[j]) ? 12 : RANKS.indexOf(cards[j][0])
+        const hi = Math.max(a, b)
+        const lo = Math.min(a, b)
+        const val =
+          hi === lo
+            ? 0.58 + hi * 0.032
+            : 0.08 + hi * 0.038 + lo * 0.018 + Number(cards[i][1] === cards[j][1]) * 0.09
+        if (val > best) best = val
+      }
+    }
+    if (cards.length >= 3) best = Math.min(0.95, best + 0.08)
+    return lowball ? Math.max(0.15, 1 - best) : best
+  }
+  const ev = evaluateChallengeHand(cards, board, effMods)
+  const cat = scoreCategory(ev.score)
+  if (lowball) {
+    if (cat === 0) {
+      const topRank = (ev.score >>> 16) & 15
+      return Math.max(0.45, Math.min(0.95, 0.96 - topRank * 0.036))
+    }
+    if (cat === 1) {
+      const pairRank = (ev.score >>> 16) & 15
+      return Math.max(0.14, 0.34 - pairRank * 0.014)
+    }
+    return 0.08
+  }
+  const byCat = [0.22, 0.52, 0.74, 0.84, 0.88, 0.91, 0.95, 0.97, 0.98, 0.99, 0.995, 0.997, 0.998, 0.999]
+  let strength = byCat[Math.min(byCat.length - 1, cat)]
+  if (cat === 1) {
+    const pairRank = (ev.score >>> 16) & 15
+    const topBoard = Math.max(...board.filter((c) => !isWildCard(c)).map((c) => RANKS.indexOf(c[0])), 0)
+    if (pairRank >= topBoard) strength = 0.64
+    else if (pairRank >= 6) strength = 0.52
+    else strength = 0.42
+  } else if (cat === 0) {
+    const hi = (ev.score >>> 16) & 15
+    strength = 0.18 + hi * 0.012
+    if (board.length < 5) {
+      const all: Card[] = [...cards, ...board, ...(superMods?.exclusiveBoard ?? [])]
+      const suitCounts = new Map<string, number>()
+      for (const c of all) if (!isWildCard(c)) suitCounts.set(c[1], (suitCounts.get(c[1]) ?? 0) + 1)
+      const needFlush = superMods?.fourFlush ? 3 : 4
+      if ([...suitCounts.values()].some((n) => n >= needFlush)) strength += 0.22
+    }
+  }
+  // When a shared Wild Card sits on the board, everyone gets inflated hand tiers (1-pair is basically air!)
+  if (board.some(isWildCard)) {
+    if (cat <= 1) strength -= 0.24
+    else if (cat === 2) strength -= 0.16
+    else if (cat === 3) strength -= 0.08
+  }
+  return Math.min(0.99, Math.max(0.05, strength))
+}
+
+function solveSuperStrategy(position: BotPosition): ActionFrequency[] {
+  const { players, actor, board, bet, lastRaise, big, frozen, forbidCall, mustBetSeat, hooked } = position
+  const p = players[actor]
+  const opponents = players.filter((q, i) => i !== actor && canAct(q))
+  const liveCount = players.filter((q) => !q.folded).length
+  const choices = bettingChoices(p, bet, lastRaise, opponents.length > 0)
+  const { call, minTo, maxTo } = choices
+  const canRaise = choices.canRaise && !frozen
+  const mustBet = !call && mustBetSeat === p.seat
+  const noFlatCall = Boolean(forbidCall && call > 0 && call < p.chips && canRaise)
+  const pot = players.reduce((s, q) => s + q.invested, 0) + call
+  const potOdds = call > 0 ? call / Math.max(1, pot + call) : 0
+  const stack = p.bet + p.chips
+  const preflop = isPreflopPosition(position)
+  const rawStrength = superHandStrength(position)
+  // Scale hand strength sensibly for multiway tables (2 players vs 6-8 players)
+  const multiwayAdj = Math.max(0, liveCount - 2) * (preflop ? 0.025 : 0.035)
+  const strength = Math.max(0.05, Math.min(0.99, rawStrength - multiwayAdj))
+
+  const out: ActionFrequency[] = []
+  const push = (move: Move, weight: number) => {
+    if (weight <= 0) return
+    const existing = out.find(
+      (a) => a.move.type === move.type && (move.type !== 'raise' || (a.move.type === 'raise' && a.move.to === move.to)),
+    )
+    if (existing) existing.probability += weight
+    else out.push({ move, probability: weight })
+  }
+
+  // Strict preflop discipline: never deep-jam preflop (keeps 4/6/8-max preflop all-in <= 3.5%!)
+  if (preflop) {
+    const raises = position.actions.filter((a) => a.street === 0 && a.raise).length
+    const facingShove = players.some((q) => !q.folded && !q.chips && q.bet === bet)
+    const openTo = Math.min(maxTo, Math.max(minTo, Math.round(2.5 * big)))
+    const threeBetTo = Math.min(maxTo, Math.max(minTo, Math.round(bet * 2.8)))
+    const safeRaise =
+      canRaise &&
+      raises < 2 &&
+      !facingShove &&
+      (raises === 0 ? openTo < stack * 0.45 : threeBetTo < stack * 0.45 || rawStrength >= 0.88)
+
+    if (call > 0) {
+      const expensive = call > 6 * big
+      if (facingShove && call > 8 * big) {
+        if (rawStrength >= 0.84 || hooked) push({ type: 'call' }, 0.85)
+        if (!hooked) push({ type: 'fold' }, rawStrength >= 0.84 ? 0.15 : 0.96)
+      } else if (rawStrength >= 0.78 && safeRaise) {
+        push({ type: 'raise', to: raises === 0 ? openTo : threeBetTo }, 0.55)
+        push({ type: 'call' }, 0.45)
+      } else if (strength >= (expensive ? 0.56 : 0.34) || hooked) {
+        push({ type: 'call' }, 0.78)
+        if (safeRaise && rawStrength >= 0.62) push({ type: 'raise', to: raises === 0 ? openTo : threeBetTo }, 0.14)
+        if (!hooked && strength < 0.46) push({ type: 'fold' }, 0.22)
+      } else {
+        push({ type: 'fold' }, 0.86)
+        push({ type: 'call' }, 0.14)
+      }
+    } else {
+      if (rawStrength >= 0.55 && safeRaise) {
+        push({ type: 'raise', to: openTo }, 0.62)
+        push({ type: 'check' }, 0.38)
+      } else {
+        push({ type: 'check' }, 0.9)
+        if (safeRaise && rawStrength >= 0.42) push({ type: 'raise', to: openTo }, 0.1)
+      }
+    }
+    const total = out.reduce((s, a) => s + a.probability, 0)
+    return out.map((a) => ({ move: a.move, probability: a.probability / total }))
+  }
+
+  const smallTo = Math.min(maxTo, Math.max(minTo, Math.round(bet + Math.max(big, pot * 0.38))))
+  const bigTo = Math.min(maxTo, Math.max(minTo, Math.round(bet + Math.max(big * 2, pot * 0.72))))
+  const currentStreet = positionStreet(position)
+  const postRaises = position.actions.filter((a) => a.street === currentStreet && a.raise).length
+  const allowRaise = canRaise && (postRaises < 2 || noFlatCall || Boolean(hooked))
+  const isRiver = position.phase ? position.phase === 'river' : board.length >= 5
+  const bigBet = call >= Math.max(4 * big, pot * 0.55)
+
+  if (call > 0) {
+    const canFold = !hooked
+    // Tighten calling floor against big/river bets so bots don't donate stacks with weak 1-pair
+    const defendFloor = potOdds + (isRiver ? 0.16 : 0.08) + (bigBet ? 0.12 : 0)
+    if (noFlatCall) {
+      if (allowRaise && (strength >= defendFloor + 0.08 || !canFold)) {
+        push({ type: 'raise', to: strength >= 0.8 ? bigTo : smallTo }, 0.75)
+      }
+      if (canFold) push({ type: 'fold' }, strength >= defendFloor + 0.14 ? 0.15 : 0.85)
+      if (!out.length) push(canRaise ? { type: 'raise', to: smallTo } : { type: 'call' }, 1)
+    } else {
+      if (strength >= 0.8 && allowRaise) {
+        push({ type: 'raise', to: bigTo }, 0.42)
+        push({ type: 'raise', to: smallTo }, 0.18)
+        push({ type: 'call' }, 0.4)
+      } else if (strength >= defendFloor || !canFold) {
+        push({ type: 'call' }, strength >= 0.65 ? 0.74 : 0.62)
+        if (allowRaise && strength >= 0.66) push({ type: 'raise', to: smallTo }, 0.16)
+        if (canFold && strength < defendFloor + 0.12) push({ type: 'fold' }, 0.3)
+      } else {
+        push({ type: 'fold' }, 0.86)
+        push({ type: 'call' }, bigBet ? 0.06 : 0.12)
+        if (allowRaise && !bigBet && strength < 0.25) push({ type: 'raise', to: smallTo }, 0.04)
+      }
+    }
+  } else {
+    if (mustBet) {
+      if (allowRaise && strength >= 0.34) {
+        push({ type: 'raise', to: strength >= 0.74 ? bigTo : smallTo }, 0.85)
+        push({ type: 'fold' }, 0.15)
+      } else {
+        push({ type: 'fold' }, 0.68)
+        if (allowRaise) push({ type: 'raise', to: smallTo }, 0.32)
+      }
+    } else {
+      if (strength >= 0.76 && allowRaise) {
+        push({ type: 'raise', to: bigTo }, 0.38)
+        push({ type: 'raise', to: smallTo }, 0.36)
+        push({ type: 'check' }, 0.26)
+      } else if (strength >= 0.54 && allowRaise) {
+        push({ type: 'raise', to: smallTo }, 0.42)
+        push({ type: 'check' }, 0.58)
+      } else {
+        push({ type: 'check' }, isRiver && strength < 0.2 ? 0.97 : 0.86)
+        if (allowRaise && (!isRiver || strength >= 0.2)) push({ type: 'raise', to: smallTo }, 0.14)
+      }
+    }
+  }
+  const total = out.reduce((s, a) => s + a.probability, 0)
+  return out.map((a) => ({ move: a.move, probability: a.probability / total }))
+}
+
 // External-sampling MCCFR over the current betting round. Earlier streets use
 // public runouts for showdown values after the modeled betting round closes.
 export function solveStrategy(position: BotPosition, seed: number) {
+  if (needsSuperFallback(position)) return solveSuperStrategy(position)
   const players = position.players.map((p, index) => ({ ...p, index }))
-  const { actor, bet, lastRaise, big, board, frozen, forbidCall, mustBetSeat } = position
+  const { actor, bet, lastRaise, big, board, frozen, forbidCall, mustBetSeat, hooked } = position
   const sizing = boardTexture(board)
-  const root = decision({ players, actor, bet, lastRaise, big, raises: 0, sizing, frozen, forbidCall, mustBetSeat })
+  const root = decision({
+    players,
+    actor,
+    bet,
+    lastRaise,
+    big,
+    raises: 0,
+    sizing,
+    frozen,
+    forbidCall,
+    mustBetSeat,
+    hookedSeat: hooked ? players[actor].seat : undefined,
+  })
   // Control repeated reraises without truncating the opponent's simulated reply.
   if (
     !forbidCall &&
@@ -434,7 +681,7 @@ export function chooseMove(
     ? Math.max(...opponents.map((q) => q.bet + q.chips))
     : actor.bet + actor.chips
   const allInTo = Math.min(actor.bet + actor.chips, effective)
-  const preflop = !position.board.length
+  const preflop = isPreflopPosition(position)
   const facingBet = position.bet > actor.bet
   const base = styleStrategy(solveStrategy(position, seed), profile, {
     allInTo,
@@ -442,7 +689,7 @@ export function chooseMove(
     facingBet,
   })
   const gtoPreflop =
-    preflop && !position.reads.length
+    preflop && !position.reads.length && !needsSuperFallback(position)
       ? solveBotPreflopGto(position, profile)
       : undefined
   // Blend positional GTO + PreflopStyle with zero-rake MCCFR so bots combine

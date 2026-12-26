@@ -644,6 +644,44 @@ export function evaluateChallengeHand(
   board: Card[],
   mods?: ChallengeHandMods,
 ): EvaluatedHand {
+  // In Lowball (`invertShowdown`), a Wild Joker acts optimally for the player as the lowest non-pairing, offsuit card
+  // instead of building a huge pair/flush/five-of-a-kind that would lose a lowball showdown!
+  if (mods?.invertShowdown && (hole.some(isWildCard) || board.some(isWildCard))) {
+    const presentRanks = new Set<number>()
+    const suitCounts = [0, 0, 0, 0]
+    for (const c of [...hole, ...board, ...(mods.exclusiveBoard ?? [])]) {
+      if (isWildCard(c)) continue
+      const r = rankIdx(c[0])
+      const s = suitIdx(c[1])
+      if (r >= 0) presentRanks.add(r)
+      if (s >= 0) suitCounts[s]++
+    }
+    const pickLowCard = (): Card => {
+      let chosenRank = 0
+      for (let r = 0; r < 13; r++) {
+        if (!presentRanks.has(r)) {
+          chosenRank = r
+          break
+        }
+      }
+      presentRanks.add(chosenRank)
+      let chosenSuit = 0
+      for (let s = 1; s < 4; s++) {
+        if (suitCounts[s] < suitCounts[chosenSuit]) chosenSuit = s
+      }
+      suitCounts[chosenSuit]++
+      return (RANKS[chosenRank] + SUITS[chosenSuit]) as Card
+    }
+    const resolvedHole = hole.map((c) => (isWildCard(c) ? pickLowCard() : c))
+    const resolvedBoard = board.map((c) => (isWildCard(c) ? pickLowCard() : c))
+    const ev = evaluateSlots(buildSlots(resolvedHole, resolvedBoard, mods), mods)
+    return {
+      score: ev.score,
+      rank: ev.rank,
+      best: mapVirtualBest([...hole, ...board], [...resolvedHole, ...resolvedBoard], ev.best),
+      modNote: ev.modNote,
+    }
+  }
   const slots = buildSlots(hole, board, mods)
   if (!slots.length) return { score: 0, rank: HAND_NAMES[0], best: [] }
   let best = evaluateSlots(slots, mods)
@@ -739,6 +777,50 @@ export function distributeWithMods(
     )
   }
   const invert = Boolean(humanMods?.invertShowdown)
+  return layers.map(({ amount, eligible }) => {
+    let bestScore = invert ? Number.POSITIVE_INFINITY : -1
+    for (const p of eligible) {
+      const s = evals.get(p.seat)!.score
+      if (invert ? s < bestScore : s > bestScore) bestScore = s
+    }
+    const winners = eligible
+      .filter((p) => evals.get(p.seat)!.score === bestScore)
+      .map((p) => p.seat)
+    const winnerEval = evals.get(winners[0])!
+    return {
+      amount,
+      winners,
+      rank: invert ? `倒置·${winnerEval.rank}` : winnerEval.rank,
+    }
+  })
+}
+
+/**
+ * Per-seat evaluator for Multiplayer Super Mode:
+ * Each seat can carry its own rule mods (exclusive board, 4-card flush/straight, superHands, wilds, 3 hole cards),
+ * while `invert` flips showdown comparison table-wide for Lowball!
+ */
+export function distributeBySeatMods(
+  order: Contestant[],
+  board: Card[],
+  potLayersFn: <T extends { invested: number; folded: boolean }>(
+    list: T[],
+  ) => { amount: number; eligible: T[] }[],
+  modsForSeat: (seat: number) => ChallengeHandMods | undefined,
+  invert = false,
+): Pot[] {
+  const layers = potLayersFn(order)
+  if (layers.length === 1 && order.filter((p) => !p.folded).length === 1) {
+    const { amount, eligible } = layers[0]
+    return [{ amount, winners: [eligible[0].seat], rank: '其余玩家弃牌' }]
+  }
+  const evals = new Map<number, EvaluatedHand>()
+  for (const p of order) {
+    if (p.folded) continue
+    const base = modsForSeat(p.seat)
+    const mods: ChallengeHandMods = { ...base, superHands: true, invertShowdown: invert }
+    evals.set(p.seat, evaluateChallengeHand(p.cards, board, mods))
+  }
   return layers.map(({ amount, eligible }) => {
     let bestScore = invert ? Number.POSITIVE_INFINITY : -1
     for (const p of eligible) {

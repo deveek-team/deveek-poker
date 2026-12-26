@@ -191,7 +191,7 @@ export function chooseChallengeBotMove(
 
   const canUseGtoSolver =
     p.cards.length === 2 &&
-    (view.board.length === 0 || (view.board.length >= 3 && view.board.length <= 5)) &&
+    ((preflop && view.board.length === 0) || (!preflop && view.board.length >= 3 && view.board.length <= 5)) &&
     !p.cards.some(isWildCard) &&
     !view.board.some(isWildCard) &&
     new Set([...p.cards, ...view.board]).size === p.cards.length + view.board.length

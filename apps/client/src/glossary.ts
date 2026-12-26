@@ -54,6 +54,11 @@ export type ConceptId =
   | 'pot_bounty'
   | 'ascension'
   | 'super_mode'
+  | 'super_events'
+  | 'dual_river'
+  | 'arcade_shield'
+  | 'stash_card'
+  | 'duplicate_cards'
 
 export interface ConceptSpec {
   id: ConceptId
@@ -90,11 +95,11 @@ export const CONCEPTS: Record<ConceptId, ConceptSpec> = {
     badge: '超规机制',
     tone: 'gold',
     priority: 99,
-    scope: 'challenge',
+    scope: 'both',
     patterns: [/鬼牌|万能牌/],
-    highlights: ['鬼牌', '万能牌'],
+    highlights: ['万能鬼牌', '鬼牌', '万能牌'],
     summary:
-      '万能鬼牌可当成任意点数与任意花色，且仅你与公共牌能摸出（对手会自动跳过鬼牌）。配合印牌可轻松凑出五条、同花四条与同花五条！',
+      '万能鬼牌可当成任意点数与任意花色，可凑出五条、同花四条与同花五条等超规牌型；倒置比小模式下会自动选取最有利的最小化牌。',
   },
   super_hands: {
     id: 'super_hands',
@@ -102,11 +107,11 @@ export const CONCEPTS: Record<ConceptId, ConceptSpec> = {
     badge: '超规牌力',
     tone: 'gold',
     priority: 97,
-    scope: 'challenge',
+    scope: 'both',
     patterns: [/五条|同花葫芦|同花四条|同花五条|超规牌型/],
     highlights: ['五条', '同花葫芦', '同花四条', '同花五条', '超规牌型'],
     summary:
-      '凌驾皇家同花顺之上的四大肉鸽牌型：五条 < 同花葫芦 < 同花四条 < 同花五条！摊牌成牌即触发超级大奖（+35% 筹码与 +35 黑金）。',
+      '凌驾皇家同花顺之上的四大超规牌型：五条 < 同花葫芦 < 同花四条 < 同花五条！万能鬼牌、借牌拓印与点数/花色改写均可触发。',
   },
   card_tags: {
     id: 'card_tags',
@@ -146,27 +151,27 @@ export const CONCEPTS: Record<ConceptId, ConceptSpec> = {
   },
   lowball_flip: {
     id: 'lowball_flip',
-    title: '🔄 反转（倒置比小）',
+    title: '🔄 倒置（比小模式）',
     badge: '规则颠覆',
     tone: 'purple',
     priority: 94,
-    scope: 'challenge',
+    scope: 'both',
     patterns: [/倒置|比小|反转/],
     highlights: ['倒置', '比小', '反转'],
     summary:
-      '本手摊牌改为「牌型越小越赢」（高牌最小通杀对子与大牌）！搭配黑市禁抽 A/K/Q/J 或垃圾烂牌可上演极限反杀。',
+      '本手摊牌改为「牌型越小、单牌越低越赢」（高牌通杀对子与大牌）！翻牌或转牌翻转后，对手仍有后街空间应对或反杀。',
   },
   hook_enemy: {
     id: 'hook_enemy',
-    title: '🪝 套牢（强制跟注）',
+    title: '🪝 套牢（禁弃牌）',
     badge: '操盘控行',
     tone: 'orange',
     priority: 93,
-    scope: 'challenge',
-    patterns: [/套牢|禁止弃牌|强制跟注/],
-    highlights: ['套牢', '禁止弃牌', '强制跟注'],
+    scope: 'both',
+    patterns: [/套牢|钩住|禁止弃牌|不可弃牌|强制跟注/],
+    highlights: ['套牢', '钩住', '不可弃牌', '禁止弃牌'],
     summary:
-      '翻牌后套牢一名对手，使其本轮无法弃牌、必跟你的重注（Boss 单次套牢设有最大跟注保护线防一回合秒杀）。',
+      '钩住指定对手并下注（超级模式上限 1 倍底池），被套牢者本轮不可弃牌，必须跟注或加注反击；若第三方再加注超出则自动解钩。',
   },
   exclusive_board: {
     id: 'exclusive_board',
@@ -174,11 +179,11 @@ export const CONCEPTS: Record<ConceptId, ConceptSpec> = {
     badge: '扩牌机制',
     tone: 'purple',
     priority: 92,
-    scope: 'challenge',
-    patterns: [/独享|暗公牌/],
-    highlights: ['独享', '暗公牌'],
+    scope: 'both',
+    patterns: [/独享|专属公牌|暗公牌/],
+    highlights: ['独享', '专属公牌', '暗公牌'],
     summary:
-      '仅对你本人可见且计入牌型的专属公共牌，对手既看不到也无法用它成牌。',
+      '仅对你本人可见且仅你可用来凑型的专属公共牌，对手既看不到也无法使用；摊牌时将在触发日志中公开揭晓。',
   },
   lulu_crown: {
     id: 'lulu_crown',
@@ -342,10 +347,10 @@ export const CONCEPTS: Record<ConceptId, ConceptSpec> = {
     tone: 'purple',
     priority: 80,
     scope: 'skills',
-    patterns: [/烧掉|重抽|重发|替换一张底牌|牌库牌/],
-    highlights: ['烧掉', '重抽', '重发'],
+    patterns: [/重抽|重发|替换一张底牌|牌库牌/],
+    highlights: ['重抽', '重发'],
     summary:
-      '重抽底牌、烧牌与重发公共牌均从牌库尾部取牌，不会打乱已预看的后续公共牌顺序。',
+      '重抽底牌与重发公共牌均从牌库尾部取牌，不会打乱已预看的后续公共牌顺序。',
   },
   gold_upgrade: {
     id: 'gold_upgrade',
@@ -445,13 +450,13 @@ export const CONCEPTS: Record<ConceptId, ConceptSpec> = {
   },
   skill_cooldown: {
     id: 'skill_cooldown',
-    title: '⏱ 技能冷却',
+    title: '⏱ 技能冷却（2 / 3 手）',
     badge: '技能机制',
     tone: 'purple',
     priority: 66,
     scope: 'skills',
     summary:
-      '超级模式下发动小丑技能后，从下一次拿到底牌算起第 2 手恢复可用。',
+      '超级模式技能分两档冷却：快技用后第 2 手恢复，高影响绝技用后第 3 手恢复；触发「全员充能」异象时全桌立即清零。',
   },
   mult_cap: {
     id: 'mult_cap',
@@ -579,13 +584,71 @@ export const CONCEPTS: Record<ConceptId, ConceptSpec> = {
   },
   super_mode: {
     id: 'super_mode',
-    title: '✨ 超级模式（小丑技能）',
+    title: '✨ 超级模式（24 小丑 + 牌桌异象）',
     badge: '游戏模式',
     tone: 'purple',
     priority: 90,
     scope: 'skills',
     summary:
-      '每位真人玩家开局从随机 3 张小丑中三选一，陪练沿用各自小丑与专属技能；每张小丑拥有 1 个主动技能，发动后从下一次拿到底牌起第 2 手恢复。',
+      '全员携带独一无二的改规主动技（扩牌、万能鬼牌、天地互换、焚桌烧牌、倒置比小、双河跑马、船长铁钩、复活币等），支持五条/同花五条等超规牌型，并默认每 3 手触发全局「牌桌异象」。',
+  },
+  super_events: {
+    id: 'super_events',
+    title: '⚡ 超级牌桌异象（每 3 手）',
+    badge: '超级模式',
+    tone: 'gold',
+    priority: 88,
+    scope: 'skills',
+    summary:
+      '开启后每第 3 手随机触发 8 种全局狂野规则之一（全员扩容 3 底牌、六张公牌、倒置之夜、浅水狂欢、双河决战、全员充能、狂潮底注、暗牌狂潮），且绝不连续重复。',
+  },
+  dual_river: {
+    id: 'dual_river',
+    title: '🌊 双河戏法（Run It Twice）',
+    badge: '控牌机制',
+    tone: 'blue',
+    priority: 86,
+    scope: 'skills',
+    patterns: [/平行河牌|双河/],
+    highlights: ['平行河牌', '双河'],
+    summary:
+      '摊牌时从牌库多跑 1 张平行河牌，每个底池对半拆成两份，分别按河 1 与河 2 独立决出赢家（单数零头归河 1）。',
+  },
+  arcade_shield: {
+    id: 'arcade_shield',
+    title: '🛡 复活币（弃牌退半注）',
+    badge: '保命护盾',
+    tone: 'green',
+    priority: 85,
+    scope: 'skills',
+    patterns: [/退回已投入筹码|护盾/],
+    highlights: ['护盾', '退回已投入筹码'],
+    summary:
+      '开启后本手任意街次主动弃牌，立刻从底池收回你已投入筹码的 50%（筹码 100% 守恒，适合重锤偷鸡或止损）。',
+  },
+  stash_card: {
+    id: 'stash_card',
+    title: '🍯 袖口藏牌（跨手带入）',
+    badge: '跨手魔术',
+    tone: 'gold',
+    priority: 84,
+    scope: 'skills',
+    patterns: [/藏进袖口|下局开局自动带入/],
+    highlights: ['藏进袖口', '下局开局自动带入'],
+    summary:
+      '将当前 1 张常规底牌藏进袖口并立刻补抽 1 张新牌继续本手；下一手开局自动取出藏牌作为你的起手牌之一。',
+  },
+  duplicate_cards: {
+    id: 'duplicate_cards',
+    title: '✦ 改牌与拓印重牌',
+    badge: '超规规则',
+    tone: 'purple',
+    priority: 72,
+    scope: 'skills',
+    patterns: [/拓印|点数 \+1|全部底牌染成/],
+    highlights: ['拓印', '点数 +1', '全部底牌染成'],
+    summary:
+      '点数拨盘、点金染花与借花献佛可能产生与场上相同的牌面，超级模式原生支持五条、同花葫芦、同花四条与同花五条计力！',
   },
 }
 

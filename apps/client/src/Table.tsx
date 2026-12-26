@@ -6,13 +6,16 @@ import {
   DEFAULT_JOKER,
   HAND_NAMES,
   JOKER_SKILLS,
+  SUIT_GLYPH,
   jokerOf,
+  rankLabel,
   type Card,
   type ChallengeJokerId,
   type PeekRequest,
   type PlayerView,
   type PokerAction,
   type Snapshot,
+  type SuperHandState,
 } from '@deveek/protocol'
 import { Avatar, Face, fmt, delta, Modal } from './common'
 import { CardBack } from './PlayingCard'
@@ -29,6 +32,7 @@ import { tipEvents } from './Tooltip'
 import {
   buildChallengeEnemyTip,
   buildChallengeSquadSummaryTip,
+  buildConceptTip,
   buildGildedCardTip,
   buildSkillJokerTip,
 } from './tooltip-builders'
@@ -586,7 +590,10 @@ function Seat({
                 }),
               )}
             >
-              <strong>{JOKER_SKILLS[p.joker].name} · {p.jokerWait ? `${p.jokerWait} 手后恢复` : '已就绪'}</strong>
+              <strong>
+                {JOKER_SKILLS[p.joker].name}（{JOKER_SKILLS[p.joker].tag} · {JOKER_SKILLS[p.joker].cooldown}手） ·{' '}
+                {p.jokerWait ? `${p.jokerWait} 手后恢复` : '已就绪'}
+              </strong>
               <span>{JOKER_SKILLS[p.joker].text}</span>
             </div>
           )}
@@ -677,6 +684,126 @@ function PotResults({
           </div>
         </div>
       ))}
+    </div>
+  )
+}
+
+function SuperStateHud({
+  state,
+  players,
+}: {
+  state: SuperHandState
+  players: readonly PlayerView[]
+}) {
+  const cardStr = (c: Card) => `${rankLabel(c)}${SUIT_GLYPH[c[1]]}`
+  const hookedName =
+    state.hookedSeat !== undefined
+      ? players.find((p) => p.seat === state.hookedSeat)?.name
+      : undefined
+  return (
+    <div className="super-hud-lane" aria-label="超级模式本手状态">
+      {state.tableEvent && (
+        <span
+          className="super-hud-pill"
+          data-tone="gold"
+          {...tipEvents(
+            () =>
+              buildConceptTip('super_events', {
+                title: `⚡ 异象 · ${state.tableEvent!.name}`,
+                badge: '本手异象',
+                body: state.tableEvent!.text,
+              }),
+            'bottom',
+          )}
+        >
+          ⚡ {state.tableEvent.name}
+        </span>
+      )}
+      {state.lowball && (
+        <span
+          className="super-hud-pill"
+          data-tone="purple"
+          {...tipEvents(() => buildConceptTip('lowball_flip'), 'bottom')}
+        >
+          🔄 倒置比小
+        </span>
+      )}
+      {state.dualRiver && (
+        <span
+          className="super-hud-pill"
+          data-tone="blue"
+          {...tipEvents(() => buildConceptTip('dual_river'), 'bottom')}
+        >
+          🌊 双河跑马
+        </span>
+      )}
+      {state.shortMade && (
+        <span
+          className="super-hud-pill"
+          data-tone="purple"
+          {...tipEvents(
+            () =>
+              buildConceptTip('super_mode', {
+                title: '✦ 四牌成神生效',
+                badge: '规则改写',
+                body: '本手 4 张同花即成同花、4 张连张即成顺子（含 4 张同花顺）！',
+              }),
+            'bottom',
+          )}
+        >
+          ✦ 4牌同花/顺
+        </span>
+      )}
+      {state.exclusiveCard && (
+        <span
+          className="super-hud-pill"
+          data-tone="gold"
+          {...tipEvents(
+            () =>
+              buildConceptTip('exclusive_board', {
+                title: `🌑 独享暗公牌 · ${cardStr(state.exclusiveCard!)}`,
+                badge: '仅自己可见',
+              }),
+            'bottom',
+          )}
+        >
+          🌑 独享 {cardStr(state.exclusiveCard)}
+        </span>
+      )}
+      {state.stashedCard && (
+        <span
+          className="super-hud-pill"
+          data-tone="gold"
+          {...tipEvents(
+            () =>
+              buildConceptTip('stash_card', {
+                title: `🍯 袖口藏牌 · ${cardStr(state.stashedCard!)}`,
+                badge: '下局带入',
+              }),
+            'bottom',
+          )}
+        >
+          🍯 下局带入 {cardStr(state.stashedCard)}
+        </span>
+      )}
+      {state.insured && (
+        <span
+          className="super-hud-pill"
+          data-tone="green"
+          {...tipEvents(() => buildConceptTip('arcade_shield'), 'bottom')}
+        >
+          🛡 复活币 50%
+        </span>
+      )}
+      {hookedName && (
+        <span
+          className="super-hud-pill"
+          data-tone="red"
+          {...tipEvents(() => buildConceptTip('hook_enemy'), 'bottom')}
+        >
+          🪝 套牢 {hookedName}
+        </span>
+      )}
     </div>
   )
 }
@@ -857,7 +984,7 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
         bestCards={p.seat === winner.seat ? bestCards : undefined}
         hit={p.seat === winner.seat ? hit : undefined}
         runoutEquity={seatRunoutEquity}
-        key={p.id}
+        key={'seat-' + p.id}
       />
     )
   }
@@ -1229,7 +1356,13 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
               const peek = !official ? v.boardPeeks?.find((pk) => pk.slot === i) : undefined
               const displayCard = official ?? peek?.card
               const state = official ? 'revealed' : peek ? 'peeked' : 'hidden'
-              const canClickPeek = i < 5 && state === 'hidden' && !settling && Boolean(v.canPeekBoard)
+              const maxPeekSlot =
+                v.phase === 'flop'
+                  ? Math.min(5, v.board.length + 2)
+                  : v.phase === 'turn'
+                    ? Math.min(5, v.board.length + 1)
+                    : 5
+              const canClickPeek = i < maxPeekSlot && state === 'hidden' && !settling && Boolean(v.canPeekBoard)
               const peekPending = pending.has('peekBoard:' + i)
               const isClosing = state === 'hidden' && closingPeeks.includes(i)
               return (
@@ -1349,7 +1482,7 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
                     <Skull aria-hidden="true" />
                     <strong>淘汰出局</strong>
                     <span>
-                      {newlyEliminated.map((p) => p.name).join('、')} · 剩余 {remainingBots} 位陪练
+                      {newlyEliminated.map((p) => p.name).join('、')} 离桌 · 剩余 {remainingBots} 位陪练
                     </span>
                   </div>
                 )}
@@ -1360,7 +1493,7 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
         <div className={'hero-seat ' + self.status}>
           <div className="hero-cards">
             {seat(self)}
-            <div className="inhand" key={v.hand} data-count={self.cards.length}>
+            <div className="inhand" key={'inhand-' + v.hand} data-count={self.cards.length}>
               {self.cards.map((c, idx) => {
                 const isGilded = Boolean(v.challenge?.gildedCards.includes(c))
                 const cardTagList = v.challenge?.cardTags?.[c]
@@ -1391,7 +1524,7 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
             </div>
             {v.actor === v.me && !v.challenge && v.deadline > 0 && (
               <TurnFuse
-                key={v.turn}
+                key={'fuse-' + v.turn}
                 deadline={v.localDeadline}
                 duration={v.rules.seconds * 1000}
                 paused={turnPending}
@@ -1440,6 +1573,9 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
           />
         )}
       </div>
+      {!v.challenge && v.rules.mode === 'skills' && v.superState && (
+        <SuperStateHud state={v.superState} players={v.players} />
+      )}
       {v.challenge && challengeOps && (
         <>
           <ChallengeTableHud

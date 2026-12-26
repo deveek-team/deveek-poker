@@ -199,6 +199,24 @@ export function evaluateStageEquity(
   }
 }
 
+function isStandardEquitySet(contenders: readonly EquityContender[], board: readonly Card[]) {
+  const seen = new Set<number>()
+  for (const c of board) {
+    const id = cardIndexOf(c)
+    if (id < 0 || id >= 52 || seen.has(id)) return false
+    seen.add(id)
+  }
+  for (const p of contenders) {
+    if (p.cards.length !== 2) return false
+    for (const c of p.cards) {
+      const id = cardIndexOf(c)
+      if (id < 0 || id >= 52 || seen.has(id)) return false
+      seen.add(id)
+    }
+  }
+  return true
+}
+
 export function computeRunoutEquity(
   contenders: readonly EquityContender[],
   fullBoard: readonly Card[],
@@ -206,6 +224,7 @@ export function computeRunoutEquity(
   deadCards: readonly Card[] = [],
 ): RunoutEquity | undefined {
   if (contenders.length < 2 || fullBoard.length !== 5 || fromBoard >= 5) return undefined
+  if (!isStandardEquitySet(contenders, fullBoard)) return undefined
   const counts = ([0, 3, 4, 5] as const).filter((c) => c >= fromBoard)
   const stages = counts.map((count) =>
     evaluateStageEquity(contenders, fullBoard.slice(0, count), deadCards).stage,
@@ -224,6 +243,7 @@ export function detectHighlight(params: {
 }): HandHighlight | undefined {
   const { contenders, fullBoard, mainPotWinners, potAmount, big, allInShowdown, deadCards = [] } = params
   if (contenders.length < 2 || fullBoard.length !== 5 || mainPotWinners.length !== 1) return undefined
+  if (!isStandardEquitySet(contenders, fullBoard)) return undefined
   const winnerSeat = mainPotWinners[0]
   const winner = contenders.find((c) => c.seat === winnerSeat)
   if (!winner) return undefined

@@ -460,7 +460,7 @@ function maybeUseSkillsAndItems(
     exclusiveBoard: hud.exclusiveBoard,
     invertShowdown: hud.lowballActive,
   })
-  const postflop = t.board.length >= 3
+  const postflop = t.phase !== 'preflop' && t.board.length >= 1
   const evalNow = () => evaluateChallengeHand(me.cards, t.board, mods)
   const catNow = () => scoreCategory(evalNow().score)
   const liveEnemies = () => t.players.filter((q) => q.bot && !q.folded && q.cards.length >= 1)
@@ -548,7 +548,7 @@ function maybeUseSkillsAndItems(
         break
       }
       case 'pyro_burn_skill': {
-        if (postflop && t.board.length > 2) {
+        if (postflop && t.board.length >= 1) {
           const pickBurn = (): number => {
             const curEv = evaluateChallengeHand(me.cards, t.board, mods)
             const curCat = scoreCategory(curEv.score)
@@ -590,7 +590,7 @@ function maybeUseSkillsAndItems(
             return bestBi
           }
           const maxBurns = run.squad.find((j) => j.id === opt.jokerId)?.level === 2 ? 2 : 1
-          for (let attempt = 0; attempt < maxBurns && t.board.length > 2; attempt++) {
+          for (let attempt = 0; attempt < maxBurns && t.board.length >= 1; attempt++) {
             const bi = pickBurn()
             if (bi < 0) break
             const err = ctrl.useSquadSkill(opt.jokerId, bi)
@@ -768,7 +768,7 @@ function maybeUseSkillsAndItems(
       if (top && RANKS.indexOf(top[0]) >= 9 && nw.some((c) => c !== top)) {
         ctrl.useItem(slot)
       }
-    } else if (itemId === 'burn_board' && postflop && t.board.length > 2 && highLeverage) {
+    } else if (itemId === 'burn_board' && postflop && t.board.length >= 1 && highLeverage) {
       const curEv = evaluateChallengeHand(me.cards, t.board, mods)
       let bestBi = -1
       for (let bi = 0; bi < t.board.length; bi++) {
@@ -825,7 +825,7 @@ function chooseSimHumanMove(
   })
   const ev = evaluateChallengeHand(me.cards, view.board, mods)
   const cat = scoreCategory(ev.score)
-  const preflop = view.board.length === 0
+  const preflop = view.phase === 'preflop'
   const big = Math.max(1, t.currentBig)
   const pot = Math.max(big, view.amount)
   const callFrac = c.call / (pot + c.call)
@@ -907,7 +907,7 @@ function chooseSimHumanMove(
   // Standard 2-card unique hand can delegate to GTO solver; multi-card / wild hands use clean strength logic!
   const canUseGto =
     me.cards.length === 2 &&
-    view.board.length <= 5 &&
+    ((preflop && view.board.length === 0) || (!preflop && view.board.length >= 3 && view.board.length <= 5)) &&
     !me.cards.some(isWildCard) &&
     !view.board.some(isWildCard) &&
     new Set([...me.cards, ...view.board]).size === me.cards.length + view.board.length

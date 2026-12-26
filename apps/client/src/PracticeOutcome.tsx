@@ -89,8 +89,15 @@ export function PracticeOutcome({
   onClose: () => void
 }) {
   const win = outcome === 'win'
-  const bots = v.players.filter((p) => p.bot)
-  const eliminatedCount = bots.filter((b) => b.chips === 0).length
+  const activeBots = v.players.filter((p) => p.bot)
+  const removedBots = v.eliminatedPlayers ?? []
+  const bustedNowBots = activeBots.filter((b) => b.chips === 0)
+  const eliminatedBots = [
+    ...removedBots.map((b) => ({ id: b.id, name: b.name, joker: b.joker })),
+    ...bustedNowBots.map((b) => ({ id: b.id, name: b.name, joker: b.joker })),
+  ]
+  const totalBots = removedBots.length + activeBots.length
+  const eliminatedCount = eliminatedBots.length
   const fxRef = useRef<HTMLDivElement>(null)
   const cardRef = useRef<HTMLDivElement>(null)
 
@@ -285,14 +292,16 @@ export function PracticeOutcome({
         <div className="outcome-main">
           <span className="outcome-kicker">
             {win && <Trophy aria-hidden="true" />}
-            {win ? '单人练习 · 清台大捷' : '单人练习 · 挑战结束'}
+            {v.rules.mode === 'skills'
+              ? (win ? '超级练习 · 清台大捷' : '超级练习 · 挑战结束')
+              : (win ? '单人练习 · 清台大捷' : '单人练习 · 挑战结束')}
           </span>
           <h2 id="practice-outcome-title">
-            {win ? '清台胜利！' : '筹码已输光'}
+            {win ? '清台胜利！' : '你的筹码已输光'}
           </h2>
           <p className="outcome-sub">
             {win
-              ? `你赢光了全部 ${bots.length} 位陪练的筹码`
+              ? `你赢光了全部 ${totalBots} 位陪练的筹码`
               : '本模式不可补充筹码，重开一局再战'}
           </p>
 
@@ -309,7 +318,7 @@ export function PracticeOutcome({
             <div className="outcome-stat">
               <span>淘汰陪练</span>
               <strong>
-                {win ? `${bots.length} 位` : `${eliminatedCount} / ${bots.length}`}
+                {win ? `${eliminatedCount} 位` : `${eliminatedCount} / ${totalBots}`}
               </strong>
             </div>
             <div className="outcome-stat">
@@ -318,9 +327,9 @@ export function PracticeOutcome({
             </div>
           </div>
 
-          {win && bots.length > 0 && (
+          {win && eliminatedBots.length > 0 && (
             <div className="outcome-defeated" aria-label="已淘汰陪练">
-              {bots.map((bot) => (
+              {eliminatedBots.map((bot) => (
                 <div
                   className="outcome-rival"
                   key={bot.id}
