@@ -1,7 +1,12 @@
 import { writeSync } from 'node:fs'
 import { ServerError } from '@colyseus/core'
 
-type Failure = 'reconnectionRejected' | 'uncaughtException' | 'unhandledRejection'
+type Failure =
+  | 'reconnectionRejected'
+  | 'uncaughtException'
+  | 'unhandledRejection'
+  | 'roomSaveFailed'
+  | 'invalidRoomCheckpoint'
 const errorNames = new Set([
   'ServerError',
   'TypeError',

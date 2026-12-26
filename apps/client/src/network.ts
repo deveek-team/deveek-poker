@@ -55,6 +55,7 @@ export function messageOf(e: unknown) {
   if (/not found|invalid room|expired|not available|not defined|not exist/i.test(message))
     return '找不到房间，请核对房间号'
   if (/已在房间/.test(message)) return '该用户已在房间内，请先退出原窗口'
+  if (message.includes('请等待原玩家重返房间')) return '请等待原玩家重返房间'
   if (/与陪练重名/.test(message)) return '用户名与陪练重名，请房主先移除陪练'
   if (/用户名/.test(message)) return '请检查用户名与房间设置'
   return '无法连接牌桌，请检查网络和服务器地址'

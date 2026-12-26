@@ -74,6 +74,7 @@ import { cardIndexOf, distribute, label, potLayers, scoreCards, scoreCategory, s
 import { distributeBySeatMods, distributeWithMods, evaluateChallengeHand, hasActiveHandMods } from './challenge-eval'
 import { bettingChoices, owesAction, uncalled } from './betting'
 import { computeRunoutEquity, detectHighlight } from './equity'
+import { checkpointPlayer, readCheckpoint, type TableCheckpoint } from './checkpoint'
 import type { BotPosition, RangeAction, Responses } from './bot-ranges'
 import type { GtoPosition } from './gto'
 import {
@@ -88,6 +89,7 @@ import {
   type Read,
 } from './jokers'
 
+export { checkpointPlayer, type TableCheckpoint } from './checkpoint'
 export class RuleError extends Error {}
 export function ensure(value: unknown, message: string): asserts value {
   if (!value) throw new RuleError(message)
@@ -304,6 +306,51 @@ export class Table {
     this.noRebuy = Boolean(options.noRebuy)
     this.removeEliminatedBots = Boolean(options.removeEliminatedBots ?? (this.noRebuy && !options.challenge))
     this.challengeHooks = options.challenge
+  }
+
+  checkpoint(): TableCheckpoint {
+    ensure(this.idle, '只能在两手之间保存牌桌')
+    const seated = this.players.filter((p) => !p.left)
+    const ids = new Set(seated.map((p) => p.id))
+    return {
+      version: 1,
+      rules: { ...this.rules },
+      hand: this.hand,
+      turn: this.turn,
+      dealer: this.dealer,
+      small: this.small,
+      big: this.big,
+      revealStyle: this.revealStyle,
+      lastSuperEvent: this.lastSuperEvent,
+      nextPlayerId: this.nextPlayerId,
+      players: seated.map((p) => checkpointPlayer(p, ids)),
+      // A late 7-2 claim can change the latest summary after this call.
+      history: structuredClone(this.history.slice(0, HISTORY_LIMIT)),
+    }
+  }
+
+  static fromCheckpoint(input: unknown): Table {
+    const saved = readCheckpoint(input)
+    // Always resume in the lobby, even when the last hand had an automatic deal timer.
+    const table = new Table(saved.rules)
+    table.hand = saved.hand
+    table.turn = saved.turn
+    table.dealer = saved.dealer
+    table.small = saved.small
+    table.big = saved.big
+    table.revealStyle = saved.revealStyle
+    table.lastSuperEvent = saved.lastSuperEvent
+    table.nextPlayerId = saved.nextPlayerId
+    table.history = saved.history
+    for (const p of saved.players) {
+      table.players.push({
+        ...player(p.seat, p, p.chips, p.bot, p.id),
+        ...p,
+        online: p.bot,
+        squidDebts: new Map(p.squidDebts),
+      })
+    }
+    return table
   }
 
   get currentBig() {

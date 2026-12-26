@@ -50,15 +50,19 @@ try {
       '-e',
       `
     const db=new (require('node:sqlite').DatabaseSync)('/game/data/poker.sqlite',{readOnly:true})
-    console.log(db.prepare('select summary from hands').get().summary)
+    const row=db.prepare('select summary,room_id,state from hands join room_snapshots using(game_id)').get()
+    console.log(JSON.stringify({ hand: JSON.parse(row.summary), room: row.room_id, table: JSON.parse(row.state).table }))
   `,
     ),
   )
-  assert.deepEqual(saved, state.history[0])
+  assert.equal(saved.room, host.roomId)
+  assert.deepEqual(saved.hand, state.history[0])
+  assert.deepEqual(saved.table.history, [saved.hand])
+  assert.deepEqual(saved.table.players.map((p) => p.chips), state.players.map((p) => p.chips))
   assert.ok(!JSON.stringify(saved).match(/"cards"|"deck"|"token"/))
   await guest.leave()
   await host.leave()
-  console.log('Container HTTP + WebSocket + SQLite verified')
+  console.log('Container HTTP + WebSocket + SQLite results and room checkpoint verified')
 } catch (e) {
   console.error(docker('logs', id))
   throw e

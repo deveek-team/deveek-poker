@@ -3,7 +3,6 @@ import { Room, ServerError, type Client } from '@colyseus/core'
 import {
   CommandSchema,
   DEFAULT_RULES,
-  EMPTY_ROOM_MINUTES,
   usernameKey,
   JOKER_DRAFT_SECONDS,
   JoinSchema,
@@ -16,6 +15,7 @@ import { Table, RuleError, ensure, type Player } from '@deveek/poker-engine'
 import { execute } from '@deveek/poker-engine/command'
 import type { Archive } from './archive'
 import { logFailure } from './diagnostics'
+import { RestoredRoom, RoomSaver, ROOM_TTL } from './recovery'
 import { BOT_THINK_MS, playBot } from '@deveek/poker-engine/bots'
 import {
   applyBotSocialAction,
@@ -41,7 +41,12 @@ const generateCode = () => {
 export function roomClass(storage: Archive) {
   return class PokerRoom extends Room {
     table!: Table
-    readonly gameId = randomUUID()
+    private saver?: RoomSaver
+    private shuttingDown = false
+    private recovering = false
+    private heartbeat?: ReturnType<typeof setInterval>
+    private releaseSeats?: ReturnType<typeof setTimeout>
+    private emptyUntil = 0
     private seats = new Map<string, Player>()
     private members = new Map<string, Player>()
     private dropped = new Map<Player, () => void>()
@@ -59,8 +64,6 @@ export function roomClass(storage: Archive) {
     private scheduled = -1
     private resultTurn = -1
     private resultAt = 0
-    private archived = 0
-    private archivedBounty = 0
     private reactedResultHand = 0
     private owner = -1
     private giftId = 0
@@ -70,16 +73,43 @@ export function roomClass(storage: Archive) {
       for (const action of actions) {
         const handle = setTimeout(() => {
           this.socialTimers.delete(handle)
-          if (applyBotSocialAction(this.table, action)) this.updated()
+          if (applyBotSocialAction(this.table, action)) this.updated(action.kind === 'showHand' ? 'table' : 'social')
         }, action.delayMs)
         this.socialTimers.add(handle)
       }
     }
+    private get expiresAt() {
+      return this.emptyUntil || Date.now() + ROOM_TTL
+    }
+    private expireAt(deadline: number) {
+      clearTimeout(this.expiry)
+      this.emptyUntil = deadline
+      this.expiry = setTimeout(() => {
+        this.autoDispose = true
+      }, Math.max(0, deadline - Date.now()))
+    }
     onCreate(options: unknown) {
-      const input = JoinSchema.safeParse(options)
-      if (!input.success) throw new ServerError(4200, '请检查用户名与房间设置')
-      this.table = new Table(input.data.rules ?? DEFAULT_RULES)
-      this.roomId = generateCode()
+      const restore = (options as { restore?: unknown } | null)?.restore
+      if (restore instanceof RestoredRoom) {
+        this.table = restore.table
+        this.roomId = restore.saved.roomId
+        liveCodes.add(this.roomId)
+        this.members = restore.members
+        this.owner = restore.owner
+        this.recovering = true
+        this.autoDispose = false
+        this.expireAt(restore.saved.expiresAt)
+      } else {
+        const input = JoinSchema.safeParse(options)
+        if (!input.success) throw new ServerError(4200, '请检查用户名与房间设置')
+        this.table = new Table(input.data.rules ?? DEFAULT_RULES)
+        this.roomId = generateCode()
+      }
+      const gameId = restore instanceof RestoredRoom ? restore.saved.gameId : randomUUID()
+      this.saver = new RoomSaver(storage, this.roomId, gameId)
+      this.heartbeat = setInterval(() => {
+        if (this.seats.size) this.saver?.persist(this.expiresAt)
+      }, 60_000)
       // Allow a replacement connection while Colyseus still reserves a dropped session.
       this.maxClients = this.table.rules.limit + 1
       this.maxMessagesPerSecond = 15
@@ -134,7 +164,8 @@ export function roomClass(storage: Archive) {
             if (prevHeat !== 'allin' && p.heat === 'allin') this.scheduleSocial(planAllInReaction(this.table, p))
             if (cmd.move.type === 'fold') this.scheduleSocial(planBotSideBets(this.table, 'fold'))
           }
-          this.updated(gift && {
+          const social = ['chat', 'emote', 'throwItem', 'requestPeek', 'respondPeek', 'revokePeekAlways'].includes(cmd.op)
+          this.updated(social ? 'social' : 'table', gift && {
             id: ++this.giftId,
             from: p.id,
             to: gift.recipient.id,
@@ -157,9 +188,9 @@ export function roomClass(storage: Archive) {
     }
     onJoin(client: Client, _raw: unknown, auth: { profile: Profile; compact: boolean }) {
       const { profile, compact } = auth
-      if (compact) this.compactClients.add(client.sessionId)
       const key = usernameKey(profile.name)
       let p = this.members.get(key)
+      if (this.recovering && !p) throw new ServerError(4205, '请等待原玩家重返房间')
       if (p?.online) throw new ServerError(4203, '该用户已在房间内')
       if ((!p || !this.table.players.includes(p)) && this.table.players.length >= this.table.rules.limit)
         throw new ServerError(4201, '房间已满，请等待新一手')
@@ -177,13 +208,40 @@ export function roomClass(storage: Archive) {
       }
       if (this.table.rules.mode !== 'skills') p.joker = profile.joker
       clearTimeout(this.expiry)
+      this.emptyUntil = 0
       this.autoDispose = false
+      if (compact) this.compactClients.add(client.sessionId)
       this.seats.set(client.sessionId, p)
-      if (this.owner === -1) this.owner = p.seat
-      if (!this.table.players.some((q) => q.seat === this.owner && q.online)) this.owner = p.seat
-      this.updated()
+      if (this.recovering) {
+        this.recovering = false
+        // Give the remaining original players time to reclaim their exact seats.
+        const absent = this.table.players.filter((q) => !q.online)
+        this.releaseSeats = setTimeout(() => {
+          for (const q of absent) {
+            if (!q.online && !q.left && !this.dropped.has(q)) this.table.leave(q)
+          }
+          this.updated('membership')
+        }, 90_000)
+        const oldHost = absent.find((q) => q.seat === this.owner)
+        if (oldHost) this.scheduleHandover(oldHost)
+      }
+      if (!this.table.players.some((q) => q.seat === this.owner && !q.bot && !q.left && (q.online || this.handover)))
+        this.owner = p.seat
+      this.updated('membership')
+    }
+    private scheduleHandover(p: Player) {
+      clearTimeout(this.handover)
+      this.handover = setTimeout(() => {
+        this.handover = undefined
+        const next = [...this.seats.values()].find((q) => q.online)
+        if (!p.online && next && this.owner === p.seat) {
+          this.owner = next.seat
+          this.updated('membership')
+        }
+      }, 15000)
     }
     onDrop(client: Client) {
+      if (this.shuttingDown) return
       const p = this.seats.get(client.sessionId)
       if (!p) return
       p.online = false
@@ -203,16 +261,7 @@ export function roomClass(storage: Archive) {
         this.compactClients.delete(client.sessionId)
         pending.reject(false)
       })
-      if (this.owner === p.seat) {
-        clearTimeout(this.handover)
-        this.handover = setTimeout(() => {
-          const next = [...this.seats.values()].find((q) => q.online)
-          if (!p.online && next && this.owner === p.seat) {
-            this.owner = next.seat
-            this.updated()
-          }
-        }, 15000)
-      }
+      if (this.owner === p.seat) this.scheduleHandover(p)
       this.updated()
     }
     onReconnect(client: Client) {
@@ -228,6 +277,7 @@ export function roomClass(storage: Archive) {
       this.updated()
     }
     onLeave(client: Client) {
+      if (this.shuttingDown) return
       const p = this.seats.get(client.sessionId)
       if (!p) return
       this.seats.delete(client.sessionId)
@@ -240,22 +290,29 @@ export function roomClass(storage: Archive) {
       if (this.rebuys.get(p)?.status !== 'approved') this.rebuys.delete(p)
       this.table.leave(p)
       if (!this.seats.size) {
-        this.expiry = setTimeout(() => {
-          this.autoDispose = true
-        }, EMPTY_ROOM_MINUTES * 60_000)
+        this.expireAt(Date.now() + ROOM_TTL)
       }
       if (this.owner === p.seat)
         this.owner =
           ([...this.seats.values()].find((q) => q.online) ?? [...this.seats.values()][0])?.seat ?? -1
-      this.updated()
+      this.updated('membership')
     }
-    onDispose() {
+    onBeforeShutdown() {
+      // Closing sockets on SIGTERM must not look like voluntary departures.
+      this.shuttingDown = true
+      if (this.seats.size) this.saver?.persist(this.expiresAt)
+      super.onBeforeShutdown()
+    }
+    async onDispose() {
+      clearInterval(this.heartbeat)
+      clearTimeout(this.releaseSeats)
       clearTimeout(this.expiry)
       clearTimeout(this.timer)
       clearTimeout(this.nudgeTimer)
       for (const handle of this.socialTimers) clearTimeout(handle)
       this.socialTimers.clear()
       clearTimeout(this.handover)
+      await this.saver?.close(!this.shuttingDown)
       liveCodes.delete(this.roomId)
     }
 
@@ -313,14 +370,17 @@ export function roomClass(storage: Archive) {
       this.sentEffectLogId.set(client.sessionId, latestEffectLogId)
       client.send('snapshot', base as Snapshot)
     }
-    private updated(chipGift?: ChipGift) {
+    private updated(change: 'table' | 'membership' | 'social' = 'table', chipGift?: ChipGift) {
+      if (this.shuttingDown) return
       const t = this.table
       // Credit before checking next-hand readiness, without changing any live bets.
+      let credited = false
       if (t.idle || t.phase === 'draft') {
         for (const [player, request] of this.rebuys) {
           if (request.status !== 'approved') continue
           t.rebuy(player)
           request.status = 'credited'
+          credited = true
         }
       }
       if (t.phase === 'result') {
@@ -381,13 +441,12 @@ export function roomClass(storage: Archive) {
         this.reactedResultHand = t.hand
         this.scheduleSocial(planResultReactions(t, t.settleDelayMs))
       }
-      if (t.phase === 'result' && this.archived !== t.hand) {
-        this.archived = t.hand
-        if (t.bounty) this.archivedBounty = t.hand
-        storage.write(this.gameId, t.history[0]).catch((e) => console.error('存储战绩失败', e))
-      } else if (t.phase === 'result' && t.bounty && this.archived === t.hand && this.archivedBounty !== t.hand) {
-        this.archivedBounty = t.hand
-        storage.update(this.gameId, t.history[0]).catch((e) => console.error('更新 7-2 赏金战绩失败', e))
+      try {
+        if (credited || change === 'membership' || (t.idle && change !== 'social')) {
+          this.saver?.capture(t, this.owner, this.members.values(), this.expiresAt)
+        } else if (chipGift) this.saver?.gift(chipGift, this.expiresAt)
+      } catch (error) {
+        logFailure('roomSaveFailed', error)
       }
       for (const c of this.clients) {
         const p = this.seats.get(c.sessionId)

@@ -14,7 +14,7 @@
 | `pnpm local stop` | 停止前后端，服务已停止时可重复执行 |
 | `pnpm local restart` | 与 `start` 相同，始终先停再启 |
 
-**重启会结束在线房间。** `pnpm local` 等同于 `pnpm local start`。也支持 `pnpm local:start`、`pnpm local:stop` 和 `pnpm local:restart`。
+**重启会断开联机连接。** 使用同一持久化数据库时，可通过[房间快照](#房间快照)恢复未过期的房间。`pnpm local` 等同于 `pnpm local start`。也支持 `pnpm local:start`、`pnpm local:stop` 和 `pnpm local:restart`。
 
 [脚本](../scripts/local.mjs)自动检查占用端口的进程，遇到无法确认归属的进程会报错并保留该进程，不换端口。启动后通过 [健康检查](http://localhost:5173/health) 确认前后端就绪，日志见 `.local/dev.log`。
 
@@ -33,7 +33,7 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 ## 数据流
 
 1. [客户端](../apps/client/src/network.ts)提交手数、轮次和动作。[协议](../packages/protocol/src/index.ts)定义命令、规则、技能与快照。
-2. [联机房间](../apps/server/src/room.ts)从连接识别玩家，管理计时、重连、补码审批与[陪练主动社交](../packages/poker-engine/src/bot-social.ts)调度（道具反击、全下/结算/河杀/7-2 领赏、看牌回应与淘汰陪练外围对赌），并在 7-2 赏金于弃牌后补领时通过 `archive.update` 同步更新战绩与紧凑快照。
+2. [联机房间](../apps/server/src/room.ts)从连接识别玩家，管理计时、重连、补码审批与[陪练主动社交](../packages/poker-engine/src/bot-social.ts)调度（道具反击、全下/结算/河杀/7-2 领赏、看牌回应与淘汰陪练外围对赌）。每手结算和补领 7-2 赏金时通过 `saveRoom` 同步更新战绩与[房间快照](#房间快照)。
 3. [牌桌引擎](../packages/poker-engine/src/index.ts)推进牌局（含联机鱿鱼游戏跨手堆叠/落单结算/补码优先还债、淘汰外围彩池分账，以及单人练习 `noRebuy` 禁补码淘汰与跨手自动移出淘汰陪练座位并归档至 `eliminatedPlayers`、同步写入 `Table.logEffect()` 触发日志的规则），[牌力计算](../packages/poker-engine/src/cards.ts)参与结算，[胜率与高光](../packages/poker-engine/src/equity.ts)在全下跑马和摊牌时计算逐街胜率、转牌逆转张数以及河杀/冤家牌判定。[陪练](../packages/poker-engine/src/bots.ts)按自己的视角结合[求解器](../packages/poker-engine/src/bot-strategy.ts)、[翻前 GTO](../packages/poker-engine/src/gto-preflop.ts)、鱿鱼危险态意识和[24 小丑风格](../packages/poker-engine/src/bot-styles.ts)决策。[本地练习](../apps/client/src/practice.ts)以 `noRebuy: true` 复用引擎、命令与[陪练主动社交](../packages/poker-engine/src/bot-social.ts)，由统一的「创建房间 → 单人模式」入口启动（离线或未配服务时自动默认单人模式），支持自定义起始筹码、盲注、行动时间与发牌间隔、普通模式与超级模式（含开局三选一小丑 30 秒倒计时与超时自动选牌、每 3 手牌桌异象与全部 24 项技能），判定清台胜利与筹码归零失败并支持按当前模式、筹码、盲注与初始人数一键重新随机抽陪练重开；普通模式下通过独立 Web Worker 调用[GTO 建议](../packages/poker-engine/src/gto.ts)（仅读取玩家可见状态，查看时暂停本地倒计时），超级模式关闭 GTO 建议。
 4. 按座位分别调用 `Table.view(seat)`。每手由引擎随机选定一种原位开牌风格 `revealStyle` 下发全桌。对手牌桌牌位仅在标准德州完整两张亮牌场景下翻开（主动「亮牌」、摊牌，以及淘汰出局后直接点击对手暗牌获对方「同意」或免审批触发「总是」翻开的私密观牌）；点看桌上未开公共牌（`peekBoard`）按真实切牌顺序仅向本人私密下发 1 秒（若 1 秒内恰好自动翻牌则保持正面转正）。引擎严格强制单手看牌（他人手牌或未开公共牌）与外围对赌双向互斥；牌堆、私密提示、他人看牌请求与未获授权的底牌或未开公共牌不得泄露给其他座位。
 5. **统一特殊效果日志流（`Table.logEffect` → `Snapshot.effectLog`）**。现阶段一刀切：全模式所有特殊效果暂不做额外牌桌动画、底部 `.joker-feedback` 横幅或技能翻亮对手单张牌/透视翻牌支持，所有新开发或改动的特殊效果（小丑主被动技能、老千道具、秘技护符与规则篡改、Boss 机制、环境词条、镀金牌结算、倍率汇总、7-2 赏金、鱿鱼币/结算/还债、外围对赌、河杀/冤家高光等）**必须全部经由 `Table.logEffect()` 写入统一日志板**（联机压缩快照通过 `effectLogDelta` 增量下发），且仅记录特殊效果，不记录常规下注流水。涉及私密窥牌/换牌的条目必须使用 `bySeat` 写入按座位私密内容，由 `Table.view(seat)` 自动投影，确保超级模式中每位玩家只能看到自己有权看到的那部分日志内容。客户端由[触发日志板](../apps/client/src/EffectLogPanel.tsx)以顺时滚动流渲染（最新条目追加在最底部并默认自动置底，上翻时浮出「回到底部 / 新日志」提示，支持拖动左/底边及左下角自由缩放与恢复默认），全模式牌桌右上角均可点「触发日志」开关，默认**在肉鸽爬塔与超级模式自动点开，其余模式默认收起**。
@@ -80,6 +80,7 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 | 横屏限制 | 构建后运行 `pnpm exec playwright test -g "landscape only"`。手机竖屏打开默认自动旋转为横屏，不显示竖屏提示；旋转状态下点击输入框弹出与系统键盘同向的原生输入栏并实时同步；横竖屏反复旋转后牌桌和牌面完整保留 |
 | 引擎、协议、账号或网络 | `pnpm test`，仅引擎可用 `pnpm exec vitest run packages/poker-engine` |
 | 断线与进程异常 | `pnpm exec vitest run apps/server/src tests/network.test.ts` 验证入房确认前断线、正常重连、座位替换和隔离子进程的崩溃日志。生产服不注入故障。 |
+| 房间快照与重启 | `pnpm exec vitest run tests/room-recovery.test.ts apps/server/src packages/poker-engine/src/checkpoint.test.ts` 使用本机随机端口、独立进程与临时 SQLite 验证强制退出、正常关服、原房号恢复、身份校验、筹码守恒、跨手状态、过期和战绩幂等。 |
 | 页面或素材 | `pnpm build` 后运行相关 `pnpm exec playwright test -g "用例名"`。增删静态资源时检查 `apps/client/dist/art/` 并跑 `-g "cached practice"`；凡改动影响牌桌可见画面，必须在最终构建后按[更新实机图](../DESIGN.md#更新实机图)重拍并替换 `docs/screenshots/table.png`，同时更新受影响的文档 |
 | 布局稳定 | 涉及牌桌布局、样式、状态显示或动效时，按[布局稳定与尺寸锁定](../DESIGN.md#布局稳定与尺寸锁定)在桌面（如 `1440×900`、`1280×720`）、中等窗口（如 `1100×580`、`900×620`）和手机横屏（如 `844×390`、`568×320`）核对关键状态切换（开局、行动、弃牌、亮牌/摊牌、多池结算、技能提示、鱿鱼变化、结算与下一手），确认主牌桌高度、各座位小丑牌及公共牌/手牌的位置与尺寸均无非预期跳变 |
 | 全量构建、单测和 Chrome | `pnpm verify`。单独检查类型用 `pnpm typecheck` |
@@ -184,11 +185,19 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 | `DATABASE_URL` | 提供 PostgreSQL 连接串时改用 PostgreSQL，首次启动需要建表权限 |
 | `VITE_POKER_URL` | 客户端构建时指定服务地址。网页默认同源，应用内保存的地址优先 |
 
-[存储层](../apps/server/src/archive.ts)以 `game_id` 和 `hand_no` 保存联机结果到 `hands`。账号与会话分别在 `poker_users`、`poker_sessions`。重启保留数据库，结束在线房间。备份或迁移时保留原数据卷。
+[存储层](../apps/server/src/archive.ts)以 `game_id` 和 `hand_no` 保存联机结果到 `hands`。账号与会话分别在 `poker_users`、`poker_sessions`。备份或迁移时保留原数据卷。使用 `POKER_DB=:memory:` 的进程退出后不保留数据。
 
 生产环境使用 HTTPS，将站点根路径、WebSocket 和身份接口转发到同一进程。检查 `GET /health` 返回的 `game` 为 `deveek-poker`。`POST /identity` 负责登录，`/identity/session` 和认证入房续期 90 天，`/identity/logout` 注销当前会话。
 
 联机断线时使用 `docker compose logs --since 1h poker` 查看标准错误输出。[异常日志](../apps/server/src/diagnostics.ts)每行一条 JSON，记录 UTC 时间、事件、异常类型、允许的错误码和最多 8 个调用位置，省略原始报错内容和完整路径。`reconnectionRejected` 表示无法保留重连座位，`not joined` 表示尚未完成入房。`uncaughtException` 和 `unhandledRejection` 是进程级故障，写入日志后仍由框架执行关服和退出流程。进程被系统强制终止时应同时查看 Docker 事件和内核日志。
+
+### 房间快照
+
+[服务启动](../apps/server/src/main.ts)时先清理过期记录，再把其余有效房间注册回 Colyseus，随后开始监听。SQLite 与 PostgreSQL 共用 `room_snapshots` 表，每个六位房号只保存最新一条记录，用 `game_id` 区分重复使用同一房号的不同牌局。当前部署按一个游戏进程独占这批房间设计。旧版本仅有战绩的房间无法补建。
+
+[房间保存逻辑](../apps/server/src/recovery.ts)在首次加入、两手间的设置和座位变化、补码到账、筹码赠送时更新记录。结算与补领赏金时在同一事务内写战绩和快照。进行中只更新人员和已生效的独立转账，恢复时回到等候室，由房主手动重开未结算的一手。[引擎快照](../packages/poker-engine/src/checkpoint.ts)保存座位和筹码、庄盲、最近 20 手战绩及跨手状态。不保存牌堆、本手底牌、重连令牌、待审批请求、聊天或看牌授权。技能留到下一手的藏牌属于私密状态，仅归属玩家可见。数据库和备份应限制访问。
+
+恢复后原成员先用登录凭据按房号加入，其他成员的座位保留 90 秒。房主未返回时沿用 15 秒移交规则。在线房间每分钟续期，空房保留 30 分钟。正常关服先停止更新，等待落盘，重启不会为仍然空置的房间重新计时。日志中 `roomSaveFailed` 表示保存失败，`invalidRoomCheckpoint` 表示跳过不兼容或损坏的快照。
 
 ### 网页更新
 

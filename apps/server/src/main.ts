@@ -6,6 +6,7 @@ import { basename, extname, resolve, sep } from 'node:path'
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib'
 import { archive } from './archive'
 import { roomClass } from './room'
+import { restoreRooms } from './recovery'
 import { logFailure } from './diagnostics'
 import { LoginSchema, SessionProfileSchema, SessionSchema } from '@deveek/protocol'
 
@@ -157,6 +158,8 @@ const server = new Server({
 })
 server.define('poker', roomClass(storage))
 server.onShutdown(() => storage.close())
+// Register saved codes before accepting new creations or join-by-id requests.
+await restoreRooms(storage)
 const port = Number(process.env.PORT || 2567)
 const host = process.env.HOST || '127.0.0.1'
 await server.listen(port, host)
