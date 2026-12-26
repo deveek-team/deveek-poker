@@ -28,7 +28,8 @@ const loadName = (index: number, n: number) => 'test_' + (5000 + index * MAX_SEA
 const options = async (index: number, n: number) => ({
   token: await testToken(url, loadName(index, n)),
   profile: { name: loadName(index, n), joker: JOKERS[n].id },
-  rules: DEFAULT_RULES,
+  // The load driver explicitly starts each hand after all tables finish.
+  rules: { ...DEFAULT_RULES, nextHandSeconds: 0 },
 })
 const service = spawn(process.execPath, ['apps/server/dist/main.mjs'], {
   env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), POKER_DB: db, DATABASE_URL: '' },

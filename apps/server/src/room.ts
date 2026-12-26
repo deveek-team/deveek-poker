@@ -15,6 +15,7 @@ import {
 import { Table, RuleError, ensure, type Player } from '@deveek/poker-engine'
 import { execute } from '@deveek/poker-engine/command'
 import type { Archive } from './archive'
+import { logFailure } from './diagnostics'
 import { BOT_THINK_MS, playBot } from '@deveek/poker-engine/bots'
 import {
   applyBotSocialAction,
@@ -191,6 +192,12 @@ export function roomClass(storage: Archive) {
       this.sentChatId.delete(client.sessionId)
       this.sentEffectLogId.delete(client.sessionId)
       const pending = this.allowReconnection(client, 90)
+      // Before join confirmation Colyseus returns a rejected Promise instead of
+      // a cancellable reservation. It calls onLeave itself to release that seat.
+      void pending.catch((reason: unknown) => {
+        if (reason !== false) logFailure('reconnectionRejected', reason)
+      })
+      if (typeof pending.reject !== 'function') return
       this.dropped.set(p, () => {
         this.seats.delete(client.sessionId)
         this.compactClients.delete(client.sessionId)

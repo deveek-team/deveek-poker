@@ -6,7 +6,11 @@ import { basename, extname, resolve, sep } from 'node:path'
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib'
 import { archive } from './archive'
 import { roomClass } from './room'
+import { logFailure } from './diagnostics'
 import { LoginSchema, SessionProfileSchema, SessionSchema } from '@deveek/protocol'
+
+// Observe fatal errors before Colyseus shuts down, without changing exit behavior.
+process.on('uncaughtExceptionMonitor', (error, origin) => logFailure(origin, error))
 
 const distRoot = resolve('apps/client/dist')
 const noStoreFiles = new Set(['index.html', 'sw.js', 'version.json'])

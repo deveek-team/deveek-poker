@@ -42,6 +42,8 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 
 日志不记票据和私牌。排查联机、结算、状态复现与模拟对局入口见[调试入口与模拟对局](#调试入口与模拟对局)。
 
+客户端确认入房后掉线，服务端为其保留 90 秒的重连机会。如果在确认前掉线，Colyseus 可能拒绝保留座位。[房间](../apps/server/src/room.ts)立即处理该拒绝，由框架回调 `onLeave` 清理单个座位。正常重连超时和同账号替换旧连接无需报错。
+
 ## 调试入口与模拟对局
 
 扑克牌局与小丑玩法包含大量低概率、多街次或深流程状态（如高牌型连升、全下跑马与河杀/冤家对撞、多边池与奇筹码平分、7-2 赏金领赏、鱿鱼落单结算与补码还债、淘汰观牌与外围对赌、24 张小丑技能组合、单人清台/淘汰结局、断线重连及长局推进）。开发任何功能或修改时，都必须同步预留充分的测试入口，确保开发者与 Agent 能以确定性方式快速进入目标局面、单步调试或批量模拟对局，而不是靠手动刷局碰运气。
@@ -64,7 +66,7 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 | 浏览器固定牌序 | [practice-deck.ts](../tests/practice-deck.ts)（`setPracticeDeck`） | 在 Playwright 端到端测试与实机抓图中固定单人练习牌序（含翻牌/转牌/河牌），稳定复现指定牌型特效、切曲与结算 |
 | 牌力与规则模拟 | `pnpm test:census`、`HANDS=100000 SEED=241222 pnpm test:simulation`（[hand-census.ts](../tests/hand-census.ts)、[simulation.ts](../tests/simulation.ts)） | 穷举五张牌力或大样本随机模拟 2～8 人对局，校验牌力、多边池、平分与奇筹码、全下、超时、掉线与筹码守恒 |
 | 陪练与博弈性模拟 | `pnpm test:playability`、[bot-simulation.ts](../tests/bot-simulation.ts)、[skill-simulation.ts](../tests/skill-simulation.ts)、[super-play-cli.ts](../scripts/super-play-cli.ts) | 支持 `MODE`、`SEATS`、`HANDS`、`SKILL_HANDS`、`SEED`、`STYLE`、`STACK`、`FAST`、`WILD`、`NO_REBUY`、`WORKERS`、`JSON=1`；覆盖普通模式、极端打法反制与 24 小丑超级模式（含每 3 手牌桌异象、单人淘汰制 `NO_REBUY=1` 与交互式实玩 CLI，支持 `Table.setForcedSuperEvent` 定点复现全部 8 种异象），详见[博弈性指标与测试](#博弈性指标与测试) |
-| 多房联机模拟 | `ROOMS=24 ROUNDS=5 pnpm test:rooms`（[rooms-load.ts](../tests/rooms-load.ts)）、[test-token.ts](../tests/test-token.ts) | 启动隔离服务端与多路 Colyseus 客户端模拟并发开房、多手对局、断线重连与战绩归档 |
+| 多房联机模拟 | `ROOMS=24 ROUNDS=5 pnpm test:rooms`（[rooms-load.ts](../tests/rooms-load.ts)）、[test-token.ts](../tests/test-token.ts) | 启动隔离服务端与多路 Colyseus 客户端模拟并发开房、多手对局、断线重连与战绩归档。测试桌关闭自动开局，等所有桌完成后由脚本统一开始下一手。 |
 | 浏览器 E2E 与视觉预览 | `pnpm test:e2e`（[fixtures.ts](../tests/fixtures.ts)）、`node scripts/preview.mjs`、`node design/card-effects/capture.mjs` | 全程静音驱动真实浏览器模拟单人/多人联机对局，或批量输出多尺寸牌桌与牌型特效预览到 `.local/previews/` |
 
 ## 验收
@@ -77,6 +79,7 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 | 调试与模拟入口 | 凡新增或改动玩法、规则、技能、模式、结算或稀有 UI 状态，按[调试入口与模拟对局](#调试入口与模拟对局)核对是否已留出可复现的调试与模拟对局入口并登记到文档；确认 `pnpm build` 产出的生产版本不暴露调试面板或测试注入能力，且使用该入口完成端到端或模拟实测 |
 | 横屏限制 | 构建后运行 `pnpm exec playwright test -g "landscape only"`。手机竖屏打开默认自动旋转为横屏，不显示竖屏提示；旋转状态下点击输入框弹出与系统键盘同向的原生输入栏并实时同步；横竖屏反复旋转后牌桌和牌面完整保留 |
 | 引擎、协议、账号或网络 | `pnpm test`，仅引擎可用 `pnpm exec vitest run packages/poker-engine` |
+| 断线与进程异常 | `pnpm exec vitest run apps/server/src tests/network.test.ts` 验证入房确认前断线、正常重连、座位替换和隔离子进程的崩溃日志。生产服不注入故障。 |
 | 页面或素材 | `pnpm build` 后运行相关 `pnpm exec playwright test -g "用例名"`。增删静态资源时检查 `apps/client/dist/art/` 并跑 `-g "cached practice"`；凡改动影响牌桌可见画面，必须在最终构建后按[更新实机图](../DESIGN.md#更新实机图)重拍并替换 `docs/screenshots/table.png`，同时更新受影响的文档 |
 | 布局稳定 | 涉及牌桌布局、样式、状态显示或动效时，按[布局稳定与尺寸锁定](../DESIGN.md#布局稳定与尺寸锁定)在桌面（如 `1440×900`、`1280×720`）、中等窗口（如 `1100×580`、`900×620`）和手机横屏（如 `844×390`、`568×320`）核对关键状态切换（开局、行动、弃牌、亮牌/摊牌、多池结算、技能提示、鱿鱼变化、结算与下一手），确认主牌桌高度、各座位小丑牌及公共牌/手牌的位置与尺寸均无非预期跳变 |
 | 全量构建、单测和 Chrome | `pnpm verify`。单独检查类型用 `pnpm typecheck` |
@@ -184,6 +187,8 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 [存储层](../apps/server/src/archive.ts)以 `game_id` 和 `hand_no` 保存联机结果到 `hands`。账号与会话分别在 `poker_users`、`poker_sessions`。重启保留数据库，结束在线房间。备份或迁移时保留原数据卷。
 
 生产环境使用 HTTPS，将站点根路径、WebSocket 和身份接口转发到同一进程。检查 `GET /health` 返回的 `game` 为 `deveek-poker`。`POST /identity` 负责登录，`/identity/session` 和认证入房续期 90 天，`/identity/logout` 注销当前会话。
+
+联机断线时使用 `docker compose logs --since 1h poker` 查看标准错误输出。[异常日志](../apps/server/src/diagnostics.ts)每行一条 JSON，记录 UTC 时间、事件、异常类型、允许的错误码和最多 8 个调用位置，省略原始报错内容和完整路径。`reconnectionRejected` 表示无法保留重连座位，`not joined` 表示尚未完成入房。`uncaughtException` 和 `unhandledRejection` 是进程级故障，写入日志后仍由框架执行关服和退出流程。进程被系统强制终止时应同时查看 Docker 事件和内核日志。
 
 ### 网页更新
 
