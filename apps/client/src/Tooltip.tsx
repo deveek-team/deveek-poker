@@ -19,7 +19,7 @@ export interface TooltipRow {
 }
 
 export interface TooltipData {
-  title: string
+  title?: string
   badge?: string
   subtitle?: string
   body?: string
@@ -27,6 +27,28 @@ export interface TooltipData {
   rows?: readonly TooltipRow[]
   concepts?: readonly ConceptSpec[]
   footer?: string
+}
+
+function hasMainCard(data: TooltipData): boolean {
+  return Boolean(
+    data.title ||
+      data.subtitle ||
+      data.body ||
+      (data.rows && data.rows.length > 0) ||
+      data.footer,
+  )
+}
+
+function isTooltipEmpty(data: TooltipData): boolean {
+  return !hasMainCard(data) && !(data.concepts && data.concepts.length > 0)
+}
+
+function conceptKey(concepts?: readonly ConceptSpec[]): string {
+  return concepts?.map((c) => c.id).join(',') ?? ''
+}
+
+function rowsKey(rows?: readonly TooltipRow[]): string {
+  return rows?.map((r) => `${r.label}:${r.text}`).join('|') ?? ''
 }
 
 export type TooltipPlacement = 'auto' | 'top' | 'bottom' | 'left' | 'right'
@@ -60,12 +82,18 @@ export function showTooltip(
   data: TooltipData,
   placement: TooltipPlacement = 'auto',
 ) {
+  if (isTooltipEmpty(data)) {
+    hideTooltip(anchor)
+    return
+  }
   if (
     currentTip &&
     currentTip.anchor === anchor &&
     currentTip.data.title === data.title &&
     currentTip.data.body === data.body &&
     currentTip.data.badge === data.badge &&
+    rowsKey(currentTip.data.rows) === rowsKey(data.rows) &&
+    conceptKey(currentTip.data.concepts) === conceptKey(data.concepts) &&
     currentTip.placement === placement
   ) {
     return
@@ -295,9 +323,11 @@ export function TooltipViewport() {
   const { data } = active
   const compactHeight = typeof window !== 'undefined' && window.innerHeight <= 440
   const concepts = (data.concepts ?? []).slice(0, compactHeight ? 2 : 3)
+  const showMain = hasMainCard(data)
+  if (!showMain && concepts.length === 0) return null
   const terms = collectHighlightTerms(concepts)
   const tone = data.tone ?? 'neutral'
-  const sideBySide = concepts.length > 0 && typeof window !== 'undefined' && window.innerWidth >= 560
+  const sideBySide = showMain && concepts.length > 0 && typeof window !== 'undefined' && window.innerWidth >= 560
   const isCompact =
     !data.subtitle &&
     !data.body &&
@@ -321,25 +351,29 @@ export function TooltipViewport() {
       data-side={box.side}
       style={{ left: `${box.left}px`, top: `${box.top}px` }}
     >
-      <div className={`game-tip-card is-${tone}${isCompact ? ' is-compact' : ''}`}>
-        <div className="game-tip-head">
-          <strong className="game-tip-title">{data.title}</strong>
-          {data.badge && <span className={`game-tip-badge is-${tone}`}>{data.badge}</span>}
+      {showMain && (
+        <div className={`game-tip-card is-${tone}${isCompact ? ' is-compact' : ''}`}>
+          {(data.title || data.badge) && (
+            <div className="game-tip-head">
+              {data.title && <strong className="game-tip-title">{data.title}</strong>}
+              {data.badge && <span className={`game-tip-badge is-${tone}`}>{data.badge}</span>}
+            </div>
+          )}
+          {data.subtitle && <div className="game-tip-sub">{data.subtitle}</div>}
+          {data.body && <p className="game-tip-body">{renderHighlighted(data.body, terms)}</p>}
+          {data.rows && data.rows.length > 0 && (
+            <div className="game-tip-rows">
+              {data.rows.map((row, idx) => (
+                <div className={`game-tip-row is-${row.tone ?? 'neutral'}`} key={idx}>
+                  <b>{row.label}</b>
+                  <span>{renderHighlighted(row.text, terms)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {data.footer && <div className="game-tip-foot">{data.footer}</div>}
         </div>
-        {data.subtitle && <div className="game-tip-sub">{data.subtitle}</div>}
-        {data.body && <p className="game-tip-body">{renderHighlighted(data.body, terms)}</p>}
-        {data.rows && data.rows.length > 0 && (
-          <div className="game-tip-rows">
-            {data.rows.map((row, idx) => (
-              <div className={`game-tip-row is-${row.tone ?? 'neutral'}`} key={idx}>
-                <b>{row.label}</b>
-                <span>{renderHighlighted(row.text, terms)}</span>
-              </div>
-            ))}
-          </div>
-        )}
-        {data.footer && <div className="game-tip-foot">{data.footer}</div>}
-      </div>
+      )}
 
       {concepts.length > 0 && (
         <div className="game-tip-concepts" aria-label="相关概念说明">

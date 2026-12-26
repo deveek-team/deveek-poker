@@ -1047,6 +1047,150 @@ input::placeholder {
 .stepper button {
   max-width: 54px;
 }
+dialog.create-room .panel {
+  max-height: inherit;
+}
+dialog.create-room form {
+  min-height: 0;
+  flex: 1;
+}
+.create-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+}
+.create-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.create-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.advanced-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-top: 2px solid #4e686f;
+  padding-top: 10px;
+}
+.advanced-toggle {
+  width: 100%;
+  justify-content: space-between;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: var(--bal-tray);
+  box-shadow: inset 0 3px 0 rgba(8, 14, 17, 0.45);
+  color: var(--paper);
+  font-size: var(--fs-body);
+  line-height: var(--lh-ui);
+}
+.advanced-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.advanced-toggle-label svg {
+  color: var(--gold);
+}
+.advanced-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #a8c7cf;
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+.advanced-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.panel p.create-hint {
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  color: #b7d2d6;
+}
+.panel p.create-hint.warning {
+  color: #ffd4af;
+}
+@media (max-height: 540px) {
+  dialog.create-room .panel {
+    padding: 10px 14px 12px;
+    gap: 8px;
+  }
+  dialog.create-room .modal-title {
+    padding-bottom: 6px;
+  }
+  dialog.create-room .modal-title .tool {
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+  }
+  dialog.create-room form,
+  .create-body,
+  .create-grid,
+  .advanced-fields {
+    gap: 8px;
+  }
+  dialog.create-room .choices,
+  dialog.create-room .stepper {
+    padding: 4px;
+  }
+  dialog.create-room .choices button,
+  dialog.create-room .stepper button {
+    height: 30px;
+  }
+  .advanced-section {
+    gap: 8px;
+    padding-top: 8px;
+  }
+  .advanced-toggle {
+    min-height: 32px;
+    padding: 4px 10px;
+  }
+  .create-footer {
+    gap: 6px;
+    border-top: 2px solid #4e686f;
+    padding-top: 8px;
+  }
+}
+@media (max-height: 540px) and (min-width: 640px) {
+  dialog.create-room {
+    width: min(740px, 94%);
+  }
+  .create-grid,
+  .advanced-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 14px;
+  }
+  .create-footer {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .create-footer .create-hint {
+    flex: 1;
+    min-width: 0;
+  }
+  .create-footer .block.primary {
+    width: auto;
+    min-width: 156px;
+    margin-top: 0;
+    flex-shrink: 0;
+  }
+}
 .block.primary {
   margin-top: 2px;
   width: 100%;

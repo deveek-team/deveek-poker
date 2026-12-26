@@ -47,7 +47,7 @@ test('manual repair restores missing and corrupt offline files without losing th
   await repair.click()
   await expect(page.getByText('缓存已修复')).toBeVisible({ timeout: 15000 })
   await page.getByRole('button', { name: '重新加载' }).click()
-  await expect(page.getByRole('button', { name: '单人练习' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '创建房间' })).toBeVisible()
   const restored = await page.evaluate(async () => {
     const cache = await caches.open('deveek-static-' + document.documentElement.dataset.build)
     return {
@@ -87,7 +87,7 @@ test('without a worker, checks retry and verify the new entry before leaving the
   await page.getByRole('button', { name: '立即更新' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-build', next)
   await expect(page).toHaveURL(/source=invite/)
-  await expect(page.getByRole('button', { name: '单人练习' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '创建房间' })).toBeVisible()
 })
 
 test('the HTML, worker and uncached version endpoint identify the same build', async ({ request }) => {
@@ -124,8 +124,9 @@ test('a release updates the idle tab and lets a practice hand finish in another 
     await page.goto(url)
     await login(page)
     await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
-    await page.getByRole('button', { name: '单人练习' }).click()
-    await page.getByRole('button', { name: '开始练习' }).click()
+    await page.getByRole('button', { name: '创建房间' }).click()
+    await page.getByRole('button', { name: '单人模式' }).click()
+    await page.getByRole('button', { name: '开始游戏' }).click()
     await expect(page.locator('.game')).toBeVisible()
     const home = await context.newPage()
     await home.goto(url)

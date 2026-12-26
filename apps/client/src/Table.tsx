@@ -34,6 +34,7 @@ import {
   buildChallengeSquadSummaryTip,
   buildConceptTip,
   buildGildedCardTip,
+  buildSkillJokerSupplementTip,
   buildSkillJokerTip,
 } from './tooltip-builders'
 import { MyChips } from './Rebuy'
@@ -582,13 +583,7 @@ function Seat({
           {v.rules.mode === 'skills' && p.joker !== DEFAULT_JOKER && (
             <div
               className="joker-detail"
-              {...tipEvents(() =>
-                buildSkillJokerTip(p.joker, {
-                  playerName: own ? '我' : p.name,
-                  wait: p.jokerWait,
-                  readyNow: own && Boolean(v.skill),
-                }),
-              )}
+              {...tipEvents(() => buildSkillJokerSupplementTip(p.joker))}
             >
               <strong>
                 {JOKER_SKILLS[p.joker].name}（{JOKER_SKILLS[p.joker].tag} · {JOKER_SKILLS[p.joker].cooldown}手） ·{' '}

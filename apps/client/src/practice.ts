@@ -30,6 +30,9 @@ export interface PracticeOptions {
   seats: number
   mode?: Rules['mode']
   wildEvents?: boolean
+  stack?: Rules['stack']
+  big?: Rules['big']
+  seconds?: Rules['seconds']
   sevenTwoBounty?: SevenTwoBounty
   squidGame?: boolean
   nextHandSeconds?: Rules['nextHandSeconds']
@@ -70,6 +73,9 @@ export function openPractice(
 ) {
   const mode: NonNullable<Rules['mode']> = options.mode === 'skills' ? 'skills' : 'classic'
   const wildEvents = options.wildEvents ?? DEFAULT_RULES.wildEvents
+  const stack = options.stack ?? 2000
+  const big = options.big ?? DEFAULT_RULES.big
+  const seconds = options.seconds ?? DEFAULT_RULES.seconds
   const sevenTwoBounty = options.sevenTwoBounty ?? DEFAULT_RULES.sevenTwoBounty
   const squidGame = options.squidGame ?? DEFAULT_RULES.squidGame
   const nextHandSeconds = options.nextHandSeconds ?? DEFAULT_RULES.nextHandSeconds
@@ -77,7 +83,9 @@ export function openPractice(
     RulesSchema.parse({
       ...DEFAULT_RULES,
       limit: options.seats,
-      stack: 2000,
+      stack,
+      big,
+      seconds,
       mode,
       wildEvents,
       nextHandSeconds,
@@ -408,6 +416,9 @@ export function openPractice(
         seats: Math.max(2, Math.min(table.rules.limit, table.players.length + table.eliminatedPlayers.length)),
         mode: table.rules.mode ?? 'classic',
         wildEvents: table.rules.wildEvents,
+        stack: table.rules.stack,
+        big: table.rules.big,
+        seconds: table.rules.seconds,
         nextHandSeconds: table.rules.nextHandSeconds,
         sevenTwoBounty: table.rules.sevenTwoBounty,
         squidGame: table.rules.squidGame,

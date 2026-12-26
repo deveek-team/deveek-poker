@@ -23,8 +23,8 @@ import type { ChallengeTableOps } from './challenge'
 import { emptyPending, type ClientSnapshot, type PendingTracker, type PracticeCoach } from './network'
 import { tipEvents } from './Tooltip'
 import {
-  buildChallengeItemTip,
-  buildChallengeJokerTip,
+  buildChallengeItemSupplementTip,
+  buildChallengeJokerSupplementTip,
   buildConceptTip,
   buildSkillJokerTip,
 } from './tooltip-builders'
@@ -395,17 +395,17 @@ export function Actions({
               </strong>
             )}
             {betSkill === 'freeze' && (
-              <strong className="joker-action-hint" {...tipEvents(() => buildConceptTip('frost_freeze'), 'top')}>
+              <strong className="joker-action-hint">
                 冰封 · 下注后本轮禁止加注
               </strong>
             )}
             {betSkill === 'dare' && (
-              <strong className="joker-action-hint" {...tipEvents(() => buildConceptTip('force_dare'), 'top')}>
+              <strong className="joker-action-hint">
                 强制加戏 · 对手须加注或弃牌
               </strong>
             )}
             {betSkill === 'hook' && (
-              <strong className="joker-action-hint" {...tipEvents(() => buildConceptTip('hook_enemy'), 'top')}>
+              <strong className="joker-action-hint">
                 船长铁钩 · 套牢 {hookTargetName ?? '对手'}（≤1 倍底池，不可弃牌）
               </strong>
             )}
@@ -622,12 +622,8 @@ export function Actions({
                     className={'ch-action-item' + (opt.ready ? ' is-ready' : '')}
                     key={opt.jokerId}
                     {...tipEvents(() =>
-                      buildChallengeJokerTip(opt.jokerId, {
+                      buildChallengeJokerSupplementTip(opt.jokerId, {
                         level: member?.level ?? 1,
-                        wait: member?.wait ?? 0,
-                        ready: opt.ready,
-                        disabledReason: opt.disabledReason,
-                        inTable: true,
                       }),
                     )}
                   >
@@ -830,13 +826,7 @@ export function Actions({
                   <div
                     className={'ch-action-item' + (!disabled ? ' is-ready' : '')}
                     key={item.slot}
-                    {...tipEvents(() =>
-                      buildChallengeItemTip(item.id, {
-                        inTable: true,
-                        usable: !disabled,
-                        disabledReason,
-                      }),
-                    )}
+                    {...tipEvents(() => buildChallengeItemSupplementTip(item.id))}
                   >
                     <div className="ch-action-item-body">
                       <strong>{spec.name}</strong>

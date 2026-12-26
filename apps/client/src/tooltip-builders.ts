@@ -13,7 +13,6 @@ import {
   type ChallengeRelicId,
   type ChallengeTableView,
   type JokerId,
-  type ThrowItem,
 } from '@deveek/protocol'
 import {
   CHALLENGE_BOT_PERSONAS,
@@ -151,6 +150,73 @@ export function buildChallengeJokerTip(
   }
 }
 
+export function buildChallengeJokerSupplementTip(
+  id: ChallengeJokerId,
+  opts?: {
+    level?: 1 | 2
+    showUpgradeRow?: boolean
+    showCooldownRow?: boolean
+    upgradeCost?: number
+    owned?: {
+      squad?: readonly { id: ChallengeJokerId }[]
+      relics?: readonly ChallengeRelicId[]
+      items?: readonly ChallengeItemId[]
+    }
+  },
+): TooltipData | undefined {
+  const spec = getChallengeJokerSpec(id)
+  const level = opts?.level ?? 1
+  const isGold = level >= 2
+  const rows: TooltipRow[] = []
+
+  if (opts?.showCooldownRow && spec.active) {
+    rows.push({
+      label: `主动技能 · ${spec.active.name}`,
+      text: `冷却 ${spec.active.cooldown[0]}→${spec.active.cooldown[1]} 手（每关开局清零）${spec.active.postflopOnly ? ' · 仅翻牌后可用' : ' · 任意街次可用'}`,
+      tone: 'purple',
+    })
+  }
+
+  if (opts?.showUpgradeRow && !isGold) {
+    rows.push({
+      label: opts.upgradeCost !== undefined ? `★ 鎏金觉醒 Lv.2（${opts.upgradeCost} 金）` : '★ 鎏金觉醒 Lv.2',
+      text: spec.goldText,
+      tone: 'gold',
+    })
+  }
+
+  const synergies = matchingCombosFor('joker', id, opts?.owned)
+  if (synergies.length) {
+    rows.push({
+      label: '⚡ 与当前构筑协同',
+      text: synergies.join(' · '),
+      tone: 'green',
+    })
+  }
+
+  const sourceText =
+    opts?.showUpgradeRow && !isGold
+      ? `${spec.text} ${spec.goldText}`
+      : isGold
+        ? spec.goldText
+        : spec.text
+  const concepts = resolveConcepts({
+    text: sourceText,
+    scope: 'challenge',
+  })
+
+  if (rows.length > 0) {
+    return {
+      title: `${spec.name}${isGold ? ' ★Lv.2' : ''}`,
+      badge: '补充预览',
+      tone: isGold ? 'gold' : rarityTone(spec.rarity),
+      rows,
+      concepts: concepts.length ? concepts : undefined,
+    }
+  }
+  return concepts.length ? { concepts } : undefined
+}
+
 export function buildChallengeRelicTip(
   id: ChallengeRelicId,
   opts?: {
@@ -202,6 +268,47 @@ export function buildChallengeRelicTip(
     rows: rows.length ? rows : undefined,
     concepts,
   }
+}
+
+export function buildChallengeRelicSupplementTip(
+  id: ChallengeRelicId,
+  opts?: {
+    owned?: {
+      squad?: readonly { id: ChallengeJokerId }[]
+      relics?: readonly ChallengeRelicId[]
+      items?: readonly ChallengeItemId[]
+    }
+  },
+): TooltipData | undefined {
+  const r = CHALLENGE_RELICS[id]
+  const rows: TooltipRow[] = []
+  const explicit: ConceptId[] = r.handMod ? ['rule_warp'] : []
+
+  const synergies = matchingCombosFor('relic', id, opts?.owned)
+  if (synergies.length) {
+    rows.push({
+      label: '⚡ 与当前构筑协同',
+      text: synergies.join(' · '),
+      tone: 'green',
+    })
+  }
+
+  const concepts = resolveConcepts({
+    text: `${r.name} ${r.text}`,
+    scope: 'challenge',
+    explicit,
+  })
+
+  if (rows.length > 0) {
+    return {
+      title: r.name,
+      badge: '构筑协同',
+      tone: rarityTone(r.rarity),
+      rows,
+      concepts: concepts.length ? concepts : undefined,
+    }
+  }
+  return concepts.length ? { concepts } : undefined
 }
 
 export function buildChallengeItemTip(
@@ -269,34 +376,70 @@ export function buildChallengeItemTip(
   }
 }
 
-export function buildChallengeBlessingTip(blessing: StartingBlessing): TooltipData {
+export function buildChallengeItemSupplementTip(
+  id: ChallengeItemId,
+  opts?: {
+    owned?: {
+      squad?: readonly { id: ChallengeJokerId }[]
+      relics?: readonly ChallengeRelicId[]
+      items?: readonly ChallengeItemId[]
+    }
+  },
+): TooltipData | undefined {
+  const it = CHALLENGE_ITEMS[id]
   const rows: TooltipRow[] = []
-  const explicit: ConceptId[] = []
 
+  const synergies = matchingCombosFor('item', id, opts?.owned)
+  if (synergies.length) {
+    rows.push({
+      label: '⚡ 与当前构筑协同',
+      text: synergies.join(' · '),
+      tone: 'green',
+    })
+  }
+
+  const concepts = resolveConcepts({
+    text: `${it.name} ${it.text}`,
+    scope: 'challenge',
+  })
+
+  if (rows.length > 0) {
+    return {
+      title: it.name,
+      badge: '构筑协同',
+      tone: 'orange',
+      rows,
+      concepts: concepts.length ? concepts : undefined,
+    }
+  }
+  return concepts.length ? { concepts } : undefined
+}
+
+export function buildChallengeBlessingSupplementTip(blessing: StartingBlessing): TooltipData | undefined {
+  const rows: TooltipRow[] = []
   if (blessing.id === 'gadget_kit') {
     rows.push({
       label: '内含 4 件老千道具',
       text: '万能贴纸（变鬼牌）· 偷天换日符（底牌公牌互换）· 套牢铁钩（禁弃牌）· 倒置沙漏（比小反转）。',
       tone: 'orange',
     })
-    explicit.push('combo_synergy')
   }
 
   const concepts = resolveConcepts({
     text: blessing.text,
     scope: 'challenge',
-    explicit,
   })
 
-  return {
-    title: blessing.name,
-    badge: '开局赐福',
-    subtitle: '整轮挑战开局即时生效',
-    body: blessing.text,
-    tone: 'gold',
-    rows: rows.length ? rows : undefined,
-    concepts,
+  if (rows.length > 0) {
+    return {
+      title: blessing.name,
+      badge: '道具明细',
+      tone: 'gold',
+      rows,
+      concepts: concepts.length ? concepts : undefined,
+    }
   }
+  return concepts.length ? { concepts } : undefined
 }
 
 export function buildAscensionTip(asc: AscensionSpec, locked: boolean): TooltipData {
@@ -336,21 +479,29 @@ export function buildAscensionTip(asc: AscensionSpec, locked: boolean): TooltipD
   }
 }
 
-export function buildChallengeMutatorTip(id: ChallengeMutatorId): TooltipData {
+export function buildChallengeMutatorSupplementTip(id: ChallengeMutatorId): TooltipData | undefined {
   const m = CHALLENGE_MUTATORS[id]
+  const exclude: ConceptId[] = id === 'fold_tax' ? ['fold_tax'] : []
   const concepts = resolveConcepts({
     text: `${m.name} ${m.text}`,
     scope: 'challenge',
+    exclude,
     limit: 2,
   })
-  return {
-    title: m.name,
-    badge: m.severity === 'danger' ? '高危词条' : '环境词条',
-    subtitle: '本关牌桌全局生效规则',
-    body: m.text,
-    tone: m.severity === 'danger' ? 'red' : 'orange',
-    concepts,
-  }
+  return concepts.length ? { concepts } : undefined
+}
+
+export function buildChallengeBossSupplementTip(opts: {
+  bossTitle?: string
+  bossPowerText?: string
+  bossActiveRule?: string
+}): TooltipData | undefined {
+  const concepts = resolveConcepts({
+    text: `${opts.bossTitle ?? ''} ${opts.bossPowerText ?? ''} ${opts.bossActiveRule ?? ''}`,
+    scope: 'challenge',
+    limit: 2,
+  })
+  return concepts.length ? { concepts } : undefined
 }
 
 export function buildChallengeEnemyTip(opts: {
@@ -401,6 +552,7 @@ export function buildGildedCardTip(
   opts: {
     isGilded: boolean
     isMissing?: boolean
+    isBanned?: boolean
     mode?: 'view' | 'trim' | 'gild' | 'print' | 'tag_dual' | 'tag_float'
     count?: number
     tags?: readonly ('dual_suit' | 'float_rank')[]
@@ -434,6 +586,13 @@ export function buildGildedCardTip(
       tone: 'purple',
     })
   }
+  if (opts.isBanned) {
+    rows.push({
+      label: '🚫 已设为己方禁抽',
+      text: '你发底牌与重抽永远跳过该牌，但公共牌与对手照常会摸到。',
+      tone: 'red',
+    })
+  }
 
   if (opts.isMissing) {
     return {
@@ -441,7 +600,6 @@ export function buildGildedCardTip(
       badge: '牌库瘦身',
       body: '该牌已从你的牌库中永久移除，本轮挑战不再发出。',
       tone: 'neutral',
-      concepts: [CONCEPTS.deck_trim],
     }
   }
 
@@ -452,7 +610,7 @@ export function buildGildedCardTip(
       body: `点击永久复印 1 张 ${label} 塞进牌库（继承该牌的贴标），冲击五条、同花四条与同花五条！`,
       tone: 'blue',
       rows: rows.length ? rows : undefined,
-      concepts: [CONCEPTS.print_card, CONCEPTS.super_hands],
+      concepts: [CONCEPTS.super_hands],
     }
   }
 
@@ -464,7 +622,6 @@ export function buildGildedCardTip(
       body: `点击为 ${label} 永久贴上「${tagName}」附魔（仅对你本人计力生效，复印时会继承）。`,
       tone: 'purple',
       rows: rows.length ? rows : undefined,
-      concepts: [CONCEPTS.card_tags],
     }
   }
 
@@ -483,7 +640,6 @@ export function buildGildedCardTip(
       body: '赢池时，你的手牌或公共牌每含 1 张镀金牌，额外 +18% 筹码与 +10 黑金。',
       tone: 'gold',
       rows: rows.length ? rows : undefined,
-      concepts: [CONCEPTS.gilded],
     }
   }
 
@@ -494,7 +650,6 @@ export function buildGildedCardTip(
       body: `点击为 ${label} 永久贴上镀金：此后每手赢池只要手牌或公共牌含它，立刻获得 +18% 筹码与 +10 黑金。`,
       tone: 'gold',
       rows: rows.length ? rows : undefined,
-      concepts: [CONCEPTS.gilded],
     }
   }
 
@@ -505,7 +660,6 @@ export function buildGildedCardTip(
       body: `点击将 ${label} 从牌库永久剔除（牌库下限 ${MIN_DECK_SIZE} 张），拉高核心牌出现率。`,
       tone: 'red',
       rows: rows.length ? rows : undefined,
-      concepts: [CONCEPTS.deck_trim],
     }
   }
 
@@ -513,22 +667,27 @@ export function buildGildedCardTip(
     title: isWild ? '★ 万能鬼牌' : `牌库牌 · ${label}`,
     badge: isWild ? '万能鬼牌' : '牌库中',
     body: isWild
-      ? '万能鬼牌可化作任意点数与花色（仅你与公共牌可摸出），是冲击五条/同花五条的神器！'
+      ? '万能鬼牌可化作任意点数与花色（仅你与公共牌可摸出），倒置比小模式下会自动选取最有利的最小化牌。'
       : '当前牌库中的扑克牌；可在午夜黑市工坊删牌、镀金、印牌、贴标或设置禁抽。',
     tone: isWild ? 'gold' : 'neutral',
     rows: rows.length ? rows : undefined,
-    concepts: isWild ? [CONCEPTS.wild_card, CONCEPTS.super_hands] : undefined,
+    concepts: isWild ? [CONCEPTS.super_hands] : undefined,
   }
 }
 
 export function buildChallengeComboTip(combo: ChallengeActiveComboView): TooltipData {
+  const concepts = resolveConcepts({
+    text: combo.tip,
+    scope: 'challenge',
+    limit: 2,
+  })
   return {
     title: `⚡ ${combo.name}`,
     badge: '已激活连携',
     subtitle: `触发组件：${combo.pieces.join(' + ')}`,
     body: combo.tip,
     tone: 'green',
-    concepts: [CONCEPTS.combo_synergy, CONCEPTS.mult_cap],
+    concepts: concepts.length ? concepts : undefined,
   }
 }
 
@@ -561,13 +720,36 @@ export function buildChallengeSquadSummaryTip(hud: ChallengeTableView): TooltipD
   }
 }
 
+/** Concepts whose summary is already a paraphrase of the skill's own text. */
+const SKILL_SELF_PARAPHRASE_CONCEPTS: Partial<Record<JokerId, readonly ConceptId[]>> = {
+  glacier: ['frost_freeze'],
+  lion: ['lion_roar'],
+  honey: ['stash_card'],
+  arcade: ['arcade_shield'],
+  pond: ['dual_river'],
+  orbit: ['exclusive_board'],
+  negative: ['lowball_flip'],
+  mint: ['skill_peek'],
+  lulu: ['open_card'],
+}
+
+function skillExtraConcepts(jokerId: JokerId) {
+  if (jokerId === DEFAULT_JOKER) return []
+  const skill = JOKER_SKILLS[jokerId]
+  return resolveConcepts({
+    text: `${skill.name} ${skill.text}`,
+    scope: 'skills',
+    exclude: SKILL_SELF_PARAPHRASE_CONCEPTS[jokerId],
+    limit: 3,
+  })
+}
+
 export function buildSkillJokerTip(
   jokerId: JokerId,
   opts?: {
     playerName?: string
     wait?: number
     readyNow?: boolean
-    inDraft?: boolean
     inLobby?: boolean
     contextNote?: string
   },
@@ -585,15 +767,13 @@ export function buildSkillJokerTip(
   }
   const skill = JOKER_SKILLS[jokerId]
   const waiting = Boolean(opts?.wait && opts.wait > 0)
-  const badge = opts?.inDraft
-    ? `${skill.tag} · ${skill.cooldown}手`
-    : opts?.inLobby
-      ? `${skill.tag} · ${skill.name}`
-      : waiting
-        ? `冷却 ${opts!.wait} 手`
-        : opts?.readyNow
-          ? '当前可发动'
-          : '已就绪'
+  const badge = opts?.inLobby
+    ? `${skill.tag} · ${skill.name}`
+    : waiting
+      ? `冷却 ${opts!.wait} 手`
+      : opts?.readyNow
+        ? '当前可发动'
+        : '已就绪'
 
   const subtitleParts = [
     opts?.playerName ? `${opts.playerName} 的小丑` : undefined,
@@ -610,11 +790,7 @@ export function buildSkillJokerTip(
     })
   }
 
-  const concepts = resolveConcepts({
-    text: `${skill.name} ${skill.text}`,
-    scope: 'skills',
-    limit: 3,
-  })
+  const concepts = skillExtraConcepts(jokerId)
 
   return {
     title: `${card.name} · ${skill.name}`,
@@ -623,8 +799,18 @@ export function buildSkillJokerTip(
     body: skill.text,
     tone: waiting ? 'neutral' : 'purple',
     rows: rows.length ? rows : undefined,
-    concepts,
+    concepts: concepts.length ? concepts : undefined,
   }
+}
+
+export function buildSkillJokerSupplementTip(jokerId: JokerId): TooltipData | undefined {
+  const concepts = skillExtraConcepts(jokerId)
+  return concepts.length ? { concepts } : undefined
+}
+
+export function buildConceptCardsTip(ids: readonly ConceptId[]): TooltipData | undefined {
+  const concepts = ids.map((id) => CONCEPTS[id]).filter(Boolean)
+  return concepts.length ? { concepts } : undefined
 }
 
 export function buildConceptTip(
@@ -653,54 +839,24 @@ export function buildConceptTip(
   }
 }
 
-const THROW_ITEM_INFO: Record<ThrowItem, { name: string; desc: string; tone: TooltipTone }> = {
-  chip: { name: '丢筹码', desc: '向对方抛出一枚红色像素筹码挑衅或致意（趣味互动，不扣除任何真实筹码）。', tone: 'gold' },
-  bomb: { name: '丢炸弹', desc: '引爆像素炸弹震颤对方小丑牌，适合在冤家局或被偷鸡后回敬。', tone: 'red' },
-  poop: { name: '丢狗屎', desc: '糊脸一团像素狗屎表达嫌弃，命中后对方小丑触发糊屏受击反馈。', tone: 'orange' },
-  flower: { name: '送鲜花', desc: '献上一束像素鲜花，为对手的精彩操作鼓掌喝彩。', tone: 'green' },
-  snow: { name: '砸雪球', desc: '砸出冰霜雪球给对手头像短暂结霜降温，专治上头对手。', tone: 'blue' },
-  egg: { name: '砸鸡蛋', desc: '抛出一颗像素鸡蛋碎在卡面上，经典牌桌整蛊道具。', tone: 'orange' },
-  tomato: { name: '砸番茄', desc: '砸出一颗多汁红番茄，抗议对手慢打或河牌逆转。', tone: 'red' },
-  heart: { name: '送爱心', desc: '发送跳跃像素爱心表达友好，命中后对方小丑触发欢跃微动效。', tone: 'purple' },
-}
-
-export function buildThrowItemTip(item: ThrowItem): TooltipData {
-  const info = THROW_ITEM_INFO[item]
-  return {
-    title: info.name,
-    badge: '互动道具',
-    subtitle: '牌桌趣味投掷 · 短冷却连丢',
-    body: info.desc,
-    tone: info.tone,
-  }
-}
-
-export function buildChallengeEventChoiceTip(label: string, detail: string): TooltipData {
+export function buildChallengeEventChoiceSupplementTip(label: string, detail: string): TooltipData | undefined {
   const concepts = resolveConcepts({
     text: `${label} ${detail}`,
     scope: 'challenge',
     limit: 3,
   })
-  return {
-    title: label,
-    badge: '奇遇选项',
-    body: detail,
-    tone: 'purple',
-    concepts,
-  }
+  return concepts.length ? { concepts } : undefined
 }
 
 export function buildChallengeBuffTip(buffLabel: string): TooltipData {
-  const map: Record<string, { desc: string; tone: TooltipTone; concept?: ConceptId }> = {
+  const map: Record<string, { desc: string; tone: TooltipTone }> = {
     '倒置审判（比小）': {
-      desc: '本手摊牌改为比小：牌型越小、单牌越低越赢！',
+      desc: '本手摊牌改为「牌型越小、单牌越低越赢」（高牌通杀对子与大牌）！',
       tone: 'purple',
-      concept: 'lowball_flip',
     },
     加戏就绪: {
-      desc: '本手下次下注将强制加戏，对手不可平跟，只能加注或弃牌。',
+      desc: '本手下次下注将强制加戏，对手不可平跟，只能加注、全下或弃牌；一旦有人加注即解除限制。',
       tone: 'red',
-      concept: 'force_dare',
     },
   }
   const exact = map[buffLabel]
@@ -710,25 +866,22 @@ export function buildChallengeBuffTip(buffLabel: string): TooltipData {
       badge: '本手生效',
       body: exact.desc,
       tone: exact.tone,
-      concepts: exact.concept ? [CONCEPTS[exact.concept]] : undefined,
     }
   }
   if (buffLabel.startsWith('套牢：')) {
     return {
       title: buffLabel,
       badge: '操盘控行',
-      body: '该对手本轮被套牢钩锁死，无法弃牌且必须跟注你的下注。',
+      body: '该对手本轮被套牢钩锁死，不可弃牌且必须跟注或加注反击；第三方再加注超出则自动解钩。',
       tone: 'orange',
-      concepts: [CONCEPTS.hook_enemy],
     }
   }
   if (buffLabel.startsWith('独享公牌')) {
     return {
       title: buffLabel,
       badge: '独享暗公牌',
-      body: '仅对你本人可见并计入成牌的专属公共牌，对手不可见也不能使用。',
+      body: '仅对你本人可见并计入成牌的专属公共牌，对手不可见也不能使用；摊牌时在触发日志中揭晓。',
       tone: 'purple',
-      concepts: [CONCEPTS.exclusive_board],
     }
   }
   if (buffLabel.startsWith('袖口藏牌')) {
@@ -743,9 +896,8 @@ export function buildChallengeBuffTip(buffLabel: string): TooltipData {
     return {
       title: buffLabel,
       badge: '底池赏金',
-      body: '本手额外注入主池的赏金筹码，结算时由主池赢家独吞。',
+      body: '本手额外注入主池的赏金筹码（不扣双方本金），结算时由主池赢家独吞（平分主池时均分）。',
       tone: 'gold',
-      concepts: [CONCEPTS.pot_bounty],
     }
   }
   return {

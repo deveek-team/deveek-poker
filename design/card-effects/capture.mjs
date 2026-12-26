@@ -22,8 +22,9 @@ async function capture(rank) {
     await page.goto(process.env.APP_URL || 'http://127.0.0.1:26891')
     await signInTestPlayer(page, 'test_0001')
     const button = name => page.getByRole('button', { name, exact: true })
-    await button('单人练习').click()
-    await button('开始练习').click()
+    await button('创建房间').click()
+    await button('单人模式').click()
+    await button('开始游戏').click()
     for (const count of [3, 4, 5]) {
       await page.getByRole('button', { name: /^(过牌|跟注)/ }).click()
       await expect(page.locator('.board .face')).toHaveCount(count, { timeout: 8000 })

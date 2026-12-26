@@ -6,8 +6,6 @@ import type { Send } from './Seats'
 import { animateThrow, flight } from './throw-effects'
 import { play } from './sound'
 import { chipIcons } from './chips'
-import { tipEvents } from './Tooltip'
-import { buildThrowItemTip } from './tooltip-builders'
 import './throw-items.css'
 
 const names = {
@@ -66,7 +64,6 @@ export function ThrowMenu({ v, to, send, close }: {
               close()
               send({ op: 'throwItem', to, item })
             }}
-            {...tipEvents(() => buildThrowItemTip(item))}
           >
             <img src={icon(item)} draggable={false} alt="" />
             {names[item]}

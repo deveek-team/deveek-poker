@@ -66,17 +66,21 @@ import { Avatar, Modal, Suit, fmt } from './common'
 import { tipEvents } from './Tooltip'
 import {
   buildAscensionTip,
-  buildChallengeBlessingTip,
+  buildChallengeBlessingSupplementTip,
+  buildChallengeBossSupplementTip,
   buildChallengeBuffTip,
   buildChallengeComboTip,
   buildChallengeEnemyTip,
-  buildChallengeEventChoiceTip,
-  buildChallengeItemTip,
+  buildChallengeEventChoiceSupplementTip,
+  buildChallengeItemSupplementTip,
+  buildChallengeJokerSupplementTip,
   buildChallengeJokerTip,
-  buildChallengeMutatorTip,
+  buildChallengeMutatorSupplementTip,
+  buildChallengeRelicSupplementTip,
   buildChallengeRelicTip,
   buildChallengeSquadSummaryTip,
   buildChallengeStartStackTip,
+  buildConceptCardsTip,
   buildConceptTip,
   buildGildedCardTip,
 } from './tooltip-builders'
@@ -236,6 +240,7 @@ function DeckMatrix({
                   buildGildedCardTip(card, {
                     isGilded: isGold,
                     isMissing: !has,
+                    isBanned,
                     mode,
                     count,
                     tags,
@@ -380,7 +385,9 @@ export function ChallengeEntryDialog({
               className={`ch-joker-pick is-${spec.rarity}`}
               aria-pressed={effectiveJoker === id}
               onClick={() => setSelectedJoker(id)}
-              {...tipEvents(() => buildChallengeJokerTip(id, { level: 1, showUpgradeHint: true }))}
+              {...tipEvents(() =>
+                buildChallengeJokerSupplementTip(id, { level: 1, showCooldownRow: true }),
+              )}
             >
               <div className="ch-joker-pick-head">
                 <ChallengeJokerPortrait id={id} />
@@ -416,7 +423,7 @@ export function ChallengeEntryDialog({
             className="ch-blessing-card"
             aria-pressed={blessing === b.id}
             onClick={() => setBlessing(b.id)}
-            {...tipEvents(() => buildChallengeBlessingTip(b))}
+            {...tipEvents(() => buildChallengeBlessingSupplementTip(b))}
           >
             <strong>{b.name}</strong>
             <span>{b.text}</span>
@@ -489,10 +496,7 @@ export function ChallengeBuildModal({
         <div
           className="ch-boss-power"
           {...tipEvents(() =>
-            buildChallengeEnemyTip({
-              name: bossTitle,
-              persona: 'balanced_pro',
-              isBoss: true,
+            buildChallengeBossSupplementTip({
               bossTitle,
               bossPowerText,
               bossActiveRule,
@@ -514,7 +518,7 @@ export function ChallengeBuildModal({
           </div>
           <div className="ch-combo-list">
             {activeCombos.map((c) => (
-              <div className="ch-combo-card" key={c.id} {...tipEvents(() => buildChallengeComboTip(c))}>
+              <div className="ch-combo-card" key={c.id}>
                 <div className="ch-combo-head">
                   <strong>⚡ {c.name}</strong>
                   <span className="ch-tag is-gold">{c.pieces.join(' + ')}</span>
@@ -535,16 +539,6 @@ export function ChallengeBuildModal({
               <div
                 className={'ch-mutator-row' + (ep.isBoss ? ' is-danger' : '')}
                 key={`${ep.persona}-${i}`}
-                {...tipEvents(() =>
-                  buildChallengeEnemyTip({
-                    name: ep.label,
-                    persona: ep.persona,
-                    isBoss: ep.isBoss,
-                    bossTitle: ep.isBoss ? bossTitle : undefined,
-                    bossPowerText: ep.isBoss ? bossPowerText : undefined,
-                    bossActiveRule: ep.isBoss ? bossActiveRule : undefined,
-                  }),
-                )}
               >
                 <strong>{ep.isBoss ? `BOSS · ${ep.label}` : ep.label}</strong>
                 <span>{ep.tip}</span>
@@ -566,7 +560,7 @@ export function ChallengeBuildModal({
                 <div
                   className={'ch-mutator-row' + (m.severity === 'danger' ? ' is-danger' : '')}
                   key={id}
-                  {...tipEvents(() => buildChallengeMutatorTip(id))}
+                  {...tipEvents(() => buildChallengeMutatorSupplementTip(id))}
                 >
                   <strong>{m.name}</strong>
                   <span>{m.text}</span>
@@ -590,9 +584,9 @@ export function ChallengeBuildModal({
               className={'ch-squad-row' + (j.level >= 2 ? ' is-gold' : '')}
               key={j.id}
               {...tipEvents(() =>
-                buildChallengeJokerTip(j.id, {
+                buildChallengeJokerSupplementTip(j.id, {
                   level: j.level,
-                  wait: j.wait,
+                  showUpgradeRow: j.level < 2,
                   owned: { squad, relics, items },
                 }),
               )}
@@ -625,7 +619,7 @@ export function ChallengeBuildModal({
               <div
                 className={`ch-goods-card is-${r.rarity}`}
                 key={id}
-                {...tipEvents(() => buildChallengeRelicTip(id, { owned: { squad, relics, items } }))}
+                {...tipEvents(() => buildChallengeRelicSupplementTip(id, { owned: { squad, relics, items } }))}
               >
                 <span className={`ch-tag is-${r.rarity}`}>
                   {RARITY_LABEL[r.rarity]} · {r.archetype}
@@ -653,7 +647,7 @@ export function ChallengeBuildModal({
               <div
                 className="ch-goods-card"
                 key={`${id}-${i}`}
-                {...tipEvents(() => buildChallengeItemTip(id, { owned: { squad, relics, items } }))}
+                {...tipEvents(() => buildChallengeItemSupplementTip(id, { owned: { squad, relics, items } }))}
               >
                 <strong>{it.name}</strong>
                 <p>{it.text}</p>
@@ -880,10 +874,7 @@ export function ChallengeMapScreen({
               <div
                 className="ch-boss-power"
                 {...tipEvents(() =>
-                  buildChallengeEnemyTip({
-                    name: stage.bossName ?? stage.bossTitle!,
-                    persona: stage.bots.find((b) => b.isBoss)?.persona ?? 'balanced_pro',
-                    isBoss: true,
+                  buildChallengeBossSupplementTip({
                     bossTitle: stage.bossTitle,
                     bossPowerText: stage.bossPowerText,
                   }),
@@ -948,7 +939,7 @@ export function ChallengeMapScreen({
                       <div
                         className={'ch-mutator-row' + (m.severity === 'danger' ? ' is-danger' : '')}
                         key={id}
-                        {...tipEvents(() => buildChallengeMutatorTip(id))}
+                        {...tipEvents(() => buildChallengeMutatorSupplementTip(id))}
                       >
                         <strong>{m.name}</strong>
                         <span>{m.text}</span>
@@ -974,15 +965,6 @@ export function ChallengeMapScreen({
                     <div
                       className={'ch-enemy-row' + (b.isBoss ? ' is-boss' : '')}
                       key={`${b.name}-${i}`}
-                      {...tipEvents(() =>
-                        buildChallengeEnemyTip({
-                          name: b.name,
-                          persona: b.persona,
-                          isBoss: b.isBoss,
-                          bossTitle: b.isBoss ? stage.bossTitle : undefined,
-                          bossPowerText: b.isBoss ? stage.bossPowerText : undefined,
-                        }),
-                      )}
                     >
                       <Avatar id={b.joker} />
                       <div className="ch-enemy-info">
@@ -1087,21 +1069,24 @@ export function ChallengeRewardScreen({
               const owned = { squad: run.squad, relics: run.relics, items: run.items }
               const cardTip =
                 opt.kind === 'relic' && opt.id
-                  ? () => buildChallengeRelicTip(opt.id as ChallengeRelicId, { owned })
+                  ? () => buildChallengeRelicSupplementTip(opt.id as ChallengeRelicId, { owned })
                   : (opt.kind === 'joker' || opt.kind === 'upgrade') && opt.id
                     ? () =>
-                        buildChallengeJokerTip(opt.id as ChallengeJokerId, {
+                        buildChallengeJokerSupplementTip(opt.id as ChallengeJokerId, {
                           level: opt.kind === 'upgrade' ? 2 : 1,
-                          showUpgradeHint: opt.kind !== 'upgrade',
+                          showUpgradeRow: opt.kind === 'joker',
+                          showCooldownRow: opt.kind === 'joker',
                           owned,
                         })
                     : opt.kind === 'item' && opt.id
-                      ? () => buildChallengeItemTip(opt.id as ChallengeItemId, { owned })
+                      ? () => buildChallengeItemSupplementTip(opt.id as ChallengeItemId, { owned })
                       : opt.kind === 'ban_rank'
-                        ? () => buildConceptTip('ban_draw', { title: opt.title, body: opt.subtitle })
+                        ? () => buildConceptCardsTip(['ban_draw'])
                         : opt.kind === 'print_tag'
-                          ? () => buildConceptTip('card_tags', { title: opt.title, body: opt.subtitle })
-                          : () => buildConceptTip('black_gold', { title: opt.title, body: opt.subtitle })
+                          ? () => buildConceptCardsTip(['card_tags', 'print_card'])
+                          : opt.kind === 'gold'
+                            ? () => buildConceptCardsTip(['black_gold'])
+                            : undefined
               return (
                 <div
                   key={`${opt.kind}-${opt.id ?? idx}`}
@@ -1282,7 +1267,7 @@ export function ChallengeShopScreen({
           {activeCombos.length > 0 && (
             <div className="ch-combo-list">
               {activeCombos.map((c) => (
-                <div className="ch-combo-card" key={c.id} {...tipEvents(() => buildChallengeComboTip(c))}>
+                <div className="ch-combo-card" key={c.id}>
                   <div className="ch-combo-head">
                     <strong>⚡ 已激活 · {c.name}</strong>
                     <span className="ch-tag is-gold">{c.pieces.join(' + ')}</span>
@@ -1311,7 +1296,7 @@ export function ChallengeShopScreen({
                       key={entry.id}
                       className={`ch-goods-card is-${r.rarity}${entry.sold ? ' is-sold' : ''}`}
                       {...tipEvents(() =>
-                        buildChallengeRelicTip(entry.id, {
+                        buildChallengeRelicSupplementTip(entry.id, {
                           owned: { squad: run.squad, relics: run.relics, items: run.items },
                         }),
                       )}
@@ -1350,9 +1335,10 @@ export function ChallengeShopScreen({
                       key={entry.id}
                       className={`ch-goods-card is-${spec.rarity}${entry.sold ? ' is-sold' : ''}`}
                       {...tipEvents(() =>
-                        buildChallengeJokerTip(entry.id, {
+                        buildChallengeJokerSupplementTip(entry.id, {
                           level: 1,
-                          showUpgradeHint: true,
+                          showUpgradeRow: true,
+                          showCooldownRow: true,
                           upgradeCost,
                           owned: { squad: run.squad, relics: run.relics, items: run.items },
                         }),
@@ -1399,7 +1385,7 @@ export function ChallengeShopScreen({
                       key={`${entry.id}-${idx}`}
                       className={'ch-goods-card' + (entry.sold ? ' is-sold' : '')}
                       {...tipEvents(() =>
-                        buildChallengeItemTip(entry.id, {
+                        buildChallengeItemSupplementTip(entry.id, {
                           owned: { squad: run.squad, relics: run.relics, items: run.items },
                         }),
                       )}
@@ -1444,11 +1430,8 @@ export function ChallengeShopScreen({
                       className={'ch-squad-row' + (j.level >= 2 ? ' is-gold' : '')}
                       key={j.id}
                       {...tipEvents(() =>
-                        buildChallengeJokerTip(j.id, {
+                        buildChallengeJokerSupplementTip(j.id, {
                           level: j.level,
-                          wait: j.wait,
-                          showUpgradeHint: j.level < 2,
-                          upgradeCost,
                           owned: { squad: run.squad, relics: run.relics, items: run.items },
                         }),
                       )}
@@ -1784,7 +1767,7 @@ export function ChallengeEventScreen({
               <div
                 className="ch-event-choice"
                 key={c.id}
-                {...tipEvents(() => buildChallengeEventChoiceTip(c.label, c.detail))}
+                {...tipEvents(() => buildChallengeEventChoiceSupplementTip(c.label, c.detail))}
               >
                 <div className="ch-event-choice-info">
                   <strong>{c.label}</strong>
@@ -1907,12 +1890,6 @@ export function ChallengeSummaryScreen({
                 <div
                   className={'ch-squad-row' + (j.level >= 2 ? ' is-gold' : '')}
                   key={j.id}
-                  {...tipEvents(() =>
-                    buildChallengeJokerTip(j.id, {
-                      level: j.level,
-                      owned: { squad: run.squad, relics: run.relics, items: run.items },
-                    }),
-                  )}
                 >
                   <ChallengeJokerPortrait id={j.id} level={j.level} />
                   <div className="ch-squad-info">

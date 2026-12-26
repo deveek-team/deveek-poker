@@ -144,8 +144,8 @@ export const CONCEPTS: Record<ConceptId, ConceptSpec> = {
     tone: 'blue',
     priority: 94,
     scope: 'challenge',
-    patterns: [/印牌|复印|塞进牌库/],
-    highlights: ['印牌', '复印'],
+    patterns: [/印牌|印入|复印|塞进牌库/],
+    highlights: ['印牌', '印入', '复印'],
     summary:
       '永久复制一张牌放进牌库（保留它的双花/±1 贴标），用来冲击五条、同花四条、同花五条等超规牌型！',
   },
@@ -252,7 +252,8 @@ export const CONCEPTS: Record<ConceptId, ConceptSpec> = {
     tone: 'purple',
     priority: 92,
     scope: 'challenge',
-    highlights: ['浅水同花', '红黑同花', '断桥顺子', '环绕天顺', '红心万花', '小对飞升', '7-2 死神'],
+    patterns: [/规则篡改/],
+    highlights: ['规则篡改', '浅水同花', '红黑同花', '断桥顺子', '环绕天顺', '红心万花', '小对飞升', '7-2 死神'],
     summary:
       '仅对你本人生效的特殊牌力判定（如 4 张同花、断桥顺子、小对飞升、7-2 视作 AA 等），桌上对手仍按标准德州扑克计力。',
   },
@@ -386,7 +387,7 @@ export const CONCEPTS: Record<ConceptId, ConceptSpec> = {
     patterns: [/公开.*底牌|亮出.*底牌|亮 1 张暗牌|小牌公开|小点数底牌自动公开|公开牌/],
     highlights: ['公开底牌', '亮出的底牌', '公开自己 1 张底牌', '暗牌', '亮一张'],
     summary:
-      '向全桌公开的底牌在本手内无法收回；在肉鸽爬塔中，场上公开底牌越多，「铁面判官」加成越高。',
+      '向全桌公开的底牌在本手内无法收回，全桌对手均可据此调整判断与读牌。',
   },
   wax_lives: {
     id: 'wax_lives',

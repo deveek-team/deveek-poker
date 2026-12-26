@@ -28,8 +28,9 @@ test('login portrait is optional, follows the account and appears in practice', 
   await expect.poll(() => cues).toEqual(['joker', 'tick'])
   await login(page, 'test_8923')
   await expect(page.locator('.profile img')).toHaveAttribute('src', '/art/lulu.png')
-  await page.getByRole('button', { name: '单人练习' }).click()
-  await page.getByRole('button', { name: '开始练习' }).click()
+  await page.getByRole('button', { name: '创建房间' }).click()
+  await page.getByRole('button', { name: '单人模式' }).click()
+  await page.getByRole('button', { name: '开始游戏' }).click()
   await expect(page.locator('.my-profile img.avatar')).toHaveAttribute('src', '/art/lulu.png')
   const other = await browser.newPage()
   try {

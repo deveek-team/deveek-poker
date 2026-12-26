@@ -17,7 +17,7 @@ import type { Profile, Session } from '@deveek/protocol'
 import './fonts.css'
 import './theme.css'
 import './table.css'
-import { Changelog, FloatingChips, Home, HomeDialog, PracticeDialog, type HomePage } from './Home'
+import { Changelog, FloatingChips, Home, HomeDialog, type HomePage } from './Home'
 import { Code, Lobby } from './Seats'
 import { RebuyDialog } from './Rebuy'
 import { Table } from './Table'
@@ -58,7 +58,7 @@ function useSaved<T>(key: string, initial: T): [T, (value: T) => void] {
   useEffect(() => localStorage.setItem(key, JSON.stringify(v)), [key, v])
   return [v, set]
 }
-type Page = HomePage | 'practice' | 'challenge' | 'settings' | 'history' | 'chat' | 'leaderboard' | 'rules' | 'leave' | 'rebuy' | 'away' | 'changelog'
+type Page = HomePage | 'challenge' | 'settings' | 'history' | 'chat' | 'leaderboard' | 'rules' | 'leave' | 'rebuy' | 'away' | 'changelog'
 type RoomScene = { playing: boolean; rank: FeltTheme }
 const invite = new URLSearchParams(location.search).get('room') || ''
 function Root() {
@@ -293,7 +293,7 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
         <Home
           net={net}
           open={destination=>{
-            if((destination==='create'||destination==='join')&&!endpoint()){
+            if(destination==='join'&&!endpoint()){
               remember(destination)
               open('settings')
             }else open(destination)
@@ -354,9 +354,19 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
         </footer>
       )}
       {!v && (page === 'join' || page === 'create' || page === 'profile') && (
-        <HomeDialog profile={profile} page={page} close={close} save={save} net={net} initialCode={invite} />
+        <HomeDialog
+          profile={profile}
+          page={page}
+          close={close}
+          save={save}
+          net={net}
+          initialCode={invite}
+          openServerSettings={() => {
+            remember('create')
+            open('settings')
+          }}
+        />
       )}
-      {!v && !inChallengeHub && page === 'practice' && <PracticeDialog close={close} profile={profile} net={net} />}
       {!v && !inChallengeHub && page === 'challenge' && (
         <ChallengeEntryDialog
           meta={ch.meta}

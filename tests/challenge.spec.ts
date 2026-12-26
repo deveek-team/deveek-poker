@@ -210,8 +210,9 @@ test.describe('solo roguelike challenge mode', () => {
     await btn(page, '离开').click()
 
     // Enter Single-Player Practice -> Effect Log Panel must default to CLOSED, and top-right button opens it!
-    await btn(page, '单人练习').click()
-    await btn(page, '开始练习').click()
+    await btn(page, '创建房间').click()
+    await btn(page, '单人模式').click()
+    await btn(page, '开始游戏').click()
     await expect(page.locator('.game')).toBeVisible()
     await expect(btn(page, '触发日志')).toHaveAttribute('aria-pressed', 'false')
     await expect(page.locator('.ef-log-panel')).toHaveCount(0)

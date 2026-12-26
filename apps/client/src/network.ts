@@ -15,7 +15,6 @@ import {
   type EffectLogEntry,
   type Profile,
   type Session,
-  type SevenTwoBounty,
   type Rules,
   type Snapshot,
   type Summary,
@@ -283,6 +282,9 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
   const server = endpoint()
   const [view, setView] = useState<ClientSnapshot>()
   const [status, setStatus] = useState<Status>('offline')
+  const [offlineConfirmed, setOfflineConfirmed] = useState<boolean>(
+    () => !endpoint() || (typeof navigator !== 'undefined' && navigator.onLine === false),
+  )
   const [pendingVersion, setPendingVersion] = useState(0)
   const viewRef = useRef<WireSnapshot | undefined>(undefined)
   const pendingMap = useRef(new Map<string, PendingEntry>())
@@ -545,13 +547,19 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
   async function health() {
     if (isActive() || document.hidden) return
     const serial=++healthRequest.current
-    if(!endpoint()){setStatus('offline');return}
+    if(!endpoint()){setStatus('offline');setOfflineConfirmed(true);return}
     try {
       const r = await fetch(parseEndpoint(endpoint()) + '/health', { signal: AbortSignal.timeout(4000) })
       if ((await r.json()).game !== 'deveek-poker') throw new Error()
-      if (!isActive()&&healthRequest.current===serial) setStatus('ready')
+      if (!isActive()&&healthRequest.current===serial) {
+        setStatus('ready')
+        setOfflineConfirmed(false)
+      }
     } catch {
-      if (!isActive()&&healthRequest.current===serial) setStatus('offline')
+      if (!isActive()&&healthRequest.current===serial) {
+        setStatus('offline')
+        setOfflineConfirmed(true)
+      }
     }
   }
   function send(cmd: Command) {
@@ -616,6 +624,9 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
         seats: cfg.seats,
         mode: cfg.mode,
         wildEvents: cfg.wildEvents,
+        stack: cfg.stack,
+        big: cfg.big,
+        seconds: cfg.seconds,
         sevenTwoBounty: cfg.sevenTwoBounty,
         squidGame: cfg.squidGame,
         nextHandSeconds: cfg.nextHandSeconds,
@@ -631,17 +642,13 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
           profile: Profile
           rules?: Rules
           code?: string
-          practiceSeats?: number
-          practiceMode?: Rules['mode']
-          practiceWildEvents?: boolean
-          practiceBounty?: SevenTwoBounty
-          practiceSquidGame?: boolean
-          practiceNextHandSeconds?: Rules['nextHandSeconds']
+          practice?: PracticeOptions
         }
       | { ticket: string },
   ) {
     if (isActive()) return false
-    if (!endpoint() && !('practiceSeats' in options && options.practiceSeats !== undefined)) {
+    const isPractice = 'practice' in options && options.practice !== undefined
+    if (!endpoint() && !isPractice) {
       notify('请先在设置中填写服务器地址')
       return false
     }
@@ -649,24 +656,12 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
     busy.current = true
     setStatus('ticket' in options ? 'reconnecting' : 'joining')
     try {
-      if('practiceSeats' in options && options.practiceSeats !== undefined){
-        const {openPractice}=await import('./practice')
-        if(generation.current!==op)return false
+      if (isPractice) {
+        const { openPractice } = await import('./practice')
+        if (generation.current !== op) return false
         practiceStarter.current = openPractice
         sessionKeyRef.current++
-        local.current=openPractice(
-          options.profile,
-          {
-            seats: options.practiceSeats,
-            mode: options.practiceMode,
-            wildEvents: options.practiceWildEvents,
-            sevenTwoBounty: options.practiceBounty,
-            squidGame: options.practiceSquidGame,
-            nextHandSeconds: options.practiceNextHandSeconds,
-          },
-          publish,
-          notify,
-        )
+        local.current = openPractice(options.profile, options.practice!, publish, notify)
         setStatus('playing')
         return true
       }
@@ -728,7 +723,7 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
       if ('ticket' in options) {
         sessionStorage.removeItem(ticketKey)
         notify('未能恢复座位，请重新加入')
-      } else if(options.practiceSeats !== undefined)notify('练习资源未加载，请联网打开一次游戏')
+      } else if (isPractice) notify('练习资源未加载，请联网打开一次游戏')
       else {
         const message = messageOf(e)
         if (message.includes('找不到房间') && options.code === recentRoom(options.profile.name))
@@ -752,13 +747,24 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
       if (room.current) send({ op: 'sync' })
       else void health()
     }
+    const handleOffline = () => {
+      setOfflineConfirmed(true)
+      if (!isActive()) setStatus('offline')
+    }
+    const handleOnline = () => {
+      void health()
+    }
     document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('offline', handleOffline)
+    window.addEventListener('online', handleOnline)
     const timer = setInterval(health, 12000)
     return () => {
       clearPending()
       local.current?.close()
       clearInterval(timer)
       document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('offline', handleOffline)
+      window.removeEventListener('online', handleOnline)
     }
   }, [])
   useEffect(() => {
@@ -798,12 +804,17 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
         if (room.current || local.current) leaveRef.current()
         return connectRef.current({
           profile: profileRef.current,
-          practiceSeats: opts?.seats ?? 4,
-          practiceMode: opts?.mode ?? 'skills',
-          practiceWildEvents: opts?.wildEvents,
-          practiceBounty: opts?.sevenTwoBounty,
-          practiceSquidGame: opts?.squidGame,
-          practiceNextHandSeconds: opts?.nextHandSeconds,
+          practice: {
+            seats: opts?.seats ?? 4,
+            mode: opts?.mode ?? 'skills',
+            wildEvents: opts?.wildEvents,
+            stack: opts?.stack,
+            big: opts?.big,
+            seconds: opts?.seconds,
+            sevenTwoBounty: opts?.sevenTwoBounty,
+            squidGame: opts?.squidGame,
+            nextHandSeconds: opts?.nextHandSeconds,
+          },
         })
       },
       setHeroJoker: (joker) => {
@@ -881,6 +892,7 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
     coach,
     practiceDebug,
     status,
+    offline: offlineConfirmed,
     health,
     drop: () => {
       if (debug) void room.current?.leave(false)

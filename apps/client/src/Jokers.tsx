@@ -4,7 +4,7 @@ import { useCountdownWarning } from './countdown'
 import type { Send } from './Seats'
 import { emptyPending, type ClientSnapshot, type PendingTracker } from './network'
 import { tipEvents } from './Tooltip'
-import { buildSkillJokerTip } from './tooltip-builders'
+import { buildSkillJokerSupplementTip } from './tooltip-builders'
 
 export function JokerDraft({ v, send, pending = emptyPending }: {
   v: ClientSnapshot
@@ -35,7 +35,7 @@ export function JokerDraft({ v, send, pending = emptyPending }: {
               aria-label={'选择 ' + card.name}
               aria-description={`${skill.name}（${skill.tag}，${skill.cooldown}手恢复）。${skill.text}`}
               onClick={() => send({ op: 'selectJoker', turn: v.turn, joker: id })}
-              {...tipEvents(() => buildSkillJokerTip(id, { inDraft: true }), 'right')}
+              {...tipEvents(() => buildSkillJokerSupplementTip(id), 'right')}
             >
               <Avatar id={id} />
               <span>
