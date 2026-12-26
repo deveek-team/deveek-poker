@@ -29,6 +29,13 @@ export function MyChips({
       {fmt(chips)}
     </>
   )
+  if (!v.code) {
+    return (
+      <span className="balance chip-balance" aria-label={'剩余筹码 ' + fmt(chips)}>
+        {balance}
+      </span>
+    )
+  }
   const count = v.pendingRebuys?.length ?? 0
   const status = v.rebuy?.status
   const hint = count

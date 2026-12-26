@@ -397,4 +397,49 @@ describe('Joker mode', () => {
     expect(gMint.table.view(gMint.big.seat).jokerPrivate).toMatch(/冷读 · 乙 持有 K[♥♦]/)
     expect(gMint.table.view(gMint.button.seat).jokerPrivate).toBeUndefined()
   })
+
+  it('logs special effects per seat in effectLog with strict privacy isolation and never logs mundane actions', () => {
+    // Classic mode: mundane check/call/fold must NOT enter effectLog
+    const classic = new Table({ ...DEFAULT_RULES, squidGame: false, sevenTwoBounty: 0 })
+    const p1 = classic.add(profile)
+    const p2 = classic.add({ name: '乙', joker: 'gold' })
+    classic.start(deck)
+    classic.move(p1.seat, { type: 'call' })
+    classic.move(p2.seat, { type: 'check' })
+    classic.move(p2.seat, { type: 'fold' })
+    expect(classic.view(p1.seat).effectLog).toEqual([])
+    expect(classic.view(p2.seat).effectLog).toEqual([])
+
+    // Super mode: private skill details (Mint, Sundae, Moon keep) are strictly isolated per seat
+    const gMint = flop('mint')
+    gMint.table.move(gMint.big.seat, { type: 'check' })
+    gMint.table.move(gMint.button.seat, { type: 'raise', to: 40 })
+    gMint.table.activateSkill(gMint.big)
+    const casterLog = gMint.table.view(gMint.big.seat).effectLog ?? []
+    const otherLog = gMint.table.view(gMint.button.seat).effectLog ?? []
+    expect(casterLog).toHaveLength(1)
+    expect(otherLog).toHaveLength(1)
+    expect(casterLog[0].private).toBe(true)
+    expect(casterLog[0].detail).toMatch(/偷看 乙 持有 K[♥♦]/)
+    expect(otherLog[0].private).toBeUndefined()
+    expect(otherLog[0].detail).not.toMatch(/K[♥♦]/)
+    expect(otherLog[0].detail).toContain('偷看了 乙 的一张暗牌')
+
+    // Sundae swap: each player sees ONLY their own swap; bystanders would see redacted public notice
+    const gSun = flop('sundae')
+    gSun.table.activateSkill(gSun.big)
+    const bigEntry = (gSun.table.view(gSun.big.seat).effectLog ?? [])[0]
+    const btnEntry = (gSun.table.view(gSun.button.seat).effectLog ?? [])[0]
+    expect(bigEntry.private).toBe(true)
+    expect(btnEntry.private).toBe(true)
+    expect(bigEntry.detail).toContain('送出')
+    expect(btnEntry.detail).toContain('送出')
+
+    // Lulu single-card reveal: logs publicly in effectLog, but does NOT flip table card (`handRevealed` stays undefined)
+    const gLulu = flop('lulu')
+    gLulu.table.move(gLulu.big.seat, { type: 'raise', to: 40, show: 0 })
+    const btnView = gLulu.table.view(gLulu.button.seat)
+    expect(btnView.players.find((p) => p.seat === gLulu.big.seat)?.handRevealed).toBeUndefined()
+    expect(btnView.effectLog?.some((e) => e.title === '摇尾巴' && e.source === 'skill')).toBe(true)
+  })
 })

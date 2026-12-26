@@ -1,6 +1,6 @@
-/* White type and red chips belong to the felt. The stack remaining at a seat stays gold. */
+/* White type and red chips belong directly on the felt, matching bare chip stacks and pot totals. */
 .wager,
-.bets-open {
+.info-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -11,41 +11,26 @@
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.34);
 }
 .wager {
-  --pill-face: #24383d;
-  --pill-shadow: rgba(8, 14, 17, 0.5);
   justify-self: center;
   position: relative;
-  isolation: isolate;
-  padding: 0.24em 0.52em;
+  padding: 0.16em 0.24em;
   background: transparent;
   border: 0;
   font-variant-numeric: tabular-nums;
-  font-size: 18px;
-  min-width: 3.3em;
-}
-.wager:not(.empty)::before,
-.wager:not(.empty)::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  clip-path: var(--px-clip-xs);
-  pointer-events: none;
-}
-.wager:not(.empty)::before {
-  z-index: -2;
-  background: var(--pill-shadow);
-  transform: translateY(3px);
-}
-.wager:not(.empty)::after {
-  z-index: -1;
-  background: var(--pill-face);
+  font-size: var(--fs-body);
+  min-width: 2.6em;
 }
 .wager b {
   font-family: var(--amount);
   line-height: 1;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.34);
 }
 .wager.posted b {
+  color: #ffffff;
+  text-shadow:
+    0 2px 0 #08121b,
+    1px 0 0 rgba(8, 18, 27, 0.72),
+    -1px 0 0 rgba(8, 18, 27, 0.72),
+    0 -1px 0 rgba(8, 18, 27, 0.48);
   animation: wager-tick 0.65s;
 }
 @keyframes wager-tick {
@@ -54,9 +39,20 @@
   }
 }
 .wager.checked {
-  --pill-face: #3e6068;
-  color: #ffffff;
-  padding: 0.26em 0.62em;
+  gap: 0.24em;
+  color: #a8fce0;
+  text-shadow:
+    0 2px 0 #08121b,
+    1px 0 0 rgba(8, 18, 27, 0.72),
+    -1px 0 0 rgba(8, 18, 27, 0.72),
+    0 -1px 0 rgba(8, 18, 27, 0.48);
+}
+.wager.checked .check-mark {
+  width: 0.76em;
+  height: auto;
+  flex: none;
+  color: #4ef2b8;
+  filter: drop-shadow(0 2px 0 #08121b);
 }
 .seat.folded .wager.empty,
 .hero-seat.folded .my-state .wager.empty {
@@ -65,7 +61,7 @@
 .wager.empty {
   background: transparent;
   color: #b7d6cf;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.42);
 }
 .bet-chips {
   width: 1em;
@@ -75,51 +71,77 @@
 .posted .bet-chips,
 .bets-open .bet-chips {
   translate: 0 -0.09em;
-  filter: drop-shadow(0 0.12em #982239) drop-shadow(0 0.1em #151320);
+  filter: drop-shadow(0 0.12em #982239) drop-shadow(0 2px 1px rgba(8, 14, 22, 0.72));
 }
 .empty .bet-chips {
   filter: grayscale(1);
   opacity: 0.56;
 }
-.player-data .balance {
-  font-size: 0.98em;
-}
-.my-state .wager {
-  font-size: 1.1em;
-}
-.my-state:has(.wager) {
-  min-width: 82px;
-}
-.information {
-  gap: 14px;
-}
-.bets-open {
+/* Unified HUD pills above the board: live side-bet pool and round bets trigger. */
+.info-pill {
+  --pill-face: #2a4047;
+  --pill-shadow: var(--bal-shadow);
   position: relative;
   isolation: isolate;
-  padding: 6px 11px;
+  height: 28px;
+  padding: 0 10px;
+  gap: 5px;
   background: transparent;
   border: 0;
-  font-size: 14px;
-  transition: transform 0.08s ease;
+  font-family: var(--text);
+  font-size: var(--fs-ui);
+  font-variant-numeric: tabular-nums;
+  color: #e9f6f5;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.34);
+  -webkit-text-stroke: 0.38px;
 }
-.bets-open::before,
-.bets-open::after {
+.info-pill::before,
+.info-pill::after {
   content: '';
   position: absolute;
   inset: 0;
-  clip-path: var(--px-clip-sm);
+  clip-path: var(--px-clip-xs);
   pointer-events: none;
 }
-.bets-open::before {
+.info-pill::before {
   z-index: -2;
-  background: var(--bal-shadow);
-  transform: translateY(3px);
+  background: var(--pill-shadow);
+  transform: translateY(2px);
   transition: transform 0.08s ease, opacity 0.08s ease;
 }
-.bets-open::after {
+.info-pill::after {
   z-index: -1;
-  background: var(--bal-slate);
+  background: var(--pill-face);
   transition: background-color 0.08s ease;
+}
+.info-pill b {
+  font-family: var(--text);
+  font-size: inherit;
+  line-height: 1;
+  color: #ffffff;
+}
+.info-pill svg {
+  width: 0.95em;
+  height: 0.95em;
+  flex: none;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.34));
+}
+.info-pill .bet-chips {
+  width: 1.05em;
+}
+.info-pill.bets-open {
+  --pill-face: var(--bal-slate);
+  color: #ffffff;
+  transition: transform 0.08s ease;
+}
+.info-pill.bets-open svg {
+  width: 0.9em;
+  height: 0.9em;
+  color: #dcebf0;
+}
+.info-pill.sidebet-live-pill svg,
+.info-pill.sidebet-live-pill b {
+  color: var(--gold);
 }
 @media (hover: hover) {
   .bets-open:hover {
@@ -130,36 +152,27 @@
     background: var(--bal-slate-hover);
   }
   .bets-open:hover::before {
-    transform: translateY(4px);
+    transform: translateY(3px);
   }
 }
 .bets-open:active {
-  transform: translateY(3px);
+  transform: translateY(2px);
 }
 .bets-open:active::before {
   transform: translateY(0);
   opacity: 0;
 }
-.bets-open svg {
-  width: 0.9em;
-  height: 0.9em;
-  color: #dcebf0;
-  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.34));
-}
-.bets-open .bet-chips {
-  width: 1.05em;
-}
 @media (min-width: 940px) and (min-height: 600px) {
   .game .north {
-    padding-inline: min(14.5cqw, var(--side));
-    gap: clamp(10px, calc(14cqw - 130px), 76px);
+    padding-inline: min(12cqw, var(--side));
+    gap: clamp(24px, calc(14cqw - 110px), 76px);
   }
   .game .seat .wager {
     position: absolute;
   }
   .game .north .wager {
-    top: calc(100% + 11px);
-    left: 50%;
+    top: calc(100% + clamp(15px, 2.4cqh, 18px));
+    left: var(--seat-anchor);
     transform: translateX(-50%);
   }
   .game :is(.west, .east) .wager {
@@ -167,79 +180,93 @@
     transform: translateY(-50%);
   }
   .game .west .wager {
-    left: calc(50% + var(--size) * 0.5 + 15px);
+    left: calc(100% + 4px);
   }
   .game .east .wager {
-    right: calc(50% + var(--size) * 0.5 + 15px);
+    right: calc(100% + 4px);
   }
-  .game .west .seat:has(.reveal) .wager {
-    left: calc(100% + 8px);
+  .game .community {
+    padding-top: clamp(22px, 4cqh, 30px);
   }
-  .game .east .seat:has(.reveal) .wager {
-    right: calc(100% + 8px);
-  }
-  .game .community:has(.bets-open) {
-    padding-top: 16px;
-  }
-  .game:not(.few) .board {
-    max-width: min(85cqw - 355px, var(--board-width, calc(60dvh + clamp(0px, 100dvh - 780px, 70px))));
+  .game:not(.few) :is(.board, .table-score) {
+    max-width: min(calc(100cqw - 2 * clamp(114px, 16.5cqw, 192px) - 236px), var(--board-width, calc(60dvh + clamp(0px, 100dvh - 780px, 70px))));
   }
 }
-@media (max-width: 1100px), (max-height: 760px) {
+@media (max-width: 900px), (max-height: 650px) {
   .wager {
-    font-size: 17px;
+    font-size: var(--fs-ui);
   }
-  .bets-open {
-    font-size: 15px;
+  .info-pill {
+    height: 26px;
+    padding: 0 9px;
   }
 }
-/* Compact seats keep the chip row under the balance to protect the board. */
+/* Compact seats keep a permanent wager slot under the balance to prevent Joker resize and vertical shift. */
 @media (min-height: 561px) and (max-width: 939px), (min-height: 561px) and (max-height: 599px) {
-  .game .seat:has(.wager) {
-    --size: min(10cqw, max(22px, calc(17cqh - 46px)), 80px);
-    gap: 4px;
+  .game .seat {
+    --size: min(8.8cqw, max(22px, calc(17cqh - 46px)), 78px);
+    gap: 5px;
+  }
+  .seat .seat-wager-slot {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 29px;
   }
   .seat .wager {
-    font-size: 15px;
+    font-size: var(--fs-ui);
     margin-top: 6px;
   }
 }
 @media (max-height: 560px) {
   .wager,
   .my-state .wager {
-    font-size: 11px;
-    padding: 2px 5px;
+    font-size: var(--fs-meta);
+    padding: 2px 3px;
     gap: 2px;
-    min-width: 3.1em;
+    min-width: 2.5em;
     min-height: 15px;
   }
-  .wager:not(.empty)::before {
-    transform: translateY(2px);
-  }
   .wager.long {
-    font-size: 11px;
+    font-size: var(--fs-meta);
+  }
+  .seat .seat-wager-slot {
+    display: contents;
   }
   .seat .wager {
-    margin-top: 2px;
+    position: absolute;
+    top: calc(var(--size) * 95 / 71 - 7px);
+    left: calc(var(--size) + 4px + (100% - var(--size) - 4px) / 2);
+    transform: translate(-50%, -50%);
+    margin-top: 0;
   }
-  .bets-open {
-    padding: 4px 8px;
-    font-size: 12px;
+  .east .seat .wager {
+    left: auto;
+    right: calc(var(--size) + 4px + (100% - var(--size) - 4px) / 2);
+    transform: translate(50%, -50%);
   }
-  .seat:has(.wager) .player-data {
-    font-size: 12px;
-    gap: 1px;
+  .info-pill {
+    height: 22px;
+    padding: 0 7px;
+    gap: 4px;
+    font-size: var(--fs-ui);
   }
-  .my-state:has(.wager) {
-    min-width: 62px;
+  .seat .player-data {
+    font-size: var(--fs-ui);
+    gap: 3px;
   }
 }
-@media (min-width: 760px) and (380px < height <= 560px) {
-  .player-name,
-  .wager.checked,
-  .bets-open,
-  .show-hand {
-    font-size: 14px;
+@media (max-height: 380px) {
+  .seat .wager {
+    padding: 1px 3px;
+    min-height: 13px;
+    top: calc(var(--size) * 95 / 71 - 6px);
+  }
+  .info-pill {
+    height: 19px;
+    padding: 0 6px;
+    gap: 3px;
+    font-size: var(--fs-meta);
   }
 }
 .bets-summary {
@@ -256,7 +283,7 @@ dialog:has(.bets-list) {
   width: min(550px, 96%);
   text-shadow: none;
   text-align: left;
-  font-size: 18px;
+  font-size: var(--fs-body);
 }
 .bets-scroll {
   max-height: 56dvh;
@@ -268,7 +295,7 @@ dialog:has(.bets-list) {
   text-align: right;
   width: 100%;
   font-variant-numeric: tabular-nums;
-  font-size: 17px;
+  font-size: var(--fs-body);
 }
 .bets-list th {
   font-weight: 400;
@@ -281,7 +308,7 @@ dialog:has(.bets-list) {
   border-bottom: 1px solid #4e686f;
 }
 .bets-list thead th {
-  font-size: 0.89em;
+  font-size: var(--fs-ui);
   color: #c8dfe0;
   position: sticky;
   top: 0;

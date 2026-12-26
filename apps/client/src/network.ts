@@ -4,6 +4,7 @@ import {
   BOARD_PEEK_MS,
   CHAT_HISTORY_LIMIT,
   CHAT_MS,
+  EFFECT_LOG_LIMIT,
   EMOTE_MS,
   HISTORY_LIMIT,
   THROW_MS,
@@ -11,6 +12,7 @@ import {
   type ChatMessage,
   type ChipGift,
   type Command,
+  type EffectLogEntry,
   type Profile,
   type Session,
   type SevenTwoBounty,
@@ -60,9 +62,11 @@ type WireSnapshot = Omit<Snapshot, 'history' | 'chat'> & {
   historyDelta?: Summary
   chat?: ChatMessage[]
   chatDelta?: ChatMessage[]
+  effectLogDelta?: EffectLogEntry[]
 }
 
 export type ClientSnapshot = Snapshot & {
+  sessionKey: number
   localDeadline: number
   chipGifts?: ChipGift[]
   localThrowStarts?: Record<number, number>
@@ -272,6 +276,8 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
   const pendingMap = useRef(new Map<string, PendingEntry>())
   const room = useRef<Room | undefined>(undefined)
   const local=useRef<ReturnType<typeof openPractice>|undefined>(undefined)
+  const practiceStarter = useRef<typeof openPractice | undefined>(undefined)
+  const sessionKeyRef = useRef(0)
   const busy = useRef(false)
   const generation = useRef(0)
   const healthRequest = useRef(0)
@@ -315,8 +321,9 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
     reconcilePending(snapshot)
     const now = performance.now()
     const localDeadline = now + Math.max(0, snapshot.deadline - snapshot.now)
+    const sessionKey = sessionKeyRef.current
     setView((previous) => {
-      const sameRoom = previous?.code === snapshot.code
+      const sameRoom = previous?.code === snapshot.code && previous?.sessionKey === sessionKey
       const recent = sameRoom && previous.turn === snapshot.turn
         ? previous.chipGifts
         : undefined
@@ -330,7 +337,12 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
         ?? (snapshot.chatDelta?.length
           ? [...prevChat, ...snapshot.chatDelta.filter((m) => !prevChat.some((old) => old.id === m.id))].slice(-CHAT_HISTORY_LIMIT)
           : prevChat)
-      const { historyDelta: _delta, chatDelta: _chatDelta, ...rest } = snapshot
+      const prevEffectLog = sameRoom ? (previous.effectLog ?? []) : []
+      const effectLog = snapshot.effectLog
+        ?? (snapshot.effectLogDelta?.length
+          ? [...prevEffectLog, ...snapshot.effectLogDelta.filter((e) => !prevEffectLog.some((old) => old.id === e.id))].slice(-EFFECT_LOG_LIMIT)
+          : prevEffectLog)
+      const { historyDelta: _delta, chatDelta: _chatDelta, effectLogDelta: _effectLogDelta, ...rest } = snapshot
       let localEmoteStarts: Record<number, number> | undefined
       let localChatStarts: Record<number, number> | undefined
       for (const p of snapshot.players) {
@@ -360,7 +372,10 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
         }
       }
       let localBoardPeekStarts: Record<number, number> | undefined
-      for (const pk of snapshot.boardPeeks ?? []) {
+      const activeBoardPeeks = (snapshot.boardPeeks ?? []).filter(
+        (pk) => snapshot.now - pk.startedAt < BOARD_PEEK_MS,
+      )
+      for (const pk of activeBoardPeeks) {
         const prevPeek = sameRoom && previous.hand === snapshot.hand
           ? previous.boardPeeks?.find((q) => q.slot === pk.slot)
           : undefined
@@ -371,8 +386,11 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
       }
       return {
         ...rest,
+        sessionKey,
+        boardPeeks: activeBoardPeeks.length ? activeBoardPeeks : undefined,
         history,
         chat,
+        effectLog,
         localDeadline,
         // Keep the same animation clock per throw across turns and resume mid-flight on reconnect.
         localThrowStarts,
@@ -570,6 +588,27 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
     clear()
     void r?.leave()
   }
+  function restartPractice() {
+    const current = local.current
+    const startPractice = practiceStarter.current
+    if (!current || !startPractice) return
+    const cfg = current.config()
+    clearPending()
+    viewRef.current = undefined
+    current.close()
+    local.current = undefined
+    sessionKeyRef.current++
+    local.current = startPractice(
+      cfg.profile,
+      cfg.seats,
+      publish,
+      notify,
+      cfg.sevenTwoBounty,
+      cfg.squidGame,
+      cfg.nextHandSeconds,
+    )
+    setStatus('playing')
+  }
   async function connect(
     options:
       | {
@@ -594,6 +633,8 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
       if('practiceSeats' in options && options.practiceSeats !== undefined){
         const {openPractice}=await import('./practice')
         if(generation.current!==op)return false
+        practiceStarter.current = openPractice
+        sessionKeyRef.current++
         local.current=openPractice(
           options.profile,
           options.practiceSeats,
@@ -619,6 +660,7 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
       }
       r.reconnection.minUptime = 0
       room.current = r
+      sessionKeyRef.current++
       if ('profile' in options) localStorage.setItem(recentKey(options.profile.name), r.roomId)
       const save = () => sessionStorage.setItem(ticketKey, r.reconnectionToken)
       save()
@@ -725,6 +767,7 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
     send,
     pending,
     leave,
+    restartPractice,
     coach,
     status,
     health,

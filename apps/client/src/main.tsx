@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { createPortal } from 'react-dom'
 import {
   BookOpen,
+  ClipboardList,
   History as LogIcon,
   LogOut,
   Armchair,
@@ -12,7 +13,7 @@ import {
   TriangleAlert,
   WifiOff,
 } from 'lucide-react'
-import type { Profile, Session } from '@deveek/protocol'
+import { canPlayChallenge, type Profile, type Session } from '@deveek/protocol'
 import './fonts.css'
 import './theme.css'
 import './table.css'
@@ -24,15 +25,27 @@ import { ThrowEffect } from './ThrowItems'
 import { ChatHistoryDialog, ChatHistoryTool, EmoteTool } from './Emotes'
 import { Felt, type FeltTheme } from './Felt'
 import { Settings, SettingsTools, Leave, Rules, Diagnostics, type Preferences } from './Extras'
+import { handRankOf } from './hand-effects'
 import { History, Leaderboard } from './History'
 import { Tool, Suit } from './common'
 import { AccountGate, cachedAvatar, saveAvatar } from './Login'
-import { debug, endpoint, usePoker } from './network'
+import { debug, emptyPending, endpoint, usePoker } from './network'
+import { useChallenge } from './useChallenge'
+import {
+  ChallengeEntryDialog,
+  ChallengeEventScreen,
+  ChallengeMapScreen,
+  ChallengeRewardScreen,
+  ChallengeShopScreen,
+  ChallengeSummaryScreen,
+} from './ChallengeViews'
 import { useWebUpdates, versionLabel } from './updates'
 import { audio, listenForControls, warmButtonSound } from './sound'
 import { useBackgroundMusic } from './music'
 import { installMobileInputBridge } from './mobile-input'
 import { musicPack, type TableMusic } from './music-tracks'
+import { CardBackContext, cardBack, preloadCardBacks } from './card-backs'
+import { TooltipViewport } from './Tooltip'
 
 function useSaved<T>(key: string, initial: T): [T, (value: T) => void] {
   const [v, set] = useState<T>(() => {
@@ -45,7 +58,7 @@ function useSaved<T>(key: string, initial: T): [T, (value: T) => void] {
   useEffect(() => localStorage.setItem(key, JSON.stringify(v)), [key, v])
   return [v, set]
 }
-type Page = HomePage | 'practice' | 'settings' | 'history' | 'chat' | 'leaderboard' | 'rules' | 'leave' | 'rebuy' | 'away' | 'changelog'
+type Page = HomePage | 'practice' | 'challenge' | 'settings' | 'history' | 'chat' | 'leaderboard' | 'rules' | 'leave' | 'rebuy' | 'away' | 'changelog'
 type RoomScene = { playing: boolean; rank: FeltTheme }
 const invite = new URLSearchParams(location.search).get('room') || ''
 function Root() {
@@ -60,6 +73,7 @@ function Root() {
   }, [prefs.sound, prefs.volume, prefs.effectsVolume])
   useEffect(listenForControls, [])
   useEffect(installMobileInputBridge, [])
+  useEffect(preloadCardBacks, [])
   const [handMusic, setHandMusic] = useState<TableMusic>()
   const [room, setRoom] = useState<RoomScene>()
   const [canReload, setCanReload] = useState(false)
@@ -67,24 +81,27 @@ function Root() {
   useBackgroundMusic(prefs.sound && (prefs.music ?? true), musicPack(prefs.musicPack),
     handMusic, prefs.musicVolume, !!room)
   return (
-    <div className={[
-      'app', prefs.crt && 'crt', !prefs.motion && 'still', room && 'inside', room?.playing && 'at-table',
-    ].filter(Boolean).join(' ')}>
-      <Felt motion={prefs.motion} quiet={!!room} rank={room?.rank ?? -1} />
-      {!room && <FloatingChips />}
-      <AccountGate prefs={prefs} change={change}>{(session, logout) => (
-        <App
-          session={session}
-          logout={logout}
-          setHandMusic={setHandMusic}
-          setRoom={setRoom}
-          setCanReload={setCanReload}
-          updates={updates}
-          prefs={prefs}
-          change={change}
-        />
-      )}</AccountGate>
-    </div>
+    <CardBackContext.Provider value={cardBack(prefs.cardBack)}>
+      <div className={[
+        'app', prefs.crt && 'crt', !prefs.motion && 'still', room && 'inside', room?.playing && 'at-table',
+      ].filter(Boolean).join(' ')}>
+        <Felt motion={prefs.motion} quiet={!!room} rank={room?.rank ?? -1} />
+        {!room && <FloatingChips />}
+        <AccountGate prefs={prefs} change={change}>{(session, logout) => (
+          <App
+            session={session}
+            logout={logout}
+            setHandMusic={setHandMusic}
+            setRoom={setRoom}
+            setCanReload={setCanReload}
+            updates={updates}
+            prefs={prefs}
+            change={change}
+          />
+        )}</AccountGate>
+        <TooltipViewport />
+      </div>
+    </CardBackContext.Provider>
   )
 }
 function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, prefs, change }: {
@@ -108,8 +125,15 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
   const [feltRank, setFeltRank] = useState<FeltTheme>(-1)
   const [afterSettings, remember]=useState<HomePage>()
   const [readChatId, setReadChatId] = useState(0)
+  const [effectLogOpen, setEffectLogOpen] = useState(false)
+  const challengeEnabled = canPlayChallenge(session.name, session.isTest)
   const net = usePoker(notify, session, logout)
-  const v = net.view
+  const ch = useChallenge(profile, notify, challengeEnabled)
+  const isChallengeTable = Boolean(ch.view)
+  const inChallengeHub = Boolean(ch.run && !ch.view)
+  const v = ch.view ?? net.view
+  const activeSend = isChallengeTable ? ch.send : net.send
+  const activePending = isChallengeTable ? emptyPending : net.pending
   const self = v?.players.find((p) => p.seat === v.me)
   const close = () => open(undefined)
   const openRebuy = () => open('rebuy')
@@ -119,7 +143,7 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
     ? v.chat.filter((m) => m.id > readChatId && m.playerId !== self?.id).length
     : 0
   const reconnect = net.status === 'reconnecting'
-  const idle = !v && !page && (net.status === 'ready' || net.status === 'offline')
+  const idle = !v && !inChallengeHub && !page && (net.status === 'ready' || net.status === 'offline')
   const updateFailed = updates?.status === 'failed' || updates?.status === 'repairFailed'
   useEffect(() => {
     setCanReload(idle)
@@ -137,15 +161,21 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
   useEffect(() => {
     if (v) close()
     setReadChatId(v?.chat.at(-1)?.id ?? 0)
-  }, [v?.code])
+  }, [v?.code, v?.sessionKey])
+  useEffect(() => {
+    setEffectLogOpen(isChallengeTable)
+  }, [isChallengeTable, v?.code, v?.sessionKey])
   useEffect(() => {
     if (page === 'chat' && latestChatId > readChatId) setReadChatId(latestChatId)
   }, [page, latestChatId, readChatId])
-  const inRoom = !!v
+  const inRoom = Boolean(v || inChallengeHub)
   useLayoutEffect(() => {
     if (inRoom) setRoom({ playing: !!playing, rank: playing ? feltRank : -1 })
     return () => setRoom(undefined)
   }, [inRoom, playing, feltRank, setRoom])
+  useEffect(() => {
+    if (!challengeEnabled && page === 'challenge') open(undefined)
+  }, [challengeEnabled, page])
   useEffect(() => {
     if (v?.actor === v?.me && v) {
       open((p) => (p === 'history' || p === 'chat' || p === 'rules' || p === 'rebuy' ? undefined : p))
@@ -156,10 +186,25 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
       {v ? (
         <>
           {v.phase === 'waiting' || v.phase === 'draft' ? (
-            <Lobby v={v} send={net.send} pending={net.pending} motion={prefs.motion} openRebuy={openRebuy} />
+            <Lobby v={v} send={activeSend} pending={activePending} motion={prefs.motion} openRebuy={openRebuy} />
           ) : (
-            <Table v={v} send={net.send} pending={net.pending} motion={prefs.motion} openRebuy={openRebuy}
-              leavePractice={net.leave} coach={net.coach} onMusicChange={setHandMusic} onRankChange={setFeltRank} />
+            <Table
+              key={v.code || (isChallengeTable ? 'challenge-' : 'practice-') + v.sessionKey}
+              v={v}
+              send={activeSend}
+              pending={activePending}
+              motion={prefs.motion}
+              openRebuy={openRebuy}
+              leavePractice={isChallengeTable ? ch.leaveToHome : net.leave}
+              restartPractice={isChallengeTable ? undefined : net.restartPractice}
+              coach={isChallengeTable ? undefined : net.coach}
+              challengeOps={isChallengeTable ? ch.ops : undefined}
+              challengeDeck={isChallengeTable ? ch.run?.deck : undefined}
+              effectLogOpen={effectLogOpen}
+              onCloseEffectLog={() => setEffectLogOpen(false)}
+              onMusicChange={setHandMusic}
+              onRankChange={setFeltRank}
+            />
           )}
           {v.itemThrows?.map((event) => {
             const start = v.localThrowStarts?.[event.id]
@@ -169,24 +214,83 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
           })}
           <div className="room-tools">
             <Tool title="离开房间" icon={LogOut} action={() => open('leave')} />
-            <Tool title={self?.away ? '回到座位' : '暂时离开座位'}
-              icon={self?.away ? Armchair : Coffee} extra={self?.away ? 'green' : ''}
-              disabled={net.pending.has('sitOut')}
-              pending={net.pending.has('sitOut')}
-              slow={net.pending.slow('sitOut')}
-              action={() => {
-                if (!self?.away && self?.status === 'playing' && v.phase !== 'result') open('away')
-                else net.send({ op: 'sitOut', away: !self?.away })
-              }} />
-            {playing && <Code code={v.code} />}
+            {!isChallengeTable && (
+              <Tool title={self?.away ? '回到座位' : '暂时离开座位'}
+                icon={self?.away ? Armchair : Coffee} extra={self?.away ? 'green' : ''}
+                disabled={activePending.has('sitOut') || Boolean(v.practiceOutcome)}
+                pending={activePending.has('sitOut')}
+                slow={activePending.slow('sitOut')}
+                action={() => {
+                  if (!self?.away && self?.status === 'playing' && v.phase !== 'result') open('away')
+                  else activeSend({ op: 'sitOut', away: !self?.away })
+                }} />
+            )}
+            {playing && <Code code={v.code} challenge={isChallengeTable} />}
           </div>
-          <RebuyDialog key={v.code} v={v} send={net.send} pending={net.pending} notify={notify}
-            visible={page === 'rebuy'} close={close} />
+          {v.code && (
+            <RebuyDialog key={v.code} v={v} send={activeSend} pending={activePending} notify={notify}
+              visible={page === 'rebuy'} close={close} />
+          )}
         </>
+      ) : ch.run ? (
+        ch.run.phase === 'map' ? (
+          <ChallengeMapScreen
+            run={ch.run}
+            onChooseRoute={ch.chooseRoute}
+            onEnterStage={ch.enterStage}
+            onLeave={ch.leaveToHome}
+          />
+        ) : ch.run.phase === 'reward' ? (
+          <ChallengeRewardScreen
+            run={ch.run}
+            onPickReward={ch.pickReward}
+            onLeave={ch.leaveToHome}
+          />
+        ) : ch.run.phase === 'shop' ? (
+          <ChallengeShopScreen
+            run={ch.run}
+            onBuyJoker={ch.buyJoker}
+            onUpgradeJoker={ch.upgradeJoker}
+            onDismissJoker={ch.dismissJoker}
+            onBuyRelic={ch.buyRelic}
+            onSellRelic={ch.sellRelic}
+            onBuyItem={ch.buyItem}
+            onReroll={ch.rerollShop}
+            onBanRank={ch.banRank}
+            onBanSuit={ch.banSuit}
+            onPrintCard={ch.printCard}
+            onAddWild={ch.addWild}
+            onTagCard={ch.tagCard}
+            onTrimCard={ch.trimCard}
+            onPurgeSuit={ch.purgeSuit}
+            onGildCard={ch.gildCard}
+            onBuyLife={ch.buyLife}
+            onNextStage={ch.nextStageFromShop}
+            onLeave={ch.leaveToHome}
+          />
+        ) : ch.run.phase === 'event' ? (
+          <ChallengeEventScreen
+            run={ch.run}
+            onChoose={ch.resolveEvent}
+            onLeave={ch.leaveToHome}
+          />
+        ) : (
+          <ChallengeSummaryScreen
+            run={ch.run}
+            meta={ch.meta}
+            onPlayAgain={() => {
+              ch.leaveToHome()
+              open('challenge')
+            }}
+            onLeave={ch.leaveToHome}
+          />
+        )
       ) : (
         <Home
           net={net}
+          challengeEnabled={challengeEnabled}
           open={destination=>{
+            if(destination==='challenge'&&!challengeEnabled)return
             if((destination==='create'||destination==='join')&&!endpoint()){
               remember(destination)
               open('settings')
@@ -197,13 +301,23 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
         />
       )}
       <nav className="tools">
-        {v && !v.draft && <EmoteTool v={v} send={net.send} />}
+        {playing && (
+          <Tool
+            label="触发日志"
+            title={effectLogOpen ? '收起技能与道具触发日志' : '展开技能与道具触发日志'}
+            icon={ClipboardList}
+            extra={effectLogOpen ? 'purple' : ''}
+            pressed={effectLogOpen}
+            action={() => setEffectLogOpen((wasOpen) => !wasOpen)}
+          />
+        )}
+        {v && !v.draft && <EmoteTool v={v} send={activeSend} />}
         {v && <ChatHistoryTool unread={unreadChat} open={() => { setReadChatId(latestChatId); open('chat') }} />}
         {v && <Tool title="牌局记录" icon={LogIcon} action={() => open('history')} />}
         <Tool title="牌型速查" icon={BookOpen} action={() => open('rules')} />
         <SettingsTools prefs={prefs} change={change} open={() => open('settings')} />
       </nav>
-      {!v && (
+      {!v && !inChallengeHub && (
         <footer>
           <span className={net.status === 'ready' ? 'online' : 'offline'}>
             {net.status === 'ready' ? (
@@ -240,23 +354,51 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
       {!v && (page === 'join' || page === 'create' || page === 'profile') && (
         <HomeDialog profile={profile} page={page} close={close} save={save} net={net} initialCode={invite} />
       )}
-      {!v && page === 'practice' && <PracticeDialog close={close} profile={profile} net={net} />}
-      {!v && page === 'changelog' && <Changelog close={close} updates={updates} />}
+      {!v && !inChallengeHub && page === 'practice' && <PracticeDialog close={close} profile={profile} net={net} />}
+      {!v && !inChallengeHub && page === 'challenge' && challengeEnabled && (
+        <ChallengeEntryDialog
+          meta={ch.meta}
+          savedRun={ch.savedRun}
+          close={close}
+          onStartNew={(asc, jokerId, blessing, seed) => {
+            ch.startNewRun(asc, jokerId, blessing, seed)
+            close()
+          }}
+          onResume={() => {
+            ch.resumeSavedRun()
+            close()
+          }}
+          onAbandonSaved={ch.abandonSavedRun}
+        />
+      )}
+      {!v && !inChallengeHub && page === 'changelog' && <Changelog close={close} updates={updates} />}
       {page === 'settings' && <Settings close={()=>{
         open(endpoint()?afterSettings:undefined)
         remember(undefined)
-      }} prefs={prefs} change={change} showServer={!v} />}
+      }} prefs={prefs} change={change} showServer={!v && !inChallengeHub} />}
       {page === 'history' && v && <History close={close} v={v} />}
-      {page === 'chat' && v && <ChatHistoryDialog close={close} v={v} send={net.send} />}
-      {page === 'leaderboard' && !v && <Leaderboard close={close} name={profile.name} />}
-      {page === 'rules' && <Rules close={close} />}
+      {page === 'chat' && v && <ChatHistoryDialog close={close} v={v} send={activeSend} />}
+      {page === 'leaderboard' && !v && !inChallengeHub && <Leaderboard close={close} name={profile.name} />}
+      {page === 'rules' && (
+        <Rules
+          close={close}
+          motion={prefs.motion}
+          currentRank={
+            playing && self && self.status !== 'folded' && self.status !== 'waiting'
+              ? handRankOf(self, v.ownBestCards)
+              : -1
+          }
+        />
+      )}
       {(page === 'leave' || page === 'away') && v && (
         <Leave
           away={page === 'away'}
           practice={!v.code}
+          challenge={isChallengeTable}
           close={close}
           leave={() => {
-            if (page === 'away') net.send({ op: 'sitOut', away: true })
+            if (page === 'away') activeSend({ op: 'sitOut', away: true })
+            else if (isChallengeTable) ch.leaveToHome()
             else net.leave()
             close()
           }}
@@ -277,7 +419,7 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
           </div>,
           page ? (document.querySelector('dialog[open]') ?? document.body) : document.body,
         )}
-      {debug && <Diagnostics net={net} />}
+      {debug && <Diagnostics net={net} challengeDebug={challengeEnabled ? ch.debugApi : undefined} />}
     </>
   )
 }

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { Check, LogOut, DoorOpen, Gamepad2, Pencil, Plus, Minus, ArrowRight, Trophy, Undo2, RefreshCw, Wrench } from 'lucide-react'
+import { Check, LogOut, DoorOpen, Gamepad2, Pencil, Plus, Minus, ArrowRight, Swords, Trophy, Undo2, RefreshCw, Wrench } from 'lucide-react'
 import { gsap } from 'gsap'
 import { DEFAULT_RULES, MAX_SEATS, NEXT_HAND_SECONDS, SEVEN_TWO_BOUNTIES, ProfileSchema, type Rules, type Profile, type SevenTwoBounty } from '@deveek/protocol'
 import { Avatar, Face, Modal, Picker, Suit, fmt } from './common'
@@ -7,9 +7,12 @@ import { recentRoom, type Network } from './network'
 import { chipIcons } from './chips'
 import releases from '../changelog.json'
 import type { WebUpdates } from './updates'
+import { tipEvents } from './Tooltip'
+import { buildConceptTip } from './tooltip-builders'
 
 export type HomePage = 'create' | 'join' | 'profile'
-type Open = (page: HomePage | 'practice' | 'leaderboard') => void
+type Open = (page: HomePage | 'practice' | 'challenge' | 'leaderboard') => void
+const CHALLENGE_LOCKED_TIP = { title: 'tatakai 专享通道', tone: 'purple' } as const
 export function Fan({ id, motion, edit }: { id: Profile['joker']; motion: boolean; edit?: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -67,7 +70,19 @@ export function FloatingChips() {
   )
 }
 
-export function Home({ open, profile, motion, net }: { open: Open; profile: Profile; motion: boolean; net: Network }) {
+export function Home({
+  open,
+  profile,
+  motion,
+  net,
+  challengeEnabled,
+}: {
+  open: Open
+  profile: Profile
+  motion: boolean
+  net: Network
+  challengeEnabled: boolean
+}) {
   const code = recentRoom(profile.name)
   return (
     <main className="home">
@@ -95,6 +110,17 @@ export function Home({ open, profile, motion, net }: { open: Open; profile: Prof
             重返房间 {code}
           </button>
         )}
+        <button
+          type="button"
+          className="block practice purple"
+          aria-disabled={!challengeEnabled || undefined}
+          aria-description={challengeEnabled ? undefined : CHALLENGE_LOCKED_TIP.title}
+          onClick={() => challengeEnabled && open('challenge')}
+          {...(!challengeEnabled ? tipEvents(CHALLENGE_LOCKED_TIP, 'bottom') : {})}
+        >
+          <Swords />
+          肉鸽爬塔
+        </button>
         <button className="block practice orange" onClick={() => open('practice')}>
           <Gamepad2 />
           单人练习
@@ -218,6 +244,7 @@ export function PracticeDialog({
         <SeatCount label="桌上人数" seats={seats} onSelect={setSeats} />
         <Choices
           label="7-2 赏金"
+          labelTip="seven_two"
           value={bounty}
           options={SEVEN_TWO_BOUNTIES}
           onSelect={setBounty}
@@ -225,12 +252,13 @@ export function PracticeDialog({
         />
         <Choices
           label="鱿鱼游戏"
+          labelTip="squid_game"
           value={squidGame ? 'on' : 'off'}
           options={['on', 'off']}
           onSelect={(v) => setSquidGame(v === 'on')}
           format={(v) => (v === 'on' ? '开启 (1 BB/只)' : '关闭')}
         />
-        <p>你和 {seats - 1} 位随机陪练</p>
+        <p>你和 {seats - 1} 位随机陪练 · 不可补码，赢光全场即胜</p>
         <button disabled={joining} className="block primary red">
           <ArrowRight />
           {joining ? '准备中…' : '开始练习'}
@@ -242,12 +270,16 @@ export function PracticeDialog({
 
 function Choices<K extends number | string>({
   label,
+  labelTip,
+  optionTip,
   options,
   value,
   onSelect,
   format = String,
 }: {
   label: string
+  labelTip?: 'seven_two' | 'squid_game'
+  optionTip?: (n: K) => 'super_mode' | undefined
   options: readonly K[]
   value: K
   onSelect: (n: K) => void
@@ -255,13 +287,22 @@ function Choices<K extends number | string>({
 }) {
   return (
     <div className="field-row">
-      <span>{label}</span>
+      <span {...(labelTip ? tipEvents(() => buildConceptTip(labelTip)) : {})}>{label}</span>
       <div className="choices">
-        {options.map((n) => (
-          <button type="button" key={n} aria-pressed={value === n} onClick={() => onSelect(n)}>
-            {format(n)}
-          </button>
-        ))}
+        {options.map((n) => {
+          const tipId = optionTip?.(n)
+          return (
+            <button
+              type="button"
+              key={n}
+              aria-pressed={value === n}
+              onClick={() => onSelect(n)}
+              {...(tipId ? tipEvents(() => buildConceptTip(tipId)) : {})}
+            >
+              {format(n)}
+            </button>
+          )
+        })}
       </div>
     </div>
   )
@@ -326,6 +367,7 @@ export function HomeDialog({
           <>
             <Choices
               label="游戏模式"
+              optionTip={(mode) => (mode === 'skills' ? 'super_mode' : undefined)}
               value={rules.mode ?? 'classic'}
               options={['classic', 'skills']}
               onSelect={(mode) => setRules({ ...rules, mode })}
@@ -366,6 +408,7 @@ export function HomeDialog({
             />
             <Choices
               label="7-2 赏金"
+              labelTip="seven_two"
               value={rules.sevenTwoBounty}
               options={SEVEN_TWO_BOUNTIES}
               onSelect={(sevenTwoBounty) => setRules({ ...rules, sevenTwoBounty })}
@@ -373,6 +416,7 @@ export function HomeDialog({
             />
             <Choices
               label="鱿鱼游戏"
+              labelTip="squid_game"
               value={rules.squidGame ? 'on' : 'off'}
               options={['on', 'off']}
               onSelect={(v) => setRules({ ...rules, squidGame: v === 'on' })}

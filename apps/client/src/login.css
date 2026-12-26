@@ -53,7 +53,7 @@
 }
 .login p {
   text-align: center;
-  font-size: 17px;
+  font-size: var(--fs-ui);
 }
 .sign-out,
 .login p:not(.warning) {
@@ -70,7 +70,6 @@
   }
   .login > form {
     gap: 6px;
-    font-size: 18px;
     max-width: 340px;
   }
   .login .block.primary {

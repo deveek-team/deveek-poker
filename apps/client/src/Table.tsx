@@ -1,14 +1,14 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync, preload } from 'react-dom'
-import { Bot, Dices, Eye, Flame, Gift, Sparkles, WifiOff, Zap } from 'lucide-react'
+import { Bot, Dices, Eye, Flame, Gift, Skull, Sparkles, WifiOff, Zap } from 'lucide-react'
 import { gsap } from 'gsap'
 import {
   DEFAULT_JOKER,
   HAND_NAMES,
   JOKER_SKILLS,
-  STREETS,
   jokerOf,
   type Card,
+  type ChallengeJokerId,
   type PeekRequest,
   type PlayerView,
   type PokerAction,
@@ -21,6 +21,17 @@ import { useCountdownWarning } from './countdown'
 import type { TableMusic } from './music-tracks'
 import { TurnFuse } from './TurnFuse'
 import { Actions } from './Actions'
+import { EffectLogPanel } from './EffectLogPanel'
+import { PracticeOutcome } from './PracticeOutcome'
+import { ChallengeStageOverlay, ChallengeTableHud, ChallengeTableLeftTray } from './ChallengeViews'
+import type { ChallengeTableOps } from './challenge'
+import { tipEvents } from './Tooltip'
+import {
+  buildChallengeEnemyTip,
+  buildChallengeSquadSummaryTip,
+  buildGildedCardTip,
+  buildSkillJokerTip,
+} from './tooltip-builders'
 import { MyChips } from './Rebuy'
 import { ChipStack, ChipBreakdown, SquidDebtBadge, SquidStack } from './ChipStack'
 import { canGift, GiftDialog } from './GiftChips'
@@ -144,7 +155,9 @@ function JokerHeat({ heat }: { heat: NonNullable<PlayerView['heat']> }) {
       <div className="joker-flames">
         <i /><i /><i /><i /><i />
       </div>
-      {heat === 'allin' && <div className="joker-embers"><i /><i /><i /><i /><i /></div>}
+      <div className="joker-embers">
+        <i /><i /><i /><i /><i />
+      </div>
     </div>
   )
 }
@@ -228,11 +241,12 @@ function PeekRequestDock({
 }
 
 function Seat({
-  p, v, send, openRebuy, motion, settling, fireEnding, bestCards, hit, runoutEquity,
+  p, v, send, pending, openRebuy, motion, settling, fireEnding, bestCards, hit, runoutEquity,
 }: {
   p: PlayerView
   v: ClientSnapshot
   send: Send
+  pending: PendingTracker
   openRebuy: () => void
   motion: boolean
   settling: boolean
@@ -247,12 +261,21 @@ function Seat({
   const [giftHand, setGiftHand] = useState<number>()
   const [effect, setEffect] = useState<PokerAction>()
   const displayedTurn = useRef(p.lastMove?.turn)
+  const prevPeeked = useRef({ hand: v.hand, peeked: Boolean(p.peeked) })
   useLayoutEffect(() => {
     if (!motion || p.lastMove?.turn !== displayedTurn.current) {
       setEffect(motion ? p.lastMove : undefined)
       displayedTurn.current = p.lastMove?.turn
     }
   }, [motion, p.lastMove])
+  useLayoutEffect(() => {
+    const last = prevPeeked.current
+    const nowPeeked = Boolean(p.peeked)
+    if (last.hand === v.hand && !last.peeked && nowPeeked) {
+      play('flip', 1.04, 0.85)
+    }
+    prevPeeked.current = { hand: v.hand, peeked: nowPeeked }
+  }, [v.hand, p.peeked])
   useEffect(() => {
     if (settling || v.actor === v.me) setInspect(false)
     if (settling) setGiftHand(undefined)
@@ -262,24 +285,33 @@ function Seat({
   const heat = !done || settling ? p.heat : undefined
   const fire = motion && heat === 'allin' ? (effect?.kind === 'allin' ? 'ignite' : 'burn') : fireEnding
   const dealer = p.status !== 'waiting' && v.dealer === p.seat
+  const eliminated = Boolean(p.eliminated)
   const status = !p.online
     ? '离线'
-    : p.away ? '暂离' : p.status === 'waiting'
-      ? '待入座'
-      : p.status === 'folded'
-        ? '弃牌'
-        : p.status === 'allin'
-          ? '全下'
-          : ''
+    : p.away
+      ? '暂离'
+      : eliminated
+        ? '已淘汰'
+        : p.status === 'waiting'
+          ? '待入座'
+          : p.status === 'folded'
+            ? '弃牌'
+            : p.status === 'allin'
+              ? '全下'
+              : ''
   const postedBlind = p.last.startsWith('小盲 ') || p.last.startsWith('大盲 ')
   const showdown = done && p.rank !== undefined && p.status !== 'folded'
-  const revealed = !own && p.cards.length > 0
+  // Only flip opponent cards face-up for normal poker reveals (showdown, voluntary full 亮牌, or approved spectator peek).
+  // All skill/item/mutator reveals are recorded purely in the Effect Log Panel.
+  const revealed = !own && p.cards.length >= 2 && Boolean(p.handRevealed || showdown || p.peeked)
   const hasHiddenHand = !own && !revealed && (p.status === 'playing' || p.status === 'allin')
+  const canClickOppPeek = !own && !settling && (p.peekState === 'canRequest' || p.peekState === 'canInstant')
+  const peekReqPending = pending.has('requestPeek:' + p.id)
   const streakCount = p.winStreak ?? 0
   const foilTier = streakCount >= 3 ? 'blazing' : p.leader ? 'leader' : undefined
   const showBlazeEmbers = foilTier === 'blazing' && heat !== 'allin'
-  const badge = !runoutEquity && (!done || p.away) && !own && !acting && status && status !== '弃牌' && (
-    <span className={'last' + (revealed ? ' reveal-action' : '')}>
+  const badge = !runoutEquity && (!done || p.away || eliminated) && !own && !acting && status && status !== '弃牌' && (
+    <span className={'last' + (eliminated ? ' is-eliminated' : '')}>
       {status}
     </span>
   )
@@ -288,12 +320,45 @@ function Seat({
     streakCount >= 3 && `${streakCount} 连胜（鎏金炽燃）`,
     p.aura === 'tilt' && '刚遭重创 · 上头中',
   ].filter(Boolean).join(' · ')
+  const seatTip =
+    v.rules.mode === 'skills'
+      ? () =>
+          buildSkillJokerTip(p.joker, {
+            playerName: own ? '我' : p.name,
+            wait: p.jokerWait,
+            readyNow: own && Boolean(v.skill),
+            contextNote: own
+              ? p.jokerWait
+                ? `技能冷却中，还需 ${p.jokerWait} 手恢复。`
+                : v.skill
+                  ? '当前满足发动条件，点底栏紫色技能按钮即可发动。'
+                  : '已就绪，在满足对应街次与下注条件时可发动。'
+              : undefined,
+          })
+      : v.challenge
+        ? own
+          ? () => buildChallengeSquadSummaryTip(v.challenge!)
+          : v.challenge.enemyPersonas[p.seat]
+            ? () => {
+                const ep = v.challenge!.enemyPersonas[p.seat]
+                return buildChallengeEnemyTip({
+                  name: p.name,
+                  persona: ep.persona,
+                  isBoss: ep.isBoss,
+                  bossTitle: ep.isBoss ? v.challenge!.bossTitle : undefined,
+                  bossPowerText: ep.isBoss ? v.challenge!.bossPowerText : undefined,
+                  bossActiveRule: ep.isBoss ? v.challenge!.bossActiveRule : undefined,
+                })
+              }
+            : undefined
+        : undefined
   const profile = {
     type: 'button' as const,
     'aria-label': '查看 ' + p.name,
     'aria-description': [
       canTarget && '可丢道具',
-      p.peekState === 'canRequest' && '可申请查看手牌',
+      p.peekState === 'canRequest' && '可点击手牌申请查看',
+      p.peekState === 'canInstant' && '可点击手牌直接翻开',
       dealer && '庄家',
       acting && '当前行动',
       auraSummary,
@@ -303,79 +368,128 @@ function Seat({
     ].filter(Boolean).join('，'),
     'aria-disabled': settling || undefined,
     onClick: () => !settling && setInspect(true),
-    title: p.name + ' · ' + jokerOf(p.joker).name,
+    ...(seatTip ? tipEvents(seatTip) : { title: p.name + ' · ' + jokerOf(p.joker).name }),
   }
-  // Keep the profile and the local player's chip control as sibling buttons.
-  const Player = own ? 'div' : 'button'
+  // Keep portrait profile and direct card-peek / chip controls as sibling buttons (never nested).
   const Hand = own ? 'button' : 'div'
+  const PortraitWrap = own ? 'div' : 'button'
   return (
     <>
-      <Player
-        {...(!own && profile)}
+      <div
         className={[
           'player',
           own ? 'my-profile' : 'seat',
           p.status,
+          eliminated ? 'eliminated' : '',
           p.won ? 'won' : '',
-        ].join(' ')}
+        ].filter(Boolean).join(' ')}
         data-seat={p.seat}
         data-player-id={p.id}
         data-aura={p.aura}
         data-leader={p.leader ? 'true' : undefined}
+        onClick={!own ? (e) => {
+          if (!settling && !(e.target as HTMLElement).closest('button')) setInspect(true)
+        } : undefined}
       >
         <Hand className="seat-hand" {...(own && profile)}>
-          <div className="portrait" data-foil={foilTier}>
-            {foilTier === 'blazing' && <div className="foil-halo" aria-hidden="true" />}
-            {heat && <JokerHeat key={'heat-' + v.hand} heat={heat} />}
-            <div className="joker-art" data-action={effect?.kind} key={'art-' + (effect?.turn ?? 'idle')}>
-              <Avatar id={p.joker} />
-              {fire ? <JokerAction kind="allin" fire={fire} /> :
-                effect && effect.kind !== 'allin' && <JokerAction kind={effect.kind} />}
-            </div>
-            {foilTier && <div className="joker-foil" data-tier={foilTier} aria-hidden="true" />}
-            {foilTier === 'blazing' && <div className="foil-rim" aria-hidden="true" />}
-            {foilTier && (
-              <div className="foil-sparkles" data-tier={foilTier} aria-hidden="true">
-                <i className="sp sp1" /><i className="sp sp2" />
+          <PortraitWrap className={own ? 'portrait-wrap' : 'seat-portrait-btn'} {...(!own && profile)}>
+            <div className="portrait" data-foil={foilTier}>
+              {heat && <JokerHeat key={'heat-' + v.hand} heat={heat} />}
+              <div className="joker-art" data-action={effect?.kind} key={'art-' + (effect?.turn ?? 'idle')}>
                 {foilTier === 'blazing' && (
-                  <>
-                    <i className="sp sp3" /><i className="sp sp4" />
-                    <i className="sp sp5" /><i className="sp sp6" />
-                  </>
+                  <div className="foil-track foil-track-back" aria-hidden="true">
+                    <div className="foil-halo" />
+                  </div>
+                )}
+                <Avatar id={p.joker} />
+                {fire ? <JokerAction kind="allin" fire={fire} /> :
+                  effect && effect.kind !== 'allin' && <JokerAction kind={effect.kind} />}
+                {foilTier && (
+                  <div className="foil-track foil-track-front" aria-hidden="true">
+                    <div className="joker-foil" data-tier={foilTier} />
+                    {foilTier === 'blazing' && <div className="foil-rim" />}
+                    <div className="foil-sparkles" data-tier={foilTier}>
+                      <i className="sp sp1" /><i className="sp sp2" />
+                      {foilTier === 'blazing' && (
+                        <>
+                          <i className="sp sp3" /><i className="sp sp4" />
+                          <i className="sp sp5" /><i className="sp sp6" />
+                        </>
+                      )}
+                    </div>
+                    {showBlazeEmbers && (
+                      <div className="foil-embers">
+                        <i /><i /><i /><i /><i /><i />
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
-            )}
-            {showBlazeEmbers && (
-              <div className="foil-embers" aria-hidden="true">
-                <i /><i /><i /><i /><i /><i />
-              </div>
-            )}
-            {!revealed && badge}
-            {runoutEquity && <RunoutEquityBadge pct={runoutEquity.pct} outs={runoutEquity.outs} />}
-            {p.aura === 'tilt' && <TiltCloud />}
-            {dealer && <DealerSeal key={'dealer-' + v.hand} />}
-            <PlayerSpeechBubble p={p} v={v} motion={motion} />
-          </div>
-          {hasHiddenHand && (
-            <div className="opp-backs" aria-hidden="true">
-              <CardBack className="card back opp-mini-back" />
-              <CardBack className="card back opp-mini-back" />
+              {badge}
+              {runoutEquity && <RunoutEquityBadge pct={runoutEquity.pct} outs={runoutEquity.outs} />}
+              {p.aura === 'tilt' && <TiltCloud />}
+              {dealer && <DealerSeal key={'dealer-' + v.hand} />}
+              <PlayerSpeechBubble p={p} v={v} motion={motion} />
             </div>
-          )}
-          {revealed && (
-            <div
-              className={'reveal' + (p.peeked ? ' is-peeked' : '') + (runoutEquity ? ' runout-reveal' : '')}
-              role="group"
-              aria-label={p.peeked ? '已获准观牌' : showdown ? '摊牌' : '已亮底牌'}
-            >
-              {p.cards.map((c) => (
-                <Face key={c} card={c} best={bestCards?.includes(c)} hit={hit} />
-              ))}
-              {p.peeked && (
-                <span className="peek-tag" aria-hidden="true">
-                  <Eye />
-                  观牌
-                </span>
+          </PortraitWrap>
+          {!own && (
+            <div className="seat-cards-slot">
+              {hasHiddenHand && (
+                canClickOppPeek ? (
+                  <button
+                    type="button"
+                    className={'opp-backs can-peek' + (p.peekState === 'canInstant' ? ' is-instant' : '')}
+                    disabled={peekReqPending}
+                    data-sound="none"
+                    data-peek-state={p.peekState}
+                    data-pending={peekReqPending || undefined}
+                    aria-label={
+                      p.peekState === 'canInstant'
+                        ? `直接查看 ${p.name} 的手牌`
+                        : `申请查看 ${p.name} 的手牌`
+                    }
+                    title={
+                      p.peekState === 'canInstant'
+                        ? '对方已设总是同意，点击直接翻开手牌（本手将不可对赌）'
+                        : '点击申请查看对方手牌（本手将不可对赌）'
+                    }
+                    onClick={() => {
+                      if (p.peekState === 'canRequest') play('pop', 1.05, 0.72)
+                      send({ op: 'requestPeek', hand: v.hand, to: p.id })
+                    }}
+                  >
+                    <CardBack className="card back opp-mini-back" />
+                    <CardBack className="card back opp-mini-back" />
+                  </button>
+                ) : (
+                  <div
+                    className={
+                      'opp-backs'
+                      + (p.peekState === 'pending' ? ' is-pending' : '')
+                      + (p.peekState === 'rejected' ? ' is-rejected' : '')
+                    }
+                    data-peek-state={p.peekState}
+                    aria-hidden={!p.peekState || p.peekState === 'lockedByBet' ? true : undefined}
+                  >
+                    <CardBack className="card back opp-mini-back" />
+                    <CardBack className="card back opp-mini-back" />
+                    {p.peekState === 'rejected' && (
+                      <span className="opp-peek-status is-rejected" role="status">已拒</span>
+                    )}
+                  </div>
+                )
+              )}
+              {revealed && (
+                <div
+                  className={'reveal' + (p.peeked ? ' is-peeked' : '') + (runoutEquity ? ' runout-reveal' : '')}
+                  data-count={p.cards.length}
+                  role="group"
+                  aria-label={p.peeked ? '已获准观牌' : showdown ? '摊牌' : '已亮底牌'}
+                >
+                  {p.cards.map((c, idx) => (
+                    <Face key={`${c}-${idx}`} card={c} best={bestCards?.includes(c)} hit={hit} />
+                  ))}
+                </div>
               )}
             </div>
           )}
@@ -396,10 +510,13 @@ function Seat({
             </div>
           )}
           <SquidDebtBadge debt={p.squidDebt} />
-          {revealed && badge}
-          {!own && !done && p.status !== 'waiting' && <Wager player={p} showCheck={!acting} />}
+          {!own && (
+            <div className="seat-wager-slot">
+              {!done && p.status !== 'waiting' && <Wager player={p} showCheck={!acting} />}
+            </div>
+          )}
         </div>
-      </Player>
+      </div>
       {inspect && !settling && (
         <Modal title={p.name} close={() => setInspect(false)} small>
           {canTarget && <ThrowMenu v={v} to={p.id} send={send} close={() => setInspect(false)} />}
@@ -459,7 +576,16 @@ function Seat({
             </div>
           )}
           {v.rules.mode === 'skills' && p.joker !== DEFAULT_JOKER && (
-            <div className="joker-detail">
+            <div
+              className="joker-detail"
+              {...tipEvents(() =>
+                buildSkillJokerTip(p.joker, {
+                  playerName: own ? '我' : p.name,
+                  wait: p.jokerWait,
+                  readyNow: own && Boolean(v.skill),
+                }),
+              )}
+            >
               <strong>{JOKER_SKILLS[p.joker].name} · {p.jokerWait ? `${p.jokerWait} 手后恢复` : '已就绪'}</strong>
               <span>{JOKER_SKILLS[p.joker].text}</span>
             </div>
@@ -494,10 +620,10 @@ function Seat({
               <b>{done ? delta(p.net) : status || p.last || '等待'}</b>
             </div>
           )}
-          {p.cards.length > 0 && (
+          {p.cards.length > 0 && (own || revealed) && (
             <div className="seat-cards">
-              {p.cards.map((c) => (
-                <Face key={c} card={c} />
+              {p.cards.map((c, idx) => (
+                <Face key={`${c}-${idx}`} card={c} tags={own ? v.challenge?.cardTags?.[c] : undefined} />
               ))}
               <strong>{p.rank}</strong>
             </div>
@@ -555,14 +681,19 @@ function PotResults({
   )
 }
 
-export function Table({ v, send, pending = emptyPending, motion, openRebuy, leavePractice, coach, onMusicChange, onRankChange }: {
+export function Table({ v, send, pending = emptyPending, motion, openRebuy, leavePractice, restartPractice, coach, challengeOps, challengeDeck, effectLogOpen = false, onCloseEffectLog, onMusicChange, onRankChange }: {
   v: ClientSnapshot
   send: Send
   pending?: PendingTracker
   motion: boolean
   openRebuy: () => void
   leavePractice: () => void
+  restartPractice?: () => void
   coach?: PracticeCoach
+  challengeOps?: ChallengeTableOps
+  challengeDeck?: readonly Card[]
+  effectLogOpen?: boolean
+  onCloseEffectLog?: () => void
   onMusicChange: (music?: TableMusic) => void
   onRankChange: (rank: FeltTheme) => void
 }) {
@@ -570,7 +701,9 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
   const turnPending = pending.has('turn')
   const showHandPending = pending.has('showHand')
   const [closingPeeks, setClosingPeeks] = useState<number[]>([])
-  useCountdownWarning(v.turn, v.actor === v.me && v.deadline > 0 && !turnPending ? v.localDeadline : undefined)
+  const [quickSkillReq, setQuickSkillReq] = useState<{ id: ChallengeJokerId; seq: number }>()
+  const [hudInspectTrigger, setHudInspectTrigger] = useState(0)
+  useCountdownWarning(v.turn, !v.challenge && v.actor === v.me && v.deadline > 0 && !turnPending ? v.localDeadline : undefined)
   const [seen, setSeen] = useState(v)
   const [runout, setRunout] = useState<Snapshot>()
   const [runoutBoard, setRunoutBoard] = useState(0)
@@ -615,7 +748,10 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
   const winner = settled && selection?.hand === v.hand ? selection : { pot: 0, seat: primaryWinner }
   const winningPlayer = v.players.find((p) => p.seat === winner.seat)
   const bestCards = winningPlayer?.bestCards
-  const allIn = hasAllIn && (!settled || Boolean(bestCards?.length))
+  const practiceOutcome = settled && !v.code ? v.practiceOutcome : undefined
+  const challengeOutcome = settled && !v.code ? v.challenge?.stageOutcome : undefined
+  const anyOutcome = practiceOutcome ?? (challengeOutcome ? (challengeOutcome === 'cleared' || challengeOutcome === 'run_won' ? 'win' : 'loss') : undefined)
+  const allIn = hasAllIn && (!settled || (Boolean(bestCards?.length) && !anyOutcome))
   const index = v.players.findIndex((q) => q.seat === v.me)
   const self = v.players[index]
   // Keep the previous street until the combination is visible.
@@ -636,16 +772,48 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
   const showdownRank = settled && bestCards && winningPlayer?.rank ? HAND_NAMES.indexOf(winningPlayer.rank) : -1
   const music = allIn
     ? 'all-in-music'
-    : showdownRank > 0
-      ? (`rank-music-${showdownRank}` as const)
-      : !settled && handRank > 0
-        ? (`rank-music-${handRank}` as const)
-        : undefined
+    : anyOutcome
+      ? undefined
+      : showdownRank > 0
+        ? (`rank-music-${Math.min(9, showdownRank)}` as const)
+        : !settled && handRank > 0
+          ? (`rank-music-${Math.min(9, handRank)}` as const)
+          : undefined
   useLayoutEffect(() => onMusicChange(music), [music, onMusicChange])
-  const felt = allIn ? 'all-in' : shownRank > 0 ? shownRank : -1
+  const felt: FeltTheme = allIn
+    ? 'all-in'
+    : anyOutcome === 'win'
+      ? 9
+      : anyOutcome === 'loss'
+        ? -1
+        : shownRank > 0
+          ? shownRank
+          : -1
   useLayoutEffect(() => onRankChange(felt), [felt, onRankChange])
   useLayoutEffect(() => () => onRankChange(-1), [onRankChange])
   useLayoutEffect(() => () => onMusicChange(undefined), [onMusicChange])
+  const [outcomeReady, setOutcomeReady] = useState(false)
+  const [outcomeDismissed, setOutcomeDismissed] = useState(false)
+  const outcomeSoundPlayed = useRef(false)
+  useEffect(() => {
+    if (!anyOutcome) {
+      setOutcomeReady(false)
+      return
+    }
+    if (!motion) {
+      setOutcomeReady(true)
+      return
+    }
+    const delay = anyOutcome === 'win' ? 1050 : 900
+    const id = window.setTimeout(() => setOutcomeReady(true), delay)
+    return () => clearTimeout(id)
+  }, [anyOutcome, motion])
+  useEffect(() => {
+    if (outcomeReady && anyOutcome && !outcomeSoundPlayed.current) {
+      outcomeSoundPlayed.current = true
+      play(anyOutcome === 'win' ? 'victory' : 'defeat')
+    }
+  }, [outcomeReady, anyOutcome])
   const rest = v.players.slice(index + 1).concat(v.players.slice(0, index))
   const count = rest.length
   const side = Math.floor(count / 3)
@@ -657,7 +825,7 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
     const seatRunoutEquity = stagePct !== undefined
       ? { pct: stagePct, outs: activeEquityStage?.outs?.[p.seat] }
       : undefined
-    const runoutContender = Boolean(pendingRunout && activeEquityStage && stagePct !== undefined && p.cards.length === 2)
+    const runoutContender = Boolean(pendingRunout && activeEquityStage && stagePct !== undefined && p.cards.length >= 2)
     const prevSeat = pendingRunout?.players.find((q) => q.id === p.id)
     return (
       <Seat
@@ -675,9 +843,11 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
           leader: prevSeat?.leader,
           aura: prevSeat?.aura,
           winStreak: prevSeat?.winStreak,
+          eliminated: prevSeat?.eliminated,
         } : p}
         v={v}
         send={send}
+        pending={pending}
         openRebuy={openRebuy}
         motion={motion}
         settling={settling}
@@ -715,7 +885,7 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
   useLayoutEffect(() => {
     if (settled && v.highlight && highlightedHand.current !== v.hand) {
       highlightedHand.current = v.hand
-      if (v.highlight.kind === 'riverKill') play('boom', 1.08, 0.58)
+      if (v.highlight.kind === 'riverKill') play('boom', 1.08, 0.85)
       else play('raise', 0.92, 0.72)
     }
   }, [settled, v.hand, v.highlight])
@@ -931,14 +1101,14 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
     const currentPeekSlots: number[] = (v.boardPeeks ?? []).map((pk) => pk.slot)
     const advanced = last.turn !== v.turn
     const action = !fresh && advanced && actionKind && actionTurn !== undefined && actionTurn >= last.turn
-    if (!motion || fresh) {
+    if (!motion || fresh || v.board.length < n) {
       boardReveal.current?.kill()
       boardReveal.current = undefined
       settleBoardDom(board.current)
       setBeforeReveal(undefined)
       if (fresh) setClosingPeeks([])
     }
-    // Flip-back visual feedback when a private 3s board peek expires on an unrevealed slot.
+    // Flip-back visual feedback when a private 1s board peek expires on an unrevealed slot.
     if (!fresh && motion) {
       const expired = last.peeks.filter((slot) => slot >= v.board.length && !currentPeekSlots.includes(slot))
       if (expired.length) {
@@ -946,16 +1116,19 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
         setClosingPeeks((prev) => Array.from(new Set([...prev, ...expired])))
         window.setTimeout(() => {
           setClosingPeeks((prev) => prev.filter((slot) => !expired.includes(slot)))
-        }, 280)
+        }, 220)
       }
     }
-    if (!done && (fresh || (!motion && n !== v.board.length))) play(fresh || !n ? 'deal' : 'flip')
+    if (!done && (fresh || (!motion && n !== v.board.length))) {
+      if (fresh || !n) play('deal')
+      else play('flip', 1, 0.492)
+    }
     if (action) play(actionKind)
     if (motion && !done && !fresh && v.board.length > n) {
       boardReveal.current?.kill()
       settleBoardDom(board.current)
       let index = v.board.length - 1
-      if (v.board.length === 3 && self.rank && v.ownBestCards) {
+      if (n === 0 && v.board.length === 3 && self.rank && v.ownBestCards) {
         // A pocket pair is already complete when the first flop card turns over.
         const cards = madeCards(HAND_NAMES.indexOf(self.rank), v.ownBestCards)
         index = Math.max(0, ...cards.map(card => v.board.indexOf(card)))
@@ -984,7 +1157,6 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
     boardReveal.current?.kill()
     boardReveal.current = undefined
   }, [])
-  const phase = v.phase === 'waiting' || v.phase === 'draft' || v.phase === 'result' ? undefined : STREETS[v.phase]
   const actions = (
     <Actions
       key={v.hand + '-' + v.turn}
@@ -993,15 +1165,26 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
       send={send}
       pending={pending}
       leavePractice={leavePractice}
+      restartPractice={restartPractice}
       coach={coach}
+      challengeOps={challengeOps}
+      quickSkillReq={quickSkillReq}
     />
   )
   const activeHighlight = settled && v.hand !== enteredOnResult ? v.highlight : settled ? v.highlight : undefined
+  const latestHandPlayers = settled ? v.history[0]?.players : undefined
+  const newlyEliminated = settled && !v.code && !practiceOutcome && latestHandPlayers
+    ? v.players.filter((p) => p.bot && p.eliminated && latestHandPlayers.some((h) => h.id === p.id))
+    : []
+  const remainingBots = newlyEliminated.length
+    ? v.players.filter((p) => p.bot && !p.eliminated).length
+    : 0
   return (
     <main
       className={[
         'game', count <= 2 && 'few', count >= 7 && 'many', bestCards?.length && 'showdown',
       ].filter(Boolean).join(' ')}
+      data-hand={v.hand}
       data-settling={settling || undefined}
       data-highlight={settled && v.hand !== enteredOnResult ? v.highlight?.kind : undefined}
     >
@@ -1011,27 +1194,42 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
         <div className="east">{right.map(seat)}</div>
         <div className="community">
           <div className="table-score">
-            <div className="street">
-              {phase && <strong>{phase}</strong>}
-              <span>
-                第 {v.hand} 手 · {v.rules.big / 2}/{v.rules.big}
-                {v.rules.sevenTwoBounty > 0 && (
-                  <span className="street-bounty"> · 7-2 赏 {v.rules.sevenTwoBounty}BB</span>
-                )}
-              </span>
+            <div
+              className="table-score-slot is-left"
+              inert={settling}
+              style={settling ? { visibility: 'hidden' } : undefined}
+            >
+              {!settled && v.sideBets && v.sideBets.length > 0 && (
+                <span className="info-pill sidebet-live-pill">
+                  <Dices aria-hidden="true" />
+                  外围池 <b>{fmt(v.sideBets.reduce((s, b) => s + b.amount, 0))}</b>
+                </span>
+              )}
             </div>
             <div className="pot">
               <span role="img" aria-label="底池"><ChipStack amount={v.amount} /></span>
               <strong key={v.amount} data-impact={actionKind}>{fmt(v.amount)}</strong>
             </div>
+            <div
+              className="table-score-slot is-right"
+              inert={settling}
+              style={settling ? { visibility: 'hidden' } : undefined}
+            >
+              {!settled && <RoundBets key={settling ? 'runout' : 'live'} v={pendingRunout ?? v} />}
+            </div>
           </div>
-          <div className="board" ref={board} data-reveal-style={v.revealStyle ?? 'slam'}>
-            {Array.from({ length: 5 }, (_, i) => {
+          <div
+            className="board"
+            ref={board}
+            data-reveal-style={v.revealStyle ?? 'slam'}
+            data-count={Math.max(5, v.board.length)}
+          >
+            {Array.from({ length: Math.max(5, v.board.length) }, (_, i) => {
               const official = v.board[i]
               const peek = !official ? v.boardPeeks?.find((pk) => pk.slot === i) : undefined
               const displayCard = official ?? peek?.card
               const state = official ? 'revealed' : peek ? 'peeked' : 'hidden'
-              const canClickPeek = !official && !settling && Boolean(v.canPeekBoard)
+              const canClickPeek = i < 5 && state === 'hidden' && !settling && Boolean(v.canPeekBoard)
               const peekPending = pending.has('peekBoard:' + i)
               const isClosing = state === 'hidden' && closingPeeks.includes(i)
               return (
@@ -1047,22 +1245,34 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
                     data-slot={i}
                     key={v.hand + '-' + i}
                   >
-                    {displayCard && (
-                      <Face
-                        key={displayCard}
-                        card={displayCard}
-                        best={Boolean(official && bestCards?.includes(official))}
-                        handRank={official ? rankOf(official) : undefined}
-                        hit={official ? hit : undefined}
-                      />
-                    )}
+                    {displayCard && (() => {
+                      const isGilded = Boolean(official && v.challenge?.gildedCards.includes(official))
+                      const cardTagList = official ? v.challenge?.cardTags?.[official] : undefined
+                      return (
+                        <Face
+                          key={`${displayCard}-${i}`}
+                          card={displayCard}
+                          best={Boolean(official && bestCards?.includes(official))}
+                          handRank={official ? rankOf(official) : undefined}
+                          hit={official ? hit : undefined}
+                          gilded={isGilded}
+                          tags={cardTagList}
+                          tip={
+                            (isGilded || cardTagList?.length || official === 'W*') && v.challenge
+                              ? () =>
+                                  buildGildedCardTip(official!, {
+                                    isGilded,
+                                    tags: cardTagList,
+                                    relics: v.challenge!.relics,
+                                    squad: v.challenge!.squad,
+                                    gildedCount: v.challenge!.gildedCards.length,
+                                  })
+                              : undefined
+                          }
+                        />
+                      )
+                    })()}
                     <CardBack className="back" />
-                    {state === 'peeked' && (
-                      <span className="board-peek-badge" aria-hidden="true">
-                        <Eye />
-                        偷看
-                      </span>
-                    )}
                     {canClickPeek && (
                       <button
                         type="button"
@@ -1072,8 +1282,8 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
                         aria-label={`偷看第 ${i + 1} 张未开公共牌`}
                         title={
                           done
-                            ? '点击私密偷看 3 秒'
-                            : '点击私密偷看 3 秒（看后本手不可参与外围对赌）'
+                            ? '点击私密偷看 1 秒'
+                            : '点击私密偷看 1 秒（看后本手不可参与外围对赌）'
                         }
                         onClick={() => {
                           play('flip', 1.04, 0.85)
@@ -1086,82 +1296,100 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
               )
             })}
           </div>
-          {!settled && (
-            <div className="information" inert={settling} style={settling ? { visibility: 'hidden' } : undefined}>
-              {v.bet > 0 && <span>当前注额 {fmt(v.bet)}</span>}
-              <RoundBets key={settling ? 'runout' : 'live'} v={pendingRunout ?? v} />
-              {v.sideBets && v.sideBets.length > 0 && (
-                <span className="sidebet-live-pill">
-                  <Dices aria-hidden="true" />
-                  外围池 {fmt(v.sideBets.reduce((s, b) => s + b.amount, 0))}
-                </span>
-              )}
-            </div>
-          )}
-          {settled &&
-            (activeHighlight || v.bounty || v.squidSettlement || v.sideBetResult) && (
-            <div className="table-banners" aria-live="polite">
-              {v.bounty && (
-                <div className="table-callout" data-kind="bounty" role="status" key={'bounty-' + v.hand}>
-                  <Sparkles aria-hidden="true" />
-                  <strong>7-2 赏金</strong>
-                  <span>{v.bounty.winnerName} +{fmt(v.bounty.total)}</span>
-                </div>
-              )}
-              {v.squidSettlement && (
-                <div className="table-callout" data-kind="squid" role="status" key={'squid-' + v.hand}>
-                  <Sparkles aria-hidden="true" />
-                  <strong>鱿鱼结算</strong>
-                  <span>
-                    {v.squidSettlement.loserName} 落单赔付 {fmt(v.squidSettlement.totalPaid)}
-                    {v.squidSettlement.unpaid > 0 ? `（欠 ${fmt(v.squidSettlement.unpaid)}）` : ''}
-                  </span>
-                </div>
-              )}
-              {v.sideBetResult && (
-                <div className="table-callout" data-kind="sidebet" role="status" key={'sb-' + v.hand}>
-                  <Dices aria-hidden="true" />
-                  <strong>{v.sideBetResult.status === 'refunded' ? '外围退回' : '外围开奖'}</strong>
-                  <span>
-                    {v.sideBetResult.status === 'refunded'
-                      ? v.sideBetResult.reason
-                      : v.sideBetResult.payouts
-                          .filter((p) => p.net > 0)
-                          .map((p) => `${p.name} +${fmt(p.net)}`)
-                          .join('、') || `彩池 ${fmt(v.sideBetResult.totalPool)}`}
-                  </span>
-                </div>
-              )}
-              {activeHighlight && (
-                <div
-                  className="table-callout"
-                  data-kind={activeHighlight.kind}
-                  role="status"
-                  key={'hl-' + v.hand}
-                >
-                  {activeHighlight.kind === 'riverKill' ? <Zap aria-hidden="true" /> : <Flame aria-hidden="true" />}
-                  <strong>{activeHighlight.label}</strong>
-                  <span>{activeHighlight.detail}</span>
-                </div>
-              )}
-            </div>
-          )}
+          <div className="community-footer">
+            {settled &&
+              (activeHighlight || v.bounty || v.squidSettlement || v.sideBetResult || newlyEliminated.length > 0) && (
+              <div className="table-banners" aria-live="polite">
+                {v.bounty && (
+                  <div className="table-callout" data-kind="bounty" role="status" key={'bounty-' + v.hand}>
+                    <Sparkles aria-hidden="true" />
+                    <strong>7-2 赏金</strong>
+                    <span>{v.bounty.winnerName} +{fmt(v.bounty.total)}</span>
+                  </div>
+                )}
+                {v.squidSettlement && (
+                  <div className="table-callout" data-kind="squid" role="status" key={'squid-' + v.hand}>
+                    <Sparkles aria-hidden="true" />
+                    <strong>鱿鱼结算</strong>
+                    <span>
+                      {v.squidSettlement.totalPaid > 0
+                        ? `${v.squidSettlement.loserName} 落单赔付 ${fmt(v.squidSettlement.totalPaid)}${v.squidSettlement.unpaid > 0 ? `（欠 ${fmt(v.squidSettlement.unpaid)}）` : ''}`
+                        : `${v.squidSettlement.loserName} 落单，筹码已归零${v.squidSettlement.unpaid > 0 ? `（欠 ${fmt(v.squidSettlement.unpaid)}）` : ''}`}
+                    </span>
+                  </div>
+                )}
+                {v.sideBetResult && (
+                  <div className="table-callout" data-kind="sidebet" role="status" key={'sb-' + v.hand}>
+                    <Dices aria-hidden="true" />
+                    <strong>{v.sideBetResult.status === 'refunded' ? '外围退回' : '外围开奖'}</strong>
+                    <span>
+                      {v.sideBetResult.status === 'refunded'
+                        ? v.sideBetResult.reason
+                        : v.sideBetResult.payouts
+                            .filter((p) => p.net > 0)
+                            .map((p) => `${p.name} +${fmt(p.net)}`)
+                            .join('、') || `彩池 ${fmt(v.sideBetResult.totalPool)}`}
+                    </span>
+                  </div>
+                )}
+                {activeHighlight && (
+                  <div
+                    className="table-callout"
+                    data-kind={activeHighlight.kind}
+                    role="status"
+                    key={'hl-' + v.hand}
+                  >
+                    {activeHighlight.kind === 'riverKill' ? <Zap aria-hidden="true" /> : <Flame aria-hidden="true" />}
+                    <strong>{activeHighlight.label}</strong>
+                    <span>{activeHighlight.detail}</span>
+                  </div>
+                )}
+                {newlyEliminated.length > 0 && (
+                  <div className="table-callout" data-kind="eliminated" role="status" key={'ko-' + v.hand}>
+                    <Skull aria-hidden="true" />
+                    <strong>淘汰出局</strong>
+                    <span>
+                      {newlyEliminated.map((p) => p.name).join('、')} · 剩余 {remainingBots} 位陪练
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
         <div className={'hero-seat ' + self.status}>
           <div className="hero-cards">
             {seat(self)}
-            <div className="inhand" key={v.hand}>
-              {self.cards.map((c) => (
-                <Face
-                  card={c}
-                  key={c}
-                  best={self.seat === winner.seat && bestCards?.includes(c)}
-                  handRank={rankOf(c)}
-                  hit={settled && bestCards && self.seat !== winner.seat ? undefined : hit}
-                />
-              ))}
+            <div className="inhand" key={v.hand} data-count={self.cards.length}>
+              {self.cards.map((c, idx) => {
+                const isGilded = Boolean(v.challenge?.gildedCards.includes(c))
+                const cardTagList = v.challenge?.cardTags?.[c]
+                return (
+                  <Face
+                    card={c}
+                    key={`${c}-${idx}`}
+                    best={self.seat === winner.seat && bestCards?.includes(c)}
+                    handRank={rankOf(c)}
+                    hit={settled && bestCards && self.seat !== winner.seat ? undefined : hit}
+                    gilded={isGilded}
+                    tags={cardTagList}
+                    tip={
+                      (isGilded || cardTagList?.length || c === 'W*') && v.challenge
+                        ? () =>
+                            buildGildedCardTip(c, {
+                              isGilded,
+                              tags: cardTagList,
+                              relics: v.challenge!.relics,
+                              squad: v.challenge!.squad,
+                              gildedCount: v.challenge!.gildedCards.length,
+                            })
+                        : undefined
+                    }
+                  />
+                )
+              })}
             </div>
-            {v.actor === v.me && (
+            {v.actor === v.me && !v.challenge && v.deadline > 0 && (
               <TurnFuse
                 key={v.turn}
                 deadline={v.localDeadline}
@@ -1170,9 +1398,11 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
               />
             )}
           </div>
-          {(!done || v.canShowHand !== undefined) && (
-            <div className="my-state">
+          <div className="my-state">
+            <div className="my-wager-slot">
               {!done && (self.status === 'waiting' ? <span>待入座</span> : <Wager player={self} showCheck={v.actor !== v.me} />)}
+            </div>
+            <div className="my-show-slot">
               {v.canShowHand !== undefined && (
                 <button
                   type="button"
@@ -1195,33 +1425,69 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
                 </button>
               )}
             </div>
-          )}
+          </div>
         </div>
       </div>
       {v.peekRequests && v.peekRequests.length > 0 && (
         <PeekRequestDock requests={v.peekRequests} send={send} pending={pending} />
       )}
-      {(v.jokerNotice || v.jokerPrivate) && (
-        <div
-          className="joker-feedback"
-          role="status"
-          key={JSON.stringify([v.jokerNotice, v.jokerPrivate])}
-        >
-          <Sparkles aria-hidden="true" />
-          {v.jokerNotice && <span>{v.jokerNotice}</span>}
-          {v.jokerPrivate && <strong>仅自己可见 · {v.jokerPrivate}</strong>}
-        </div>
-      )}
-      {showPotList ? (
-        <div className="action-stack result-actions">
+      <div className="table-subbar">
+        {showPotList && (
           <PotResults
             v={v}
             selection={winner.seat === undefined ? undefined : { pot: winner.pot, seat: winner.seat }}
             select={(pot, seat) => setSelection({ hand: v.hand, pot, seat })}
           />
-          {actions}
-        </div>
-      ) : actions}
+        )}
+      </div>
+      {v.challenge && challengeOps && (
+        <>
+          <ChallengeTableHud
+            hud={v.challenge}
+            myChips={self.chips}
+            bigBlind={v.rules.big}
+            deck={challengeDeck ?? []}
+            openSignal={hudInspectTrigger}
+            onPauseChange={challengeOps.setInspectPaused}
+          />
+          <ChallengeTableLeftTray
+            hud={v.challenge}
+            canAct={Boolean(v.choices) && !settling}
+            onTriggerSkill={(jokerId) => setQuickSkillReq((prev) => ({ id: jokerId, seq: (prev?.seq ?? 0) + 1 }))}
+            onOpenBuild={() => setHudInspectTrigger((n) => n + 1)}
+          />
+        </>
+      )}
+      {effectLogOpen && onCloseEffectLog && (
+        <EffectLogPanel
+          entries={v.effectLog ?? []}
+          currentHand={v.hand}
+          settling={settling}
+          challenge={Boolean(v.challenge)}
+          onClose={onCloseEffectLog}
+        />
+      )}
+      {actions}
+      {outcomeReady && v.challenge && challengeOutcome && challengeOps && (
+        <ChallengeStageOverlay
+          hud={v.challenge}
+          myChips={self.chips}
+          onProceed={challengeOps.proceedAfterStage}
+          onRetry={challengeOps.retryStage}
+          onLeave={leavePractice}
+        />
+      )}
+      {outcomeReady && practiceOutcome && !outcomeDismissed && restartPractice && (
+        <PracticeOutcome
+          v={v}
+          self={self}
+          outcome={practiceOutcome}
+          motion={motion}
+          onRestart={restartPractice}
+          onLeave={leavePractice}
+          onClose={() => setOutcomeDismissed(true)}
+        />
+      )}
     </main>
   )
 }

@@ -334,7 +334,7 @@ export function planSlowTurnNudge(
   rng = Math.random,
 ): BotSocialAction[] {
   if (thinkingPlayer.bot || table.current !== thinkingPlayer) return []
-  const bots = table.players.filter((p) => p.bot && p.online && !p.left)
+  const bots = table.players.filter((p) => p.bot && p.online && !p.left && p.cards.length > 0)
   if (!bots.length || rng() > 0.48) return []
   const bot = pick(bots, rng)
   return [

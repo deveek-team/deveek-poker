@@ -36,9 +36,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  font-size: 14px;
+  font-size: var(--fs-ui);
   color: var(--gold);
-  line-height: 1.1;
+  line-height: var(--lh-tight);
 }
 .emote-heading > span {
   white-space: nowrap;
@@ -56,8 +56,8 @@
   border-radius: 4px;
   background: var(--bal-tray);
   color: #b9d2d2;
-  font-size: 12px;
-  line-height: 1.1;
+  font-size: var(--fs-meta);
+  line-height: var(--lh-tight);
   white-space: nowrap;
   transition: background 100ms ease, color 100ms ease;
 }
@@ -71,24 +71,30 @@
   box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.24);
 }
 .emote-grid {
+  --emote-row-h: 66px;
+  --emote-gap: 6px;
+  --emote-pad-top: 2px;
+  --emote-pad-bottom: 4px;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  max-height: 232px;
+  grid-auto-rows: var(--emote-row-h);
+  gap: var(--emote-gap);
+  max-height: calc(var(--emote-row-h) * 2 + var(--emote-gap) + var(--emote-pad-top) + var(--emote-pad-bottom));
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 1px 2px 3px 1px;
+  padding: var(--emote-pad-top) 2px var(--emote-pad-bottom) 1px;
 }
-.emote-menu .block {
+.emote-grid .block {
   --face: var(--bal-slate);
   --hover: var(--bal-slate-hover);
   --clip: var(--px-clip-sm);
   --drop: 3px;
   flex-direction: column;
-  padding: 6px 2px 6px;
+  padding: 5px 2px 5px;
   gap: 3px;
-  font-size: 12px;
-  min-height: 64px;
+  font-size: var(--fs-meta);
+  min-height: 0;
+  height: 100%;
 }
 .emote-menu .emote-sprite {
   width: var(--picker-size, 36px);
@@ -120,8 +126,8 @@ form.chat-compose input[type='text'] {
   border: 2px solid #4e686f;
   background: var(--bal-tray);
   color: #fffef7;
-  font-size: 14px;
-  line-height: 1.2;
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
   box-shadow: inset 0 2px 0 rgba(8, 14, 17, 0.45);
 }
 form.chat-compose input[type='text']::placeholder {
@@ -161,7 +167,7 @@ form.chat-compose .block {
   color: #fffef7;
   border: 2px solid #171329;
   border-radius: 9px;
-  font-size: 10px;
+  font-size: var(--fs-badge);
   font-weight: 700;
   line-height: 1;
   pointer-events: none;
@@ -218,8 +224,8 @@ dialog.chat-dialog {
   display: flex;
   align-items: baseline;
   gap: 6px;
-  font-size: 13px;
-  line-height: 1.1;
+  font-size: var(--fs-meta);
+  line-height: var(--lh-tight);
   color: #b9d2d2;
 }
 .chat-row.is-me .chat-row-meta {
@@ -227,13 +233,13 @@ dialog.chat-dialog {
 }
 .chat-row-meta strong {
   color: #f2f8f8;
-  font-weight: 500;
+  font-weight: 400;
 }
 .chat-row.is-me .chat-row-meta strong {
   color: var(--gold);
 }
 .chat-row-meta time {
-  font-size: 11px;
+  font-size: inherit;
   color: #89a9ae;
 }
 .chat-row-pill {
@@ -249,8 +255,8 @@ dialog.chat-dialog {
   box-shadow:
     inset 0 -3px 0 #ead7b7,
     0 2px 0 rgba(8, 14, 17, 0.42);
-  font-size: 15px;
-  line-height: 1.32;
+  font-size: var(--fs-body);
+  line-height: var(--lh-ui);
   overflow-wrap: anywhere;
   word-break: break-word;
 }
@@ -262,7 +268,7 @@ dialog.chat-dialog {
 }
 .chat-row-pill.is-emote {
   padding: 5px 10px 6px 7px;
-  font-size: 13px;
+  font-size: var(--fs-ui);
   color: #4d4566;
 }
 .chat-row-pill.is-emote .emote-sprite {
@@ -500,9 +506,9 @@ dialog.chat-dialog {
   overflow: hidden;
   color: #171329;
   text-shadow: none;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.3;
+  font-size: var(--fs-ui);
+  font-weight: 400;
+  line-height: var(--lh-ui);
   text-align: left;
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -581,7 +587,7 @@ dialog.chat-dialog {
   margin-top: -2px;
 }
 
-/* Zone-aware placement so bubbles hug each Joker card naturally and never clip viewport edges. */
+/* Zone-aware placement so bubbles hug each Joker card naturally, never cover hole cards, and never clip viewport edges. */
 .my-profile .emote-bubble {
   bottom: calc(100% + 4px);
   left: 50%;
@@ -589,38 +595,68 @@ dialog.chat-dialog {
   transform-origin: center bottom;
 }
 .west .emote-bubble,
-.entry-portrait .emote-bubble {
-  left: calc(100% + 4px);
-  top: 46%;
-  translate: 0 -50%;
-  transform-origin: left center;
+.east .emote-bubble {
+  bottom: calc(100% + 6px);
+  top: auto;
+  left: 50%;
+  right: auto;
+  translate: -50% 0;
+  transform-origin: center bottom;
+}
+.west .emote-bubble[data-kind='text'] {
+  left: 0;
+  translate: 0 0;
+  transform-origin: 24px bottom;
+}
+.east .emote-bubble[data-kind='text'] {
+  left: auto;
+  right: 0;
+  translate: 0 0;
+  transform-origin: calc(100% - 24px) bottom;
 }
 .west .emote-bubble-float,
-.entry-portrait .emote-bubble-float {
-  flex-direction: row-reverse;
+.east .emote-bubble-float {
+  flex-direction: column;
+}
+.west .emote-tail,
+.east .emote-tail {
+  margin-top: -2px;
+  margin-inline: 0;
+}
+.east .emote-tail {
+  transform: scaleX(-1);
+}
+.west .emote-bubble[data-kind='text'] .emote-tail {
+  align-self: flex-start;
+  margin-left: 20px;
+}
+.east .emote-bubble[data-kind='text'] .emote-tail {
+  align-self: flex-end;
+  margin-right: 20px;
 }
 .entry-portrait .emote-bubble {
   left: calc(100% + 3px);
   top: 50%;
+  translate: 0 -50%;
+  transform-origin: left center;
 }
-.west .emote-tail,
+.entry-portrait .emote-bubble-float {
+  flex-direction: row-reverse;
+}
 .entry-portrait .emote-tail {
   margin-top: 0;
   margin-right: -4px;
   transform: rotate(90deg);
 }
-.east .emote-bubble,
 .north .emote-bubble {
   right: calc(100% + 4px);
   top: 46%;
   translate: 0 -50%;
   transform-origin: right center;
 }
-.east .emote-bubble-float,
 .north .emote-bubble-float {
   flex-direction: row;
 }
-.east .emote-tail,
 .north .emote-tail {
   margin-top: 0;
   margin-left: -4px;
@@ -639,7 +675,7 @@ dialog.chat-dialog {
   max-width: 132px;
 }
 .entry-portrait .chat-bubble-text {
-  font-size: 13px;
+  font-size: var(--fs-meta);
 }
 .entry-portrait .emote-tail {
   width: 12px;
@@ -712,9 +748,6 @@ dialog.chat-dialog {
     padding: 5px 8px 6px;
     max-width: 148px;
   }
-  .chat-bubble-text {
-    font-size: 13px;
-  }
 }
 @media (max-height: 560px) {
   .emote-popover {
@@ -727,29 +760,22 @@ dialog.chat-dialog {
     gap: 5px;
     --picker-size: 26px;
   }
-  .emote-heading {
-    font-size: 12px;
-  }
   .emote-tabs {
     gap: 2px;
   }
   .emote-tabs button {
     padding: 2px 4px;
-    font-size: 11px;
   }
   .emote-grid {
-    gap: 4px;
-    max-height: 158px;
+    --emote-row-h: 50px;
+    --emote-gap: 5px;
   }
-  .emote-menu .block {
+  .emote-grid .block {
     padding: 4px 2px 4px;
     gap: 2px;
-    font-size: 11px;
-    min-height: 48px;
   }
   form.chat-compose input[type='text'] {
     height: 34px;
-    font-size: 13px;
     padding: 0 9px;
   }
   form.chat-compose .block {
@@ -764,7 +790,6 @@ dialog.chat-dialog {
   }
   .chat-row-pill {
     padding: 5px 8px 6px;
-    font-size: 13px;
   }
   .chat-row-pill.is-emote .emote-sprite {
     width: 28px;
@@ -781,44 +806,37 @@ dialog.chat-dialog {
     max-width: 116px;
   }
   .chat-bubble-text {
-    font-size: 12px;
-    line-height: 1.25;
+    line-height: var(--lh-ui);
   }
   .emote-tail {
     width: 12px;
     height: 9px;
     margin-top: -1.5px;
   }
-  /* On mobile landscape, west seats place name/chips to the right of the Joker card, so float bubble above instead. */
-  .west .emote-bubble {
-    left: 50%;
-    top: auto;
-    bottom: calc(100% + 3px);
-    translate: -50% 0;
-    transform-origin: center bottom;
+  /* Keep side-seat bubbles compact above the Joker card on mobile landscape as well. */
+  .west .emote-bubble,
+  .east .emote-bubble {
+    bottom: calc(100% + 4px);
   }
-  /* Left-align wider text bubbles on west seat so they extend rightward into open felt and never clip left edge. */
   .west .emote-bubble[data-kind='text'] {
-    left: 0;
-    translate: 0 0;
     transform-origin: 20px bottom;
   }
-  .west .emote-bubble-float {
-    flex-direction: column;
+  .east .emote-bubble[data-kind='text'] {
+    transform-origin: calc(100% - 20px) bottom;
   }
-  .west .emote-tail {
+  .west .emote-tail,
+  .east .emote-tail {
     margin-top: -1.5px;
-    margin-right: 0;
-    transform: none;
   }
   .west .emote-bubble[data-kind='text'] .emote-tail {
-    align-self: flex-start;
     margin-left: 16px;
+  }
+  .east .emote-bubble[data-kind='text'] .emote-tail {
+    margin-right: 16px;
   }
   .entry-portrait .emote-tail {
     margin-right: -3px;
   }
-  .east .emote-tail,
   .north .emote-tail {
     margin-left: -3px;
   }

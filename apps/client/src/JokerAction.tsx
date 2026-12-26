@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react'
 import type { PokerAction } from '@deveek/protocol'
 
 export const JOKER_ACTION_MS = 1000
-type Action = Exclude<PokerAction['kind'], 'check'>
+type Action = PokerAction['kind']
 type FirePhase = 'ignite' | 'burn' | 'fade' | 'quench'
 const { abs, sin, cos, PI, max, min, round, floor } = Math
 const clamp = (t: number) => min(1, max(0, t))
@@ -14,6 +14,7 @@ function noise(seed: number) {
   return n - floor(n)
 }
 const crimson = ['#d93848', '#ff6b4a', '#ffb84d', '#fff4cc']
+const celadon = ['#16474a', '#4aa39a', '#a8e2d5', '#fff9eb']
 const gold = ['#ef7037', '#ffb82e', '#ffde66', '#ffffdf']
 const ash = ['#29434e', '#59838b', '#92b4af', '#f0ecd8']
 const fire = ['#e73844', '#ff6a2c', '#ffce39', '#fff5a1']
@@ -42,6 +43,7 @@ function material(image: HTMLImageElement, action: Action) {
   const data = pixels.data
   const luma = new Float32Array(71 * 95)
   const position = new Float32Array(71 * 95)
+  const edgeDist = action === 'check' ? new Float32Array(71 * 95) : undefined
   for (let j = 0; j < luma.length; j++) {
     const i = j * 4,
       x = j % 71,
@@ -52,12 +54,19 @@ function material(image: HTMLImageElement, action: Action) {
         ? (y / 95) * 0.72 + noise(floor(x / 3) * 219 + floor(y / 3)) * 0.28
         : action === 'bet'
           ? y
-          : x * 0.71 + y * 0.36
+          : action === 'check'
+            ? x * 0.68 + y * 0.56
+            : x * 0.71 + y * 0.36
+    if (edgeDist) edgeDist[j] = min(min(x, 70 - x), min(y, 94 - y))
   }
   return (t: number, strength: number) => {
     const edge = 1.1 * ease(t * 0.91)
     const wave = 108 - clamp((t - 0.34) / 0.48) * 126
     const rimBurst = t >= 0.36 && t <= 0.5 ? pulse((t - 0.36) / 0.14, 0.35) * 0.85 : 0
+    const checkP1 = t >= 0.18 && t <= 0.54 ? pulse((t - 0.18) / 0.36, 0.28) : 0
+    const checkP2 = t >= 0.48 && t <= 0.92 ? pulse((t - 0.48) / 0.44, 0.26) : 0
+    const checkSweep1 = -18 + smooth(clamp((t - 0.18) / 0.38)) * 136
+    const checkSweep2 = -18 + smooth(clamp((t - 0.48) / 0.44)) * 138
     for (let j = 0; j < luma.length; j++) {
       const i = j * 4,
         l = luma[j],
@@ -90,6 +99,23 @@ function material(image: HTMLImageElement, action: Action) {
         r = min(255, 338 * l + 8 + s * 105)
         g = min(255, 118 * l ** 1.42 + 4 + s * 138)
         b = min(255, 56 * l * l + 6 + s * 150)
+      } else if (action === 'check') {
+        // Dual-layer celadon ceramic glaze: wide muted jade-celadon sweep + crisp warm-pearl highlight filament.
+        const wide = max(
+          checkP1 ? max(0, 1 - abs(u - checkSweep1) / 22) * checkP1 * 0.72 : 0,
+          checkP2 ? max(0, 1 - abs(u - checkSweep2) / 24) * checkP2 * 0.88 : 0,
+        )
+        const filament = max(
+          checkP1 ? max(0, 1 - abs(u - (checkSweep1 - 3)) / 4.2) * checkP1 * 0.8 : 0,
+          checkP2 ? max(0, 1 - abs(u - (checkSweep2 - 3)) / 4.6) * checkP2 : 0,
+        )
+        const rim = edgeDist ? max(0, 1 - edgeDist[j] / 5) * max(checkP1 * 0.45, checkP2 * 0.6) : 0
+        const mixA = wide * 0.44 + rim * 0.34
+        const lit = 0.4 + 0.6 * l
+        data[i] = max(0, min(255, original[i] + (152 * l + 24 - original[i]) * mixA + filament * 54 * lit))
+        data[i + 1] = max(0, min(255, original[i + 1] + (236 * l + 26 - original[i + 1]) * mixA + filament * 56 * lit))
+        data[i + 2] = max(0, min(255, original[i + 2] + (224 * l + 24 - original[i + 2]) * mixA + filament * 46 * lit))
+        continue
       } else {
         r = 342 * l
         g = 202 * l ** 1.35 + 8 + shine * 84
@@ -104,7 +130,13 @@ function material(image: HTMLImageElement, action: Action) {
   }
 }
 
-function renderer(canvas: HTMLCanvasElement, image: HTMLImageElement, action: Action, phase?: FirePhase) {
+function renderer(
+  canvas: HTMLCanvasElement,
+  image: HTMLImageElement,
+  action: Action,
+  phase?: FirePhase,
+  onCardTransform?: (y: number, angle: number, sx: number, sy: number) => void,
+) {
   const context = canvas.getContext('2d')
   const shade = material(image, action)
   if (!context || !shade) return
@@ -112,9 +144,12 @@ function renderer(canvas: HTMLCanvasElement, image: HTMLImageElement, action: Ac
   ctx.imageSmoothingEnabled = false
   ctx.setTransform(1, 0, 0, 1, 80, 80)
 
-  function rect(x: number, y: number, w: number, h: number, c: string) {
+  function rect(x: number, y: number, w: number, h: number, c: string, alpha = 1) {
+    if (alpha <= 0.01) return
+    if (alpha < 1) ctx.globalAlpha = alpha
     ctx.fillStyle = c
     ctx.fillRect(round(x), round(y), round(w), round(h))
+    if (alpha < 1) ctx.globalAlpha = 1
   }
   function star(x: number, y: number, size: number, c: string, core = '#fffde7') {
     const r = round(size)
@@ -142,6 +177,34 @@ function renderer(canvas: HTMLCanvasElement, image: HTMLImageElement, action: Ac
         rect(cos(a) * (rx - 3.5) - 1, cy + sin(a) * (ry - 1.5) - 1, 2, 2, rp < 0.22 ? '#ffffff' : crimson[3])
       }
     }
+  }
+  function celadonRing(rp: number, front: boolean, scale = 1) {
+    if (rp <= 0 || rp >= 1) return
+    const e = ease(rp)
+    const rx = (23 + 31 * e) * scale
+    const ry = (5.5 + 9 * e) * scale
+    const fade = rp < 0.2 ? smooth(rp / 0.2) : 1 - smooth((rp - 0.2) / 0.8)
+    for (let k = 0; k < 72; k++) {
+      const a = (k / 72) * PI * 2
+      if ((sin(a) >= 0) !== front) continue
+      if (rp > 0.56 && noise(k * 13.7 + 2) > (1 - rp) * 2.2) continue
+      const x = cos(a) * rx
+      const y = 48 + sin(a) * ry
+      // Dark inner groove gives the soft felt-depression depth behind the lit celadon rim.
+      if (rp < 0.72) rect(x * 0.93 - 1, y + 1.5, 2.5, 2, celadon[0], fade * 0.75)
+      const lit = rp < 0.28 ? celadon[3] : rp < 0.58 ? celadon[2] : celadon[1]
+      const sz = rp < 0.34 ? 2.5 : 2
+      rect(x - sz / 2, y - sz / 2, sz, sz, lit, fade * (front ? 0.92 : 0.72))
+    }
+  }
+  function tinyGlint(x: number, y: number, rp: number, maxArm = 5, col = celadon[2], core = celadon[3]) {
+    if (rp <= 0 || rp >= 1) return
+    const s = rp < 0.36 ? smooth(rp / 0.36) : 1 - smooth((rp - 0.36) / 0.64)
+    const arm = round(maxArm * s)
+    if (arm < 1) return
+    rect(x - arm, y, arm * 2 + 1, 1, col, 0.88 * s)
+    rect(x, y - arm, 1, arm * 2 + 1, col, 0.88 * s)
+    rect(x - 0.5, y - 0.5, 2, 2, core, s)
   }
   function sparks(t: number, palette: string[], count: number) {
     for (let i = 1; i <= count; i++) {
@@ -248,6 +311,7 @@ function renderer(canvas: HTMLCanvasElement, image: HTMLImageElement, action: Ac
     sy = sx,
     shadowDy = 0,
   ) {
+    onCardTransform?.(y, angle, sx, sy)
     ctx.save()
     ctx.translate(0, round(y))
     ctx.rotate(angle)
@@ -264,6 +328,90 @@ function renderer(canvas: HTMLCanvasElement, image: HTMLImageElement, action: Ac
     const kick = pulse(t)
     const bounce = sin(PI * t * 3) * (1 - t)
     switch (action) {
+      case 'check': {
+        let y = 0,
+          angle = 0,
+          sx = 1,
+          sy = 1,
+          shadowDy = 0
+        if (t < 0.13) {
+          const u = smooth(t / 0.13)
+          y = -3.2 * u
+          sx = 1 - 0.012 * u
+          sy = 1 + 0.022 * u
+          angle = -0.024 * u
+          shadowDy = 1.6 * u
+        } else if (t < 0.25) {
+          const u = smooth((t - 0.13) / 0.12)
+          y = -3.2 + 7.2 * u
+          sx = 0.988 + 0.068 * u
+          sy = 1.022 - 0.092 * u
+          angle = -0.024 + 0.038 * u
+          shadowDy = 1.6 - 3.6 * u
+        } else if (t < 0.42) {
+          const u = smooth((t - 0.25) / 0.17)
+          y = 4 - 7.8 * u
+          sx = 1.056 - 0.068 * u
+          sy = 0.93 + 0.094 * u
+          angle = 0.014 + 0.014 * u
+          shadowDy = -2 + 3.8 * u
+        } else if (t < 0.55) {
+          const u = smooth((t - 0.42) / 0.13)
+          y = -3.8 + 8.3 * u
+          sx = 0.988 + 0.074 * u
+          sy = 1.024 - 0.1 * u
+          angle = 0.028 * (1 - u)
+          shadowDy = 1.8 - 4 * u
+        } else {
+          const u = clamp((t - 0.55) / 0.4)
+          const damp = cos(u * PI * 1.5) * (1 - u) ** 2.2
+          y = 4.5 * damp
+          sx = 1 + 0.062 * damp
+          sy = 1 - 0.076 * damp
+          shadowDy = -2.2 * damp
+        }
+        const r1 = clamp((t - 0.22) / 0.46)
+        const r2 = clamp((t - 0.52) / 0.46)
+        celadonRing(r1, false, 0.84)
+        celadonRing(r2, false, 1.04)
+        card(shade(t, 1), y, angle, sx, sy, shadowDy)
+        celadonRing(r1, true, 0.84)
+        celadonRing(r2, true, 1.04)
+        // Low-arc celadon felt mist splashing softly from the base on each tap.
+        for (let i = 1; i <= 10; i++) {
+          const st = i <= 4 ? 0.23 : 0.52
+          const p = clamp((t - st - noise(i * 4.3) * 0.08) / 0.42)
+          if (p <= 0 || p >= 1) continue
+          const x = (i % 2 ? 1 : -1) * (24 + (18 + noise(i * 6.1) * 20) * ease(p))
+          const py = 46 - (10 + noise(i * 8.7) * 14) * sin(PI * p) + 4 * p * p
+          const a = sin(PI * p) * 0.85
+          const sz = i % 3 === 0 ? 2.5 : 2
+          rect(x - sz / 2, py - sz / 2, sz, sz, i % 3 === 0 ? celadon[3] : celadon[2], a)
+        }
+        // Buoyant celadon-pearl glaze motes rising gently along both flanks of the card.
+        for (let i = 1; i <= 14; i++) {
+          const st = i <= 5 ? 0.22 : 0.51
+          const p = clamp((t - st - noise(i * 5.7 + 19) * 0.11) / 0.46)
+          if (p <= 0 || p >= 1) continue
+          const x = (i % 2 ? 1 : -1) * (27 + noise(i * 7.3 + 9) * 23) + sin(p * 4.5 + i) * 3.5
+          const py = 40 - (24 + noise(i * 3.9 + 5) * 44) * ease(p)
+          const a = sin(PI * p) * 0.88
+          if (i % 4 === 0) {
+            // Luminous 3x3 celadon speck with warm-pearl center pixel.
+            rect(x - 1.5, py - 1.5, 3, 3, celadon[1], a * 0.9)
+            rect(x - 0.5, py - 0.5, 1, 1, celadon[3], a)
+          } else {
+            const sz = i % 2 === 0 ? 2.5 : 2
+            rect(x - sz / 2, py - sz / 2, sz, sz, i % 3 === 0 ? celadon[3] : celadon[2], a)
+          }
+        }
+        // Four delicate 1px-arm pinpoint pearl glints staggered across the two taps.
+        tinyGlint(-38, -28, clamp((t - 0.24) / 0.36), 5)
+        tinyGlint(38, 26, clamp((t - 0.28) / 0.36), 4)
+        tinyGlint(40, -32, clamp((t - 0.53) / 0.38), 5.5)
+        tinyGlint(-44, 6, clamp((t - 0.57) / 0.38), 4.5)
+        break
+      }
       case 'bet': {
         let y = 0,
           angle = 0,
@@ -315,12 +463,79 @@ function renderer(canvas: HTMLCanvasElement, image: HTMLImageElement, action: Ac
         star(44, 16, 11 * pulse(clamp((t - 0.42) / 0.46)), crimson[3], '#ffffff')
         break
       }
-      case 'raise':
-        sparks(t, gold, 39)
+      case 'raise': {
+        // Back layer: 12 angled radial golden burst streaks fanning outward around the card.
+        for (let i = 0; i < 12; i++) {
+          const p = clamp((t - noise(i * 7.3 + 5) * 0.18) / 0.48)
+          if (p <= 0 || p >= 1) continue
+          const ang = -PI * 1.15 + (i / 11) * PI * 1.3 + (noise(i * 11) - 0.5) * 0.16
+          const dx = cos(ang)
+          const dy = sin(ang)
+          const dist = 26 + (34 + noise(i * 4.7) * 18) * ease(p)
+          const len = (6 + noise(i * 3.1) * 8) * sin(PI * p)
+          if (len < 2) continue
+          const a = sin(PI * p) * 0.85
+          for (let s = 0; s < len; s += 2) {
+            const frac = s / len
+            const col = frac < 0.3 ? gold[3] : frac < 0.7 ? gold[2] : gold[0]
+            rect(dx * (dist - s) - 1, 4 + dy * (dist - s) - 1, 2, 2, col, a * (1 - frac * 0.35))
+          }
+        }
+        // Back layer: 46 widely fanned radial sparks curving outward with soft parabolic gravity.
+        for (let i = 1; i <= 46; i++) {
+          const p = clamp((t - noise(i * 2.9) * 0.24) / 0.68)
+          if (p <= 0 || p >= 1) continue
+          const ang = noise(i * 13.7) * PI * 2
+          const speed = 26 + noise(i * 5.3 + 9) * 44
+          const startR = 16 + noise(i * 8.1) * 16
+          const e = ease(p)
+          const x = cos(ang) * (startR + speed * e) + sin(p * 5 + i) * 2.5
+          const y = 6 + sin(ang) * (startR + speed * e * 0.92) - 14 * e + 20 * p * p
+          const r = sin(PI * p) * (0.95 + noise(i * 7.1) * 1.65)
+          if (i % 6 === 0) star(x, y, 3.8 * r, gold[3])
+          else rect(x - r, y - r, r * 2, r * 2, gold[i % 4], sin(PI * p) * 0.92)
+        }
         card(shade(t, kick), -15 * kick + 5 * sin(PI * 5 * t) * (1 - t), -0.11 * bounce, 1 + 0.11 * kick)
-        for (let i = 0; i < 5; i++)
-          star(32 * (i % 2 ? 1 : -1), 36 - i * 21, 9 * sin(PI * clamp(t * 2 - i * 0.22)), gold[2])
+        // Foreground layer: 28 wide-fanning golden confetti & white-core crystals scattering around the card.
+        for (let i = 1; i <= 28; i++) {
+          const waveDelay = i <= 14 ? 0.04 + noise(i * 3.7 + 17) * 0.14 : 0.18 + noise(i * 4.3 + 41) * 0.26
+          const p = clamp((t - waveDelay) / 0.56)
+          if (p <= 0 || p >= 1) continue
+          const side = i % 2 ? 1 : -1
+          const ang = (side > 0 ? -0.95 : -PI + 0.95) + (noise(i * 11.3) - 0.42) * 1.85 * side
+          const dist = 20 + (32 + noise(i * 6.7 + 23) * 32) * ease(p)
+          const x = cos(ang) * dist
+          const y = 4 + sin(ang) * dist - 8 * ease(p) + 18 * p * p
+          const a = sin(PI * p) * 0.95
+          if (i % 4 === 0) {
+            rect(x - 1.5, y - 1.5, 3, 3, gold[2], a)
+            rect(x - 0.5, y - 0.5, 1, 1, '#ffffff', a)
+          } else {
+            const r = sin(PI * p) * (1.05 + noise(i * 5.9) * 1.45)
+            rect(x - r, y - r, r * 2, r * 2, gold[i % 4], a)
+          }
+        }
+        // Six organically dispersed stars drifting gently outward across varied angles.
+        const raiseStars: readonly [number, number, number, number, number, string][] = [
+          [-52, -32, 0.1, 0.44, 10.5, gold[2]],
+          [54, -24, 0.16, 0.46, 11, gold[3]],
+          [-56, 22, 0.2, 0.44, 9, gold[1]],
+          [52, 28, 0.26, 0.44, 9.5, gold[2]],
+          [-26, -64, 0.22, 0.46, 10, gold[3]],
+          [28, -60, 0.3, 0.46, 10.5, gold[2]],
+        ]
+        for (const [sx, sy, st, dur, sz, col] of raiseStars) {
+          const sp = clamp((t - st) / dur)
+          if (sp <= 0 || sp >= 1) continue
+          const drift = ease(sp) * 6
+          const mag = Math.hypot(sx, sy) || 1
+          star(sx + (sx / mag) * drift, sy + (sy / mag) * drift, sz * pulse(sp, 0.32), col, '#ffffff')
+        }
+        tinyGlint(-62, -6, clamp((t - 0.18) / 0.4), 5.5, gold[2], '#ffffff')
+        tinyGlint(62, 2, clamp((t - 0.28) / 0.42), 5.5, gold[2], '#ffffff')
+        tinyGlint(2, -70, clamp((t - 0.34) / 0.42), 5.5, gold[2], '#ffffff')
         break
+      }
       case 'fold': {
         const p = ease(t * 0.91)
         const settle = smooth((t - 0.74) / 0.26)
@@ -369,11 +584,23 @@ function PaintedAction({ action, fire }: { action: Action; fire?: FirePhase }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useLayoutEffect(() => {
     const canvas = ref.current!
-    const image = canvas.previousElementSibling
-    if (!(image instanceof HTMLImageElement)) return
+    const host = canvas.parentElement
+    const image = host?.querySelector<HTMLImageElement>('img.avatar')
+    if (!host || !image) return
+    const setCardTransform = (y: number, angle: number, sx: number, sy: number) => {
+      const ry = round(y)
+      if (ry === 0 && angle === 0 && sx === 1 && sy === 1) {
+        host.style.removeProperty('--joker-card-transform')
+      } else {
+        host.style.setProperty(
+          '--joker-card-transform',
+          `translateY(${(ry / 95) * 100}%) rotate(${angle}rad) scale(${sx}, ${sy})`,
+        )
+      }
+    }
     let frame = 0
     const start = () => {
-      const draw = renderer(canvas, image, action, fire)
+      const draw = renderer(canvas, image, action, fire, setCardTransform)
       if (!draw) return
       const began = performance.now()
       const duration = fire === 'quench' ? 1312 : fire === 'fade' ? 462 : JOKER_ACTION_MS
@@ -385,6 +612,7 @@ function PaintedAction({ action, fire }: { action: Action; fire?: FirePhase }) {
         const t = clamp((now - began) / duration)
         if (!continuous && t >= 1) {
           canvas.hidden = true
+          host.style.removeProperty('--joker-card-transform')
           return
         }
         if (t < 1 || now - last >= 1000 / 30 - 1) {
@@ -413,6 +641,7 @@ function PaintedAction({ action, fire }: { action: Action; fire?: FirePhase }) {
       cleanupVisibility?.()
       image.removeEventListener('load', start)
       cancelAnimationFrame(frame)
+      host.style.removeProperty('--joker-card-transform')
     }
   }, [action, fire])
   return <canvas ref={ref} width={161} height={157} data-fire={fire}
@@ -420,14 +649,5 @@ function PaintedAction({ action, fire }: { action: Action; fire?: FirePhase }) {
 }
 
 export function JokerAction({ kind, fire }: { kind: PokerAction['kind']; fire?: FirePhase }) {
-  if (kind === 'check') {
-    return (
-      <div className="joker-action-effect" aria-hidden>
-        <i />
-        <i />
-        <i />
-      </div>
-    )
-  }
   return <PaintedAction action={kind} fire={fire} />
 }

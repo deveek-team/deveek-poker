@@ -6,6 +6,8 @@ import type { Send } from './Seats'
 import { animateThrow, flight } from './throw-effects'
 import { play } from './sound'
 import { chipIcons } from './chips'
+import { tipEvents } from './Tooltip'
+import { buildThrowItemTip } from './tooltip-builders'
 import './throw-items.css'
 
 const names = {
@@ -60,11 +62,11 @@ export function ThrowMenu({ v, to, send, close }: {
             type="button"
             key={item}
             disabled={cooling}
-            title={item === 'chip' ? '丢筹码（不扣筹码）' : '丢' + names[item]}
             onClick={() => {
               close()
               send({ op: 'throwItem', to, item })
             }}
+            {...tipEvents(() => buildThrowItemTip(item))}
           >
             <img src={icon(item)} draggable={false} alt="" />
             {names[item]}

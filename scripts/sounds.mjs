@@ -876,3 +876,50 @@ function addRevealChime(buf, startSec, freq, amp, decay = 12) {
   addRevealChime(buf, 0.144, 1046.5, 0.52, 8.5)
   writeWav44('reveal-jackpot', addRoom(buf, 0.16), { targetPeak: 0.84, lpHz: 3800, drive: 1.18 })
 }
+
+// 16. Practice match victory fanfare (triumphant golden brass + ascending chimes + celebratory chip shower)
+{
+  const rand = rng(7101)
+  const buf = makeBuf(1.52)
+  addPunch(buf, 0.000, 195, 62, 0.72, 14)
+  addPunch(buf, 0.340, 230, 56, 0.88, 10)
+  // Ascending brass fanfare: G4 -> C5 -> E5 -> G5 (with rich C major 9 resolution chord)
+  addBraaam(buf, 0.000, [[196.0, 0.52], [392.0, 0.56]], 0.62, 16, { grit: 1.65, cutoffStart: 1850, cutoffEnd: 950, maxDur: 0.12 })
+  addBraaam(buf, 0.115, [[261.63, 0.56], [523.25, 0.54]], 0.68, 15, { grit: 1.7, cutoffStart: 2050, cutoffEnd: 1050, maxDur: 0.12 })
+  addBraaam(buf, 0.230, [[329.63, 0.58], [659.25, 0.52]], 0.72, 14, { grit: 1.75, cutoffStart: 2250, cutoffEnd: 1150, maxDur: 0.12 })
+  addBraaam(buf, 0.340, [
+    [130.81, 0.55], [261.63, 0.65], [329.63, 0.54],
+    [392.0, 0.62], [493.88, 0.32], [523.25, 0.52],
+  ], 0.85, 3.1, { grit: 1.85, cutoffStart: 2450, cutoffEnd: 920, attack: 0.008, hold: 0.26 })
+  // Sparkling pixel bell arpeggio & chip cascade
+  const bells = [
+    [0.010, 523.25, 0.36, 9],
+    [0.120, 659.25, 0.40, 9],
+    [0.235, 783.99, 0.44, 8],
+    [0.345, 1046.5, 0.52, 4.5],
+    [0.445, 1318.51, 0.42, 4.2],
+    [0.545, 1567.98, 0.38, 3.8],
+  ]
+  for (const [at, freq, amp, dec] of bells) addRevealChime(buf, at, freq, amp, dec)
+  const chipShower = [
+    [0.38, 0.96, 0.46], [0.45, 1.06, 0.52], [0.51, 1.00, 0.48],
+    [0.58, 1.12, 0.50], [0.67, 1.02, 0.42], [0.76, 1.08, 0.36],
+  ]
+  for (const [at, p, a] of chipShower) addWarmChipHit(buf, at, p, a, rand, { warm: 0.55, bright: 0.65, felt: 0.08 })
+  writeWav44('victory', addRoom(buf, 0.24), { targetPeak: 0.86, lpHz: 3900, drive: 1.16 })
+}
+
+// 17. Practice match defeat resolve (dignified low descending velvet minor motif)
+{
+  const buf = makeBuf(0.92)
+  addPunch(buf, 0.000, 155, 58, 0.58, 13)
+  addBraaam(buf, 0.000, [[196.0, 0.55], [293.66, 0.44]], 0.56, 9.5, { grit: 1.45, cutoffStart: 1350, cutoffEnd: 680, maxDur: 0.22 })
+  addBraaam(buf, 0.200, [[174.61, 0.56], [261.63, 0.44]], 0.54, 9.0, { grit: 1.45, cutoffStart: 1220, cutoffEnd: 620, maxDur: 0.22 })
+  addBraaam(buf, 0.400, [
+    [130.81, 0.64], [155.56, 0.46], [196.0, 0.50],
+  ], 0.66, 4.4, { grit: 1.5, cutoffStart: 1120, cutoffEnd: 520, attack: 0.01, hold: 0.14 })
+  addRevealChime(buf, 0.01, 392.0, 0.22, 8)
+  addRevealChime(buf, 0.21, 349.23, 0.22, 8)
+  addRevealChime(buf, 0.41, 311.13, 0.24, 5.2)
+  writeWav44('defeat', addRoom(buf, 0.20), { targetPeak: 0.76, lpHz: 2900, drive: 1.12 })
+}

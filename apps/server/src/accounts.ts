@@ -1,8 +1,8 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
-import { ProfileSchema, usernameKey, type JokerId, type Login, type Session } from '@deveek/protocol'
+import { isTestUser, ProfileSchema, usernameKey, type JokerId, type Login, type Session } from '@deveek/protocol'
 
 const lifetime = 90 * 24 * 60 * 60 * 1000
-export const isTestUser = (key: string) => /^test_[0-9]{4}$/.test(key)
+export { isTestUser }
 const digest = (key: string) => createHash('sha256').update(key).digest('hex')
 const derive = (password: string, salt: string) =>
   new Promise<Buffer>((resolve, reject) => {
@@ -15,12 +15,18 @@ const derive = (password: string, salt: string) =>
 // verify the winner's password, including when upgrading a device-only account.
 type Query = (sql: string, ...args: (string | number)[]) => Promise<Record<string, unknown> | undefined>
 export function accounts(query: Query) {
-  async function avatar(name: string, joker?: JokerId) {
+  async function accountState(name: string, joker?: JokerId) {
     const key = usernameKey(name)
     const row = joker
-      ? await query('UPDATE poker_users SET joker=? WHERE username=? RETURNING joker', joker, key)
-      : await query('SELECT joker FROM poker_users WHERE username=?', key)
-    return ProfileSchema.shape.joker.safeParse(row?.joker).data
+      ? await query('UPDATE poker_users SET joker=? WHERE username=? RETURNING joker, is_test', joker, key)
+      : await query('SELECT joker, is_test FROM poker_users WHERE username=?', key)
+    return {
+      joker: ProfileSchema.shape.joker.safeParse(row?.joker).data,
+      isTest: Boolean(row?.is_test) || isTestUser(key),
+    }
+  }
+  async function avatar(name: string, joker?: JokerId) {
+    return (await accountState(name, joker)).joker
   }
   async function login({ name, password, legacyKey, joker }: Login) {
     const user = usernameKey(name)
@@ -60,7 +66,8 @@ export function accounts(query: Query) {
       user,
       Date.now() + lifetime,
     )
-    return { name, token, joker: await avatar(name, joker) }
+    const state = await accountState(name, joker)
+    return { name, token, joker: state.joker, isTest: state.isTest }
   }
   async function verify({ name, token }: Session) {
     const now = Date.now()
@@ -75,5 +82,5 @@ export function accounts(query: Query) {
   async function logout({ token }: Session) {
     await query('DELETE FROM poker_sessions WHERE token_hash=?', digest(token))
   }
-  return { login, verify, logout, avatar }
+  return { login, verify, logout, avatar, accountState }
 }

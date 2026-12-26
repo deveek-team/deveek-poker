@@ -88,9 +88,8 @@ const server = new Server({
       if (!input.success) return void res.sendStatus(400)
       if (!await storage.verify(input.data)) return void res.sendStatus(401)
       const { name, joker } = input.data
-      const saved = await storage.avatar(name, joker)
-      if (!saved) return void res.sendStatus(204)
-      res.json({ name, joker: saved })
+      const state = await storage.accountState(name, joker)
+      res.json({ name, ...(state.joker ? { joker: state.joker } : {}), isTest: state.isTest })
     })
     app.post('/identity/logout', async (req, res) => {
       const input = SessionSchema.safeParse(req.body)

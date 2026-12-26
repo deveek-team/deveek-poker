@@ -286,7 +286,7 @@ export function playBot(table: Table, rolls?: Uint32Array<ArrayBuffer>) {
       if (rank >= 3 && Math.random() < 0.5) {
         move = { type: 'raise', to: size(0.55, liveSkill.betMax), show }
       }
-    } else if (liveSkill.check) {
+    } else if (liveSkill.check && !view.mustBet) {
       // Check-Roar trap ONLY with real monsters (for Check-Raise!) — otherwise let solver pick check naturally
       if (rank >= 3 && Math.random() < 0.55) {
         move = { type: 'check', joker: true }

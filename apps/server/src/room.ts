@@ -48,6 +48,7 @@ export function roomClass(storage: Archive) {
     private sentHistoryHand = new Map<string, number>()
     private sentHistoryBounty = new Map<string, number>()
     private sentChatId = new Map<string, number>()
+    private sentEffectLogId = new Map<string, number>()
     private expiry?: ReturnType<typeof setTimeout>
     private timer?: ReturnType<typeof setTimeout>
     private nudgeTimer?: ReturnType<typeof setTimeout>
@@ -188,6 +189,7 @@ export function roomClass(storage: Archive) {
       this.sentHistoryHand.delete(client.sessionId)
       this.sentHistoryBounty.delete(client.sessionId)
       this.sentChatId.delete(client.sessionId)
+      this.sentEffectLogId.delete(client.sessionId)
       const pending = this.allowReconnection(client, 90)
       this.dropped.set(p, () => {
         this.seats.delete(client.sessionId)
@@ -213,6 +215,7 @@ export function roomClass(storage: Archive) {
       this.sentHistoryHand.delete(client.sessionId)
       this.sentHistoryBounty.delete(client.sessionId)
       this.sentChatId.delete(client.sessionId)
+      this.sentEffectLogId.delete(client.sessionId)
       p.online = true
       if (![...this.seats.values()].some((q) => q.seat === this.owner && q.online)) this.owner = p.seat
       this.updated()
@@ -225,6 +228,7 @@ export function roomClass(storage: Archive) {
       this.sentHistoryHand.delete(client.sessionId)
       this.sentHistoryBounty.delete(client.sessionId)
       this.sentChatId.delete(client.sessionId)
+      this.sentEffectLogId.delete(client.sessionId)
       this.dropped.delete(p)
       if (this.rebuys.get(p)?.status !== 'approved') this.rebuys.delete(p)
       this.table.leave(p)
@@ -253,6 +257,7 @@ export function roomClass(storage: Archive) {
       const latestHand = view.history[0]?.hand ?? 0
       const latestBountyHand = view.history[0]?.bounty ? latestHand : 0
       const latestChatId = view.chat.at(-1)?.id ?? 0
+      const latestEffectLogId = view.effectLog?.at(-1)?.id ?? 0
       const base = {
         ...view,
         code: this.roomId,
@@ -269,12 +274,13 @@ export function roomClass(storage: Archive) {
         const previousHand = this.sentHistoryHand.get(client.sessionId)
         const previousBounty = this.sentHistoryBounty.get(client.sessionId) ?? 0
         const previousChatId = this.sentChatId.get(client.sessionId)
-        if (previousHand !== undefined && previousChatId !== undefined) {
+        const previousEffectLogId = this.sentEffectLogId.get(client.sessionId)
+        if (previousHand !== undefined && previousChatId !== undefined && previousEffectLogId !== undefined) {
           const sameHistory = latestHand === previousHand
           const oneNewHand = latestHand === previousHand + 1 && view.history.length > 0
           const bountyUpdated = sameHistory && latestBountyHand > previousBounty && view.history.length > 0
           if (sameHistory || oneNewHand) {
-            const { history: _omitHistory, chat: _omitChat, ...rest } = base
+            const { history: _omitHistory, chat: _omitChat, effectLog: _omitEffectLog, ...rest } = base
             const delta: Record<string, unknown> = { ...rest }
             if (oneNewHand || bountyUpdated) {
               this.sentHistoryHand.set(client.sessionId, latestHand)
@@ -285,6 +291,10 @@ export function roomClass(storage: Archive) {
               this.sentChatId.set(client.sessionId, latestChatId)
               delta.chatDelta = view.chat.filter((m) => m.id > previousChatId)
             }
+            if (latestEffectLogId > previousEffectLogId) {
+              this.sentEffectLogId.set(client.sessionId, latestEffectLogId)
+              delta.effectLogDelta = (view.effectLog ?? []).filter((e) => e.id > previousEffectLogId)
+            }
             client.send('snapshot', delta)
             return
           }
@@ -293,6 +303,7 @@ export function roomClass(storage: Archive) {
       this.sentHistoryHand.set(client.sessionId, latestHand)
       this.sentHistoryBounty.set(client.sessionId, latestBountyHand)
       this.sentChatId.set(client.sessionId, latestChatId)
+      this.sentEffectLogId.set(client.sessionId, latestEffectLogId)
       client.send('snapshot', base as Snapshot)
     }
     private updated(chipGift?: ChipGift) {

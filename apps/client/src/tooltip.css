@@ -1,0 +1,398 @@
+/* Instant pixel-styled floating tooltip & attached concept cards.
+ * Uses only canonical typography tokens from fonts.css and Lulu Poker / Balatro palette. */
+
+.game-tip-layer {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--paper);
+  overflow: visible;
+  pointer-events: none;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: calc(100vw - 16px);
+  font-family: var(--text);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  opacity: 0;
+  visibility: hidden;
+  user-select: none;
+}
+
+.game-tip-layer::backdrop {
+  display: none;
+}
+
+.game-tip-layer.is-ready {
+  opacity: 1;
+  visibility: visible;
+}
+
+.game-tip-layer.is-wide {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.game-tip-layer.is-wide[data-side='left'] {
+  flex-direction: row-reverse;
+}
+
+/* Main Tooltip Card */
+.game-tip-card {
+  width: min(296px, calc(100vw - 16px));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #17262d;
+  border: 3px solid #a8c5cc;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.08),
+    0 5px 0 rgba(8, 14, 17, 0.72),
+    0 12px 24px rgba(4, 10, 18, 0.58);
+  text-align: left;
+  white-space: normal;
+}
+
+.game-tip-card.is-compact {
+  width: max-content;
+  max-width: min(296px, calc(100vw - 16px));
+  padding: 8px 12px;
+}
+
+.game-tip-card.is-blue {
+  border-color: #59b5ff;
+}
+
+.game-tip-card.is-gold {
+  border-color: var(--gold);
+  background: #221d11;
+}
+
+.game-tip-card.is-purple {
+  border-color: #b58eff;
+  background: #1d1a30;
+}
+
+.game-tip-card.is-orange {
+  border-color: var(--bal-orange);
+  background: #241d13;
+}
+
+.game-tip-card.is-red {
+  border-color: #ff6b6b;
+  background: #2b151c;
+}
+
+.game-tip-card.is-green {
+  border-color: #48c78e;
+  background: #152924;
+}
+
+.game-tip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.game-tip-title {
+  font-size: var(--fs-body);
+  line-height: var(--lh-tight);
+  color: #ffffff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+
+.game-tip-card.is-gold .game-tip-title {
+  color: var(--gold);
+}
+
+.game-tip-badge {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-size: var(--fs-badge);
+  line-height: var(--lh-tight);
+  background: #2b444d;
+  color: #cde8ec;
+}
+
+.game-tip-badge.is-blue {
+  background: #173a61;
+  color: #93d5ff;
+}
+
+.game-tip-badge.is-gold {
+  background: #4f370d;
+  color: var(--gold);
+}
+
+.game-tip-badge.is-purple {
+  background: #3d2a68;
+  color: #e0ccff;
+}
+
+.game-tip-badge.is-orange {
+  background: #52320e;
+  color: #ffd588;
+}
+
+.game-tip-badge.is-red {
+  background: #5c1922;
+  color: #ffb8b5;
+}
+
+.game-tip-badge.is-green {
+  background: #174534;
+  color: #8df5c8;
+}
+
+.game-tip-sub {
+  font-size: var(--fs-meta);
+  line-height: var(--lh-tight);
+  color: #9dc2c8;
+}
+
+.game-tip-body {
+  margin: 0;
+  font-size: var(--fs-ui);
+  line-height: var(--lh-body);
+  color: #edf7f7;
+}
+
+.tip-kw {
+  color: var(--gold);
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 2px;
+}
+
+.game-tip-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 6px;
+  border-top: 2px dashed rgba(152, 192, 200, 0.28);
+}
+
+.game-tip-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 7px;
+  border-radius: 4px;
+  background: rgba(11, 20, 25, 0.62);
+  border-left: 3px solid #6b8d96;
+  font-size: var(--fs-meta);
+  line-height: var(--lh-ui);
+  color: #d2e8ea;
+}
+
+.game-tip-row b {
+  font-size: var(--fs-meta);
+  line-height: var(--lh-tight);
+  color: #ffffff;
+}
+
+.game-tip-row.is-gold {
+  border-left-color: var(--gold);
+  background: rgba(68, 49, 13, 0.45);
+}
+
+.game-tip-row.is-gold b {
+  color: var(--gold);
+}
+
+.game-tip-row.is-purple {
+  border-left-color: #b58eff;
+  background: rgba(46, 33, 76, 0.48);
+}
+
+.game-tip-row.is-purple b {
+  color: #dec9ff;
+}
+
+.game-tip-row.is-green {
+  border-left-color: #48c78e;
+  background: rgba(20, 56, 44, 0.48);
+}
+
+.game-tip-row.is-green b {
+  color: #8df5c8;
+}
+
+.game-tip-row.is-orange {
+  border-left-color: var(--bal-orange);
+  background: rgba(68, 42, 12, 0.45);
+}
+
+.game-tip-row.is-orange b {
+  color: #ffd588;
+}
+
+.game-tip-row.is-red {
+  border-left-color: #ff6b6b;
+  background: rgba(74, 21, 28, 0.48);
+}
+
+.game-tip-row.is-red b {
+  color: #ffb4b0;
+}
+
+.game-tip-row.is-blue {
+  border-left-color: #59b5ff;
+  background: rgba(20, 48, 78, 0.48);
+}
+
+.game-tip-row.is-blue b {
+  color: #93d5ff;
+}
+
+.game-tip-foot {
+  font-size: var(--fs-badge);
+  line-height: var(--lh-tight);
+  color: #90b5bc;
+  padding-top: 2px;
+}
+
+/* Attached Concept Explanation Cards (Balatro / Slay-the-Spire style) */
+.game-tip-concepts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(296px, calc(100vw - 16px));
+}
+
+.game-tip-layer.is-wide .game-tip-concepts {
+  width: min(236px, calc(100vw - 320px));
+}
+
+.game-tip-concept {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 10px;
+  border-radius: 5px;
+  background: #142228;
+  border: 2px solid #56747d;
+  border-left-width: 4px;
+  box-shadow:
+    0 4px 0 rgba(8, 14, 17, 0.65),
+    0 8px 18px rgba(4, 10, 18, 0.48);
+  text-align: left;
+  white-space: normal;
+}
+
+.game-tip-concept.is-gold {
+  border-color: #8c6b21;
+  border-left-color: var(--gold);
+  background: #201a0f;
+}
+
+.game-tip-concept.is-purple {
+  border-color: #5b4788;
+  border-left-color: #b58eff;
+  background: #1a172b;
+}
+
+.game-tip-concept.is-blue {
+  border-color: #2f608f;
+  border-left-color: #59b5ff;
+  background: #132233;
+}
+
+.game-tip-concept.is-orange {
+  border-color: #87551c;
+  border-left-color: var(--bal-orange);
+  background: #221a11;
+}
+
+.game-tip-concept.is-red {
+  border-color: #8b3038;
+  border-left-color: #ff6b6b;
+  background: #261419;
+}
+
+.game-tip-concept.is-green {
+  border-color: #2b6e52;
+  border-left-color: #48c78e;
+  background: #122620;
+}
+
+.game-tip-concept-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.game-tip-concept-head strong {
+  font-size: var(--fs-meta);
+  line-height: var(--lh-tight);
+  color: var(--gold);
+}
+
+.game-tip-concept.is-purple .game-tip-concept-head strong {
+  color: #dec9ff;
+}
+
+.game-tip-concept.is-blue .game-tip-concept-head strong {
+  color: #93d5ff;
+}
+
+.game-tip-concept.is-red .game-tip-concept-head strong {
+  color: #ffb4b0;
+}
+
+.game-tip-concept.is-green .game-tip-concept-head strong {
+  color: #8df5c8;
+}
+
+.game-tip-concept-head span {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #b4d2d7;
+  font-size: var(--fs-badge);
+  line-height: var(--lh-tight);
+}
+
+.game-tip-concept p {
+  margin: 0;
+  font-size: var(--fs-meta);
+  line-height: var(--lh-body);
+  color: #d3eaec;
+}
+
+/* Compact landscape viewports */
+@media (max-height: 480px) {
+  .game-tip-card {
+    width: min(252px, calc(100vw - 16px));
+    padding: 7px 9px;
+    gap: 4px;
+  }
+  .game-tip-card.is-compact {
+    width: max-content;
+    max-width: min(252px, calc(100vw - 16px));
+    padding: 6px 10px;
+  }
+  .game-tip-layer.is-wide .game-tip-concepts {
+    width: min(210px, calc(100vw - 274px));
+  }
+  .game-tip-concept {
+    padding: 5px 8px;
+    gap: 2px;
+  }
+  .game-tip-row {
+    padding: 4px 6px;
+  }
+}

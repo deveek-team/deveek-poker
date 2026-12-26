@@ -1,37 +1,81 @@
-import { useState } from 'react'
-import { ChevronsUp, Dices, Eye, Lightbulb, Minus, Plus, SlidersHorizontal, StepForward, Undo2, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowRight, Backpack, ChevronsUp, Dices, Lightbulb, Minus, Plus, RotateCcw, SlidersHorizontal, Sparkles, StepForward, Undo2, X } from 'lucide-react'
 import {
   DEFAULT_JOKER,
   JOKER_SKILLS,
   SUIT_GLYPH,
   rankLabel,
+  type ChallengeJokerId,
   type Move,
 } from '@deveek/protocol'
+import { CHALLENGE_ITEMS, getChallengeJokerSpec } from '@deveek/poker-engine/challenge'
+import { ChallengeJokerPortrait } from './ChallengeViews'
 import { Avatar, fmt, Face, Modal, Timer } from './common'
 import { TurnFuse } from './TurnFuse'
 import { previewEffects } from './sound'
 import { ChooseHole } from './Jokers'
 import { GtoModal } from './GtoPanel'
 import type { Send } from './Seats'
+import type { ChallengeTableOps } from './challenge'
 import { emptyPending, type ClientSnapshot, type PendingTracker, type PracticeCoach } from './network'
+import { tipEvents } from './Tooltip'
+import {
+  buildChallengeItemTip,
+  buildChallengeJokerTip,
+  buildConceptTip,
+  buildSkillJokerTip,
+} from './tooltip-builders'
 
-export function Actions({ v, settling = false, send, pending = emptyPending, leavePractice, coach }: {
+export function Actions({
+  v,
+  settling = false,
+  send,
+  pending = emptyPending,
+  leavePractice,
+  restartPractice,
+  coach,
+  challengeOps,
+  quickSkillReq,
+}: {
   v: ClientSnapshot
   settling?: boolean
   send: Send
   pending?: PendingTracker
   leavePractice: () => void
+  restartPractice?: () => void
   coach?: PracticeCoach
+  challengeOps?: ChallengeTableOps
+  quickSkillReq?: { id: ChallengeJokerId; seq: number }
 }) {
   const [open, setOpen] = useState(false)
   const [amount, setAmount] = useState(v.choices?.minTo ?? 0)
   const [skillOpen, setSkillOpen] = useState(false)
+  const [selectedSquadJoker, setSelectedSquadJoker] = useState<ChallengeJokerId>()
+  const [swapHolePick, setSwapHolePick] = useState<number>()
+  const [itemsOpen, setItemsOpen] = useState(false)
+  const [selectedItemSlot, setSelectedItemSlot] = useState<number>()
   const [callOpen, setCallOpen] = useState(false)
   const [gtoOpen, setGtoOpen] = useState(false)
   const [sideBetOpen, setSideBetOpen] = useState(false)
   const [show, setShow] = useState<0 | 1>()
   const [betSkill, setBetSkill] = useState<'freeze' | 'dare'>()
   const me = v.players.find((p) => p.seat === v.me)!
+  const ch = v.challenge
+  const squadReady = ch ? ch.activeSkills.filter((a) => a.ready) : []
+  const handledSkillSeq = useRef(quickSkillReq?.seq ?? 0)
+  useEffect(() => {
+    if (!quickSkillReq || quickSkillReq.seq === handledSkillSeq.current) return
+    handledSkillSeq.current = quickSkillReq.seq
+    if (!ch || !challengeOps || !v.choices || settling) return
+    const opt = ch.activeSkills.find((a) => a.jokerId === quickSkillReq.id && a.ready)
+    if (!opt) return
+    if (opt.needsTarget) {
+      setSelectedSquadJoker(opt.jokerId)
+      setSkillOpen(true)
+    } else {
+      challengeOps.useSquadSkill(opt.jokerId)
+    }
+  }, [quickSkillReq, ch, challengeOps, v.choices, settling])
   const skill = v.rules.mode === 'skills' && me.joker !== DEFAULT_JOKER ? JOKER_SKILLS[me.joker] : undefined
   const moveAttr = v.code ? 'online' : ''
   const turnPending = pending.has('turn')
@@ -61,15 +105,54 @@ export function Actions({ v, settling = false, send, pending = emptyPending, lea
     </div>
   )
   if (v.phase === 'result') {
-    if (settling && v.rules.nextHandSeconds) {
-      const msg = me.status === 'folded'
-        ? '本手已弃牌'
-        : me.status === 'waiting'
-          ? '下一手入座'
-          : me.heat === 'allin'
-            ? '已全下'
-            : ''
+    if (settling && (v.rules.nextHandSeconds || v.practiceOutcome || ch?.stageOutcome)) {
+      const msg = me.status === 'waiting'
+        ? '下一手入座'
+        : me.heat === 'allin'
+          ? '已全下'
+          : ''
       return <div className="actions waiting">{msg}</div>
+    }
+    if (ch?.stageOutcome && challengeOps) {
+      return (
+        <div className="actions after practice-ended">
+          <button className="block" onClick={leavePractice}>
+            <Undo2 />
+            返回大厅
+          </button>
+          {ch.stageOutcome === 'life_lost' ? (
+            <button className="block red" onClick={challengeOps.retryStage}>
+              <RotateCcw />
+              重战本关
+            </button>
+          ) : (
+            <button
+              className={'block ' + (ch.stageOutcome === 'run_lost' ? 'red' : 'green')}
+              onClick={challengeOps.proceedAfterStage}
+            >
+              <ArrowRight />
+              {ch.stageOutcome === 'cleared' ? '领取战利品' : '查看战报'}
+            </button>
+          )}
+        </div>
+      )
+    }
+    if (!v.code && v.practiceOutcome) {
+      return (
+        <div className="actions after practice-ended">
+          <button className="block" onClick={leavePractice}>
+            <Undo2 />
+            返回大厅
+          </button>
+          <button
+            className={'block ' + (v.practiceOutcome === 'win' ? 'green' : 'red')}
+            onClick={restartPractice}
+          >
+            <RotateCcw />
+            重开一局
+          </button>
+        </div>
+      )
     }
     return (
       <div className="actions after">
@@ -77,12 +160,14 @@ export function Actions({ v, settling = false, send, pending = emptyPending, lea
           <>
             <button className="block" onClick={leavePractice}>
               <Undo2 />
-              返回大厅
+              {ch ? '暂存返回' : '返回大厅'}
             </button>
-            <button className="block slate" onClick={() => send({ op: 'lobby' })}>
-              <SlidersHorizontal />
-              练习设置
-            </button>
+            {!ch && (
+              <button className="block slate" onClick={() => send({ op: 'lobby' })}>
+                <SlidersHorizontal />
+                练习设置
+              </button>
+            )}
           </>
         ) : v.host === v.me && (
           <button
@@ -96,12 +181,7 @@ export function Actions({ v, settling = false, send, pending = emptyPending, lea
             返回房间
           </button>
         )}
-        {!settling && !v.code && !me.chips ? (
-          <button className="block green" onClick={() => send({ op: 'rebuy' })}>
-            <Plus />
-            补码
-          </button>
-        ) : v.rules.nextHandSeconds ? (
+        {v.rules.nextHandSeconds ? (
           <span className="next-hand">
             {v.deadline > 0 ? (
               <><Timer deadline={v.localDeadline} />后开始下一手</>
@@ -110,7 +190,7 @@ export function Actions({ v, settling = false, send, pending = emptyPending, lea
         ) : v.host === v.me ? (
           <button
             className="block red"
-            disabled={roomPending || !me.chips || v.players.filter((p) => p.online && !p.away && (p.chips || p.bot)).length < 2}
+            disabled={roomPending || !me.chips || v.players.filter((p) => p.online && !p.away && (p.chips || (v.code && p.bot))).length < 2}
             data-pending={pending.is('room', 'start') || undefined}
             data-slow={pending.slow('room', 'start') || undefined}
             onClick={() => send({ op: 'start' })}
@@ -125,76 +205,31 @@ export function Actions({ v, settling = false, send, pending = emptyPending, lea
     )
   }
   if (!v.choices) {
-    const msg = { playing: '', folded: '本手已弃牌', allin: '已全下', waiting: '下一手入座' }[
+    const msg = { playing: '', folded: '', allin: '已全下', waiting: '下一手入座' }[
       me.status
     ]
-    const peekTargets = v.players.filter((p) => p.seat !== v.me && p.peekState !== undefined)
-    const lockedByBet = peekTargets.some((p) => p.peekState === 'lockedByBet')
     const mySideBet = v.sideBets?.find((b) => b.bettorId === me.id)
     const sidePoolTotal = v.sideBets?.reduce((s, b) => s + b.amount, 0) ?? 0
     const showSideBetBtn = Boolean(v.canSideBet || mySideBet)
-    const hasExtras = peekTargets.length > 0 || showSideBetBtn || v.sideBetBlockedReason === 'peeked'
     return (
       <>
-        <div className={'actions waiting' + (hasExtras ? ' has-peeks' : '')}>
-          {msg && <span className="waiting-msg">{msg}</span>}
-          {hasExtras && (
-            <div className="peek-bar" role="group" aria-label="淘汰互动：外围对赌与申请看牌">
-              {showSideBetBtn && (
-                <button
-                  type="button"
-                  className={'block ' + (mySideBet ? 'green' : 'orange') + ' peek-chip sidebet-trigger'}
-                  disabled={pending.has('sideBet')}
-                  onClick={() => setSideBetOpen(true)}
-                >
-                  <Dices aria-hidden="true" />
-                  {mySideBet
-                    ? `已押 ${mySideBet.targetName} ${fmt(mySideBet.amount)}`
-                    : sidePoolTotal > 0
-                      ? `外围对赌 · 池 ${fmt(sidePoolTotal)}`
-                      : '外围对赌'}
-                </button>
-              )}
-              {v.sideBetBlockedReason === 'peeked' && (
-                <span className="peek-pill is-rejected">已看牌·不可对赌</span>
-              )}
-              {lockedByBet ? (
-                <span className="peek-pill is-rejected">对赌中·不可看牌</span>
-              ) : (
-                peekTargets.map((target) => {
-                  const reqPending = pending.has('requestPeek:' + target.id)
-                  if (target.peekState === 'canRequest' || target.peekState === 'canInstant') {
-                    const instant = target.peekState === 'canInstant'
-                    return (
-                      <button
-                        key={target.id}
-                        type="button"
-                        className={'block ' + (instant ? 'green' : 'blue') + ' peek-chip'}
-                        disabled={reqPending}
-                        data-pending={reqPending || undefined}
-                        title={instant ? '对方已设总是同意，点击立即看牌（本手将不可对赌）' : '发送看牌申请'}
-                        onClick={() => send({ op: 'requestPeek', hand: v.hand, to: target.id })}
-                      >
-                        <Eye aria-hidden="true" />
-                        {instant ? '直接看 ' : '看 '}{target.name}
-                      </button>
-                    )
-                  }
-                  const label =
-                    target.peekState === 'pending'
-                      ? `等 ${target.name} 同意…`
-                      : target.peekState === 'rejected'
-                        ? `${target.name} 已拒`
-                        : `观牌 · ${target.name}`
-                  return (
-                    <span key={target.id} className={'peek-pill is-' + target.peekState}>
-                      <Eye aria-hidden="true" />
-                      {label}
-                    </span>
-                  )
-                })
-              )}
-            </div>
+        <div className="actions waiting">
+          {showSideBetBtn ? (
+            <button
+              type="button"
+              className={'block ' + (mySideBet ? 'green' : 'orange') + ' sidebet-trigger'}
+              disabled={pending.has('sideBet')}
+              onClick={() => setSideBetOpen(true)}
+            >
+              <Dices aria-hidden="true" />
+              {mySideBet
+                ? `已押 ${mySideBet.targetName} ${fmt(mySideBet.amount)}`
+                : sidePoolTotal > 0
+                  ? `外围对赌 · 池 ${fmt(sidePoolTotal)}`
+                  : '外围对赌'}
+            </button>
+          ) : (
+            msg && <span className="waiting-msg">{msg}</span>
           )}
         </div>
         {sideBetOpen && (v.canSideBet || mySideBet) && (
@@ -251,6 +286,13 @@ export function Actions({ v, settling = false, send, pending = emptyPending, lea
               if (v.showOnCall) setCallOpen(true)
               else move({ type: call ? 'call' : 'check' })
             }}
+            {...(noCall
+              ? tipEvents(() => buildConceptTip('force_dare'), 'top')
+              : mustBet
+                ? tipEvents(() => buildConceptTip('lion_roar'), 'top')
+                : v.showOnCall
+                  ? tipEvents(() => buildConceptTip('tail_wag'), 'top')
+                  : {})}
           >
             {call
               ? noCall
@@ -267,44 +309,81 @@ export function Actions({ v, settling = false, send, pending = emptyPending, lea
             <ChevronsUp />
             {raise}
           </button>
-          {v.skill && skill && (
-            <button
-              className="block purple joker-activate"
-              disabled={turnPending}
-              data-pending={turnTarget === 'skill' || undefined}
-              data-slow={(turnTarget === 'skill' && turnSlow) || undefined}
-              onClick={() => setSkillOpen(true)}
-            >
-              发动 · {skill.name}
-            </button>
-          )}
-          {!v.code && coach && (
-            <button
-              type="button"
-              className="block orange gto-trigger"
-              aria-label="查看 GTO 标准答案"
-              onClick={() => setGtoOpen(true)}
-            >
-              <Lightbulb aria-hidden="true" />
-              GTO 答案
-            </button>
+          {ch ? (
+            <>
+              {squadReady.length > 0 && challengeOps && (
+                <button
+                  className="block purple joker-activate"
+                  disabled={turnPending}
+                  onClick={() => {
+                    setSelectedSquadJoker(squadReady.length === 1 ? squadReady[0].jokerId : undefined)
+                    setSkillOpen(true)
+                  }}
+                >
+                  <Sparkles aria-hidden="true" />
+                  {squadReady.length === 1
+                    ? '发动 · ' + squadReady[0].name
+                    : `小丑技能 (${squadReady.length})`}
+                </button>
+              )}
+              {ch.items.length > 0 && challengeOps && (
+                <button
+                  type="button"
+                  className="block orange gto-trigger"
+                  aria-label="打开老千道具袋"
+                  onClick={() => {
+                    setSelectedItemSlot(undefined)
+                    setItemsOpen(true)
+                  }}
+                >
+                  <Backpack aria-hidden="true" />
+                  道具 ({ch.items.length})
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              {v.skill && skill && (
+                <button
+                  className="block purple joker-activate"
+                  disabled={turnPending}
+                  data-pending={turnTarget === 'skill' || undefined}
+                  data-slow={(turnTarget === 'skill' && turnSlow) || undefined}
+                  onClick={() => setSkillOpen(true)}
+                  {...tipEvents(() => buildSkillJokerTip(me.joker, { readyNow: true }), 'top')}
+                >
+                  发动 · {skill.name}
+                </button>
+              )}
+              {!v.code && coach && (
+                <button
+                  type="button"
+                  className="block orange gto-trigger"
+                  aria-label="查看 GTO 标准答案"
+                  onClick={() => setGtoOpen(true)}
+                >
+                  <Lightbulb aria-hidden="true" />
+                  GTO 答案
+                </button>
+              )}
+            </>
           )}
         </div>
         <div className="actions raising" inert={!open}>
           <div className="action-status">
             {show !== undefined && (
-              <strong className="joker-action-hint">
+              <strong className="joker-action-hint" {...tipEvents(() => buildConceptTip('tail_wag'), 'top')}>
                 摇尾巴 · 亮出 {rankLabel(me.cards[show])}
                 {SUIT_GLYPH[me.cards[show][1]]}
               </strong>
             )}
             {betSkill === 'freeze' && (
-              <strong className="joker-action-hint">
+              <strong className="joker-action-hint" {...tipEvents(() => buildConceptTip('frost_freeze'), 'top')}>
                 冰封 · 下注后本轮禁止加注
               </strong>
             )}
             {betSkill === 'dare' && (
-              <strong className="joker-action-hint">
+              <strong className="joker-action-hint" {...tipEvents(() => buildConceptTip('force_dare'), 'top')}>
                 加戏 · 对手须加注或弃牌
               </strong>
             )}
@@ -372,14 +451,394 @@ export function Actions({ v, settling = false, send, pending = emptyPending, lea
               disabled={turnPending || invalid}
               data-pending={turnTarget === 'raise' || undefined}
               data-slow={(turnTarget === 'raise' && turnSlow) || undefined}
-              onClick={() => move({ type: 'raise', to: amount, show, ...(betSkill ? { joker: true as const } : {}) })}
+              onClick={() =>
+                move({
+                  type: 'raise',
+                  to: amount,
+                  show,
+                  ...(betSkill ? { joker: true as const } : {}),
+                })
+              }
             >
               {amount === regularMax ? '全下' : raise + '至'} {fmt(amount)}
             </button>
           </div>
         </div>
       </div>
-      {skillOpen && v.skill && skill && (
+      {skillOpen && ch && challengeOps && (
+        <Modal
+          title={
+            selectedSquadJoker
+              ? (ch.activeSkills.find((a) => a.jokerId === selectedSquadJoker)?.name ?? '小丑技能')
+              : '小丑主动技能'
+          }
+          close={() => {
+            setSkillOpen(false)
+            setSelectedSquadJoker(undefined)
+            setSwapHolePick(undefined)
+          }}
+          small
+        >
+          {selectedSquadJoker && ch.activeSkills.find((a) => a.jokerId === selectedSquadJoker && a.ready) ? (() => {
+            const opt = ch.activeSkills.find((a) => a.jokerId === selectedSquadJoker)!
+            const liveOpps = v.players.filter(
+              (p) =>
+                p.seat !== v.me &&
+                (p.status === 'playing' || p.status === 'allin') &&
+                (opt.needsTarget !== 'hiddenEnemy' || p.cards.length < 2),
+            )
+            return (
+              <>
+                <p>{opt.text}</p>
+                {opt.needsTarget === 'hole' ? (
+                  <ChooseHole
+                    cards={me.cards}
+                    gildedCards={ch.gildedCards}
+                    cardTags={ch.cardTags}
+                    select={(i) => {
+                      challengeOps.useSquadSkill(opt.jokerId, i)
+                      setSkillOpen(false)
+                      setSelectedSquadJoker(undefined)
+                    }}
+                  />
+                ) : opt.needsTarget === 'board' ? (
+                  <ChooseHole
+                    cards={v.board}
+                    gildedCards={ch.gildedCards}
+                    cardTags={ch.cardTags}
+                    select={(i) => {
+                      challengeOps.useSquadSkill(opt.jokerId, i)
+                      setSkillOpen(false)
+                      setSelectedSquadJoker(undefined)
+                    }}
+                  />
+                ) : opt.needsTarget === 'holeAndBoard' ? (
+                  swapHolePick === undefined ? (
+                    <>
+                      <p>第 1 步：选择你要换出去的底牌（或点下方自动最优互换）</p>
+                      <ChooseHole
+                        cards={me.cards}
+                        gildedCards={ch.gildedCards}
+                        cardTags={ch.cardTags}
+                        select={(i) => setSwapHolePick(i)}
+                      />
+                      <button
+                        type="button"
+                        className="block purple"
+                        onClick={() => {
+                          challengeOps.useSquadSkill(opt.jokerId)
+                          setSkillOpen(false)
+                          setSelectedSquadJoker(undefined)
+                          setSwapHolePick(undefined)
+                        }}
+                      >
+                        智能最优互换
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <p>第 2 步：选择要换入的公共牌</p>
+                      <ChooseHole
+                        cards={v.board}
+                        gildedCards={ch.gildedCards}
+                        cardTags={ch.cardTags}
+                        select={(bi) => {
+                          challengeOps.useSquadSkill(opt.jokerId, `${swapHolePick}:${bi}`)
+                          setSkillOpen(false)
+                          setSelectedSquadJoker(undefined)
+                          setSwapHolePick(undefined)
+                        }}
+                      />
+                    </>
+                  )
+                ) : opt.needsTarget === 'enemy' || opt.needsTarget === 'hiddenEnemy' ? (
+                  <div className="ch-action-list">
+                    {liveOpps.map((opp) => (
+                      <div className="ch-action-item is-ready" key={opp.id}>
+                        <Avatar id={opp.joker} />
+                        <div className="ch-action-item-body">
+                          <strong>{opp.name}</strong>
+                          <span>剩余筹码 {fmt(opp.chips)}</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="block purple"
+                          onClick={() => {
+                            challengeOps.useSquadSkill(opt.jokerId, opp.id)
+                            setSkillOpen(false)
+                            setSelectedSquadJoker(undefined)
+                          }}
+                        >
+                          指定
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <button
+                    className="block purple"
+                    onClick={() => {
+                      challengeOps.useSquadSkill(opt.jokerId)
+                      setSkillOpen(false)
+                      setSelectedSquadJoker(undefined)
+                    }}
+                  >
+                    确认发动 · {opt.name}
+                  </button>
+                )}
+              </>
+            )
+          })() : (
+            <div className="ch-action-list">
+              {ch.activeSkills.map((opt) => {
+                const spec = getChallengeJokerSpec(opt.jokerId)
+                const member = ch.squad.find((j) => j.id === opt.jokerId)
+                return (
+                  <div
+                    className={'ch-action-item' + (opt.ready ? ' is-ready' : '')}
+                    key={opt.jokerId}
+                    {...tipEvents(() =>
+                      buildChallengeJokerTip(opt.jokerId, {
+                        level: member?.level ?? 1,
+                        wait: member?.wait ?? 0,
+                        ready: opt.ready,
+                        disabledReason: opt.disabledReason,
+                        inTable: true,
+                      }),
+                    )}
+                  >
+                    <ChallengeJokerPortrait id={opt.jokerId} level={member?.level ?? 1} />
+                    <div className="ch-action-item-body">
+                      <strong>
+                        {spec.name} · {opt.name} {(member?.level ?? 1) >= 2 ? '★' : ''}
+                      </strong>
+                      <span>{opt.text}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className={'block ' + (opt.ready ? 'purple' : 'slate')}
+                      disabled={!opt.ready}
+                      onClick={() => {
+                        if (opt.needsTarget) {
+                          setSelectedSquadJoker(opt.jokerId)
+                        } else {
+                          challengeOps.useSquadSkill(opt.jokerId)
+                          setSkillOpen(false)
+                        }
+                      }}
+                    >
+                      {opt.ready ? '发动' : (opt.disabledReason ?? '不可用')}
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </Modal>
+      )}
+      {ch?.pendingSkill && challengeOps && (
+        <Modal title={getChallengeJokerSpec(ch.pendingSkill.jokerId).name} small>
+          <p>{ch.pendingSkill.prompt}</p>
+          <div className="joker-pending-card">
+            {ch.pendingSkill.cards.map((card, i) => (
+              <Face
+                key={`${card}-${i}`}
+                card={card}
+                gilded={ch.gildedCards.includes(card)}
+                tags={ch.cardTags[card]}
+              />
+            ))}
+          </div>
+          <div className="joker-options">
+            {ch.pendingSkill.options.map(({ value, label }) => (
+              <button
+                className="block"
+                key={value}
+                onClick={() => challengeOps.resolvePendingSkill(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </Modal>
+      )}
+      {itemsOpen && ch && challengeOps && (() => {
+        const selectedItem =
+          selectedItemSlot !== undefined
+            ? ch.items.find((it) => it.slot === selectedItemSlot)
+            : undefined
+        return (
+        <Modal
+          title={selectedItem ? CHALLENGE_ITEMS[selectedItem.id].name : '老千道具袋'}
+          close={() => {
+            setItemsOpen(false)
+            setSelectedItemSlot(undefined)
+            setSwapHolePick(undefined)
+          }}
+          small
+        >
+          {selectedItem ? (() => {
+            const slotObj = selectedItem
+            const spec = CHALLENGE_ITEMS[slotObj.id]
+            const liveOpps = v.players.filter(
+              (p) =>
+                p.seat !== v.me &&
+                (p.status === 'playing' || p.status === 'allin') &&
+                (spec.needsTarget !== 'hiddenEnemy' || p.cards.length < 2),
+            )
+            return (
+              <>
+                <p>{spec.text}</p>
+                {spec.needsTarget === 'hole' ? (
+                  <ChooseHole
+                    cards={me.cards}
+                    gildedCards={ch.gildedCards}
+                    cardTags={ch.cardTags}
+                    select={(i) => {
+                      challengeOps.useItem(slotObj.slot, i)
+                      setItemsOpen(false)
+                      setSelectedItemSlot(undefined)
+                    }}
+                  />
+                ) : spec.needsTarget === 'board' ? (
+                  <ChooseHole
+                    cards={v.board}
+                    gildedCards={ch.gildedCards}
+                    cardTags={ch.cardTags}
+                    select={(i) => {
+                      challengeOps.useItem(slotObj.slot, i)
+                      setItemsOpen(false)
+                      setSelectedItemSlot(undefined)
+                    }}
+                  />
+                ) : spec.needsTarget === 'holeAndBoard' ? (
+                  swapHolePick === undefined ? (
+                    <>
+                      <p>第 1 步：选择你要换出去的底牌（或点下方自动最优互换）</p>
+                      <ChooseHole
+                        cards={me.cards}
+                        gildedCards={ch.gildedCards}
+                        cardTags={ch.cardTags}
+                        select={(i) => setSwapHolePick(i)}
+                      />
+                      <button
+                        type="button"
+                        className="block orange"
+                        onClick={() => {
+                          challengeOps.useItem(slotObj.slot)
+                          setItemsOpen(false)
+                          setSelectedItemSlot(undefined)
+                          setSwapHolePick(undefined)
+                        }}
+                      >
+                        智能最优互换
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <p>第 2 步：选择要换入的公共牌</p>
+                      <ChooseHole
+                        cards={v.board}
+                        gildedCards={ch.gildedCards}
+                        cardTags={ch.cardTags}
+                        select={(bi) => {
+                          challengeOps.useItem(slotObj.slot, `${swapHolePick}:${bi}`)
+                          setItemsOpen(false)
+                          setSelectedItemSlot(undefined)
+                          setSwapHolePick(undefined)
+                        }}
+                      />
+                    </>
+                  )
+                ) : (
+                  <div className="ch-action-list">
+                    {liveOpps.map((opp) => (
+                      <div className="ch-action-item is-ready" key={opp.id}>
+                        <Avatar id={opp.joker} />
+                        <div className="ch-action-item-body">
+                          <strong>{opp.name}</strong>
+                          <span>剩余筹码 {fmt(opp.chips)}</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="block orange"
+                          onClick={() => {
+                            challengeOps.useItem(slotObj.slot, opp.id)
+                            setItemsOpen(false)
+                            setSelectedItemSlot(undefined)
+                          }}
+                        >
+                          指定
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )
+          })() : (
+            <div className="ch-action-list">
+              {ch.items.map((item) => {
+                const spec = CHALLENGE_ITEMS[item.id]
+                const disabledPostflop = Boolean(spec.postflopOnly && (v.phase === 'preflop' || v.board.length < 1))
+                const disabledBurnFloor = Boolean(item.id === 'burn_board' && !disabledPostflop && v.board.length <= 2)
+                const noEnemy =
+                  (spec.needsTarget === 'enemy' || spec.needsTarget === 'hiddenEnemy') &&
+                  !v.players.some(
+                    (p) =>
+                      p.seat !== v.me &&
+                      (p.status === 'playing' || p.status === 'allin') &&
+                      (spec.needsTarget !== 'hiddenEnemy' || p.cards.length < 2),
+                  )
+                const disabledReason = disabledPostflop
+                  ? '翻牌后可用'
+                  : disabledBurnFloor
+                    ? '桌面至少保留 2 张公牌'
+                    : noEnemy
+                      ? '无目标'
+                      : undefined
+                const disabled = Boolean(disabledReason)
+                return (
+                  <div
+                    className={'ch-action-item' + (!disabled ? ' is-ready' : '')}
+                    key={item.slot}
+                    {...tipEvents(() =>
+                      buildChallengeItemTip(item.id, {
+                        inTable: true,
+                        usable: !disabled,
+                        disabledReason,
+                      }),
+                    )}
+                  >
+                    <div className="ch-action-item-body">
+                      <strong>{spec.name}</strong>
+                      <span>{spec.text}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className={'block ' + (!disabled ? 'orange' : 'slate')}
+                      disabled={disabled}
+                      onClick={() => {
+                        if (spec.needsTarget) {
+                          setSwapHolePick(undefined)
+                          setSelectedItemSlot(item.slot)
+                        } else {
+                          challengeOps.useItem(item.slot)
+                          setItemsOpen(false)
+                        }
+                      }}
+                    >
+                      {disabledReason ?? '使用'}
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </Modal>
+        )
+      })()}
+      {skillOpen && !ch && v.skill && skill && (
         <Modal title={skill.name} close={() => setSkillOpen(false)} small>
           <TurnFuse deadline={v.localDeadline} duration={v.rules.seconds * 1000} paused={turnPending} />
           <p>{skill.text}</p>
@@ -387,7 +846,7 @@ export function Actions({ v, settling = false, send, pending = emptyPending, lea
             <ChooseHole
               cards={me.cards}
               select={(i) => {
-                setShow(i)
+                setShow(i === 0 ? 0 : 1)
                 setBetSkill(undefined)
                 setSkillOpen(false)
                 setAmount(minTo)
@@ -430,7 +889,9 @@ export function Actions({ v, settling = false, send, pending = emptyPending, lea
       )}
       {v.skillPending && (
         <Modal title={JOKER_SKILLS[v.skillPending.id].name} small>
-          <TurnFuse deadline={v.localDeadline} duration={v.rules.seconds * 1000} paused={turnPending} />
+          {!ch && v.deadline > 0 && (
+            <TurnFuse deadline={v.localDeadline} duration={v.rules.seconds * 1000} paused={turnPending} />
+          )}
           <p>{v.skillPending.prompt}</p>
           <div className="joker-pending-card">
             <Face card={v.skillPending.card} />
@@ -453,11 +914,13 @@ export function Actions({ v, settling = false, send, pending = emptyPending, lea
       )}
       {callOpen && v.showOnCall && (
         <Modal title={'亮牌并跟注 ' + fmt(call)} close={() => setCallOpen(false)} small>
-          <TurnFuse deadline={v.localDeadline} duration={v.rules.seconds * 1000} paused={turnPending} />
+          {!ch && v.deadline > 0 && (
+            <TurnFuse deadline={v.localDeadline} duration={v.rules.seconds * 1000} paused={turnPending} />
+          )}
           <p>选择一张底牌公开。</p>
           <ChooseHole cards={me.cards} select={(i) => {
             setCallOpen(false)
-            move({ type: 'call', show: i })
+            move({ type: 'call', show: i === 0 ? 0 : 1 })
           }} />
         </Modal>
       )}

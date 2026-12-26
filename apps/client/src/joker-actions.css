@@ -1,10 +1,14 @@
 .joker-art {
   position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
   transform-origin: center 72%;
 }
-.joker-action-effect,
+.joker-art > .avatar {
+  position: relative;
+  z-index: 1;
+}
 .joker-heat,
 .joker-flames,
 .joker-embers {
@@ -12,42 +16,15 @@
   inset: 0;
   pointer-events: none;
 }
-.joker-action-effect i,
 .joker-heat i {
   position: absolute;
   display: block;
-}
-.joker-action-effect i {
-  opacity: 0;
-}
-.joker-action-effect i:nth-child(1) { --piece: 0; }
-.joker-action-effect i:nth-child(2) { --piece: 1; }
-.joker-action-effect i:nth-child(3) { --piece: 2; }
-
-.joker-art[data-action='check'] {
-  animation: joker-nod 950ms ease-in-out;
-}
-.joker-art[data-action='check'] i {
-  top: 22%;
-  left: calc(32% + 15% * var(--piece));
-  width: 7%;
-  aspect-ratio: 1;
-  background: #e7fff5;
-  animation: joker-tick 725ms steps(5) calc(125ms + var(--piece) * 94ms);
-}
-@keyframes joker-nod {
-  22% { transform: translateY(6%) scaleY(0.88); }
-  44% { transform: translateY(-2%) scaleY(1.03); }
-  65% { transform: translateY(4%) scaleY(0.92); }
-}
-@keyframes joker-tick {
-  12%, 62% { opacity: 1; }
-  100% { transform: translateY(-260%); }
 }
 
 /* Centre the 71 × 95 painted card on the avatar, leaving room for particles. */
 .joker-paint {
   position: absolute;
+  z-index: 1;
   width: calc(100% * 161 / 71);
   height: calc(100% * 157 / 95);
   left: calc(-100% * 45 / 71);
@@ -62,11 +39,6 @@
 
 .joker-heat {
   z-index: 2;
-  --flame-height: 33%;
-  --glow: #ff72249e;
-  --flame: linear-gradient(0deg, #fff8ad 0 27%, #ffb537 27% 51%, #ff6a2e 51% 77%, #f6422d 77%);
-}
-.joker-heat[data-heat='allin'] {
   --flame-height: 74%;
   --glow: #ff4b51d9;
   --flame: linear-gradient(0deg, #fff7b8 0 22%, #ffc13c 22% 47%, #ff6a26 47% 72%, #ff3f55 72% 88%, #d94d9e 88%);

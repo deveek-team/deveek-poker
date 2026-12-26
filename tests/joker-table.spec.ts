@@ -181,7 +181,7 @@ async function checkLayout(page: Page, stage: string, engine: string) {
     const issues = await page.evaluate(() => {
       const all = (s: string) => Array.from(document.querySelectorAll<HTMLElement>(s)).filter((el) => el.getClientRects().length)
       const blocks = all(
-        '.player,.board,.information,.inhand,.my-state,.actions,.tools,.room-tools,.pot,.street,.wager,.seat-hand:has(.reveal) .avatar,.reveal .card,.reveal-action',
+        '.player,.board,.table-score .info-pill,.inhand,.my-state,.actions,.tools,.room-tools,.pot,.wager,.seat-hand:has(.reveal,.opp-backs) .avatar,.reveal .card,.opp-backs .card,.reveal-action',
       )
       const failures: string[] = []
       if (innerWidth >= 1440 && innerHeight >= 900) {
@@ -191,7 +191,7 @@ async function checkLayout(page: Page, stage: string, engine: string) {
       const testNodes = [
         ...blocks,
         ...all(
-          '.player .avatar,.player .last,.player .balance,.actions button,.actions input,.reveal,.pot-results,.board .face',
+          '.player .avatar,.player .last,.player .balance,.actions button,.actions input,.reveal,.opp-backs,.pot-results,.board .face',
         ),
       ]
       const name = (el: HTMLElement) => String(el.className).trim()
@@ -212,6 +212,8 @@ async function checkLayout(page: Page, stage: string, engine: string) {
           failures.push('text ' + name(el))
         for (const neighbor of blocks) {
           if (el.contains(neighbor) || neighbor.contains(el)) continue
+          if (el.parentElement === neighbor.parentElement && el.parentElement?.matches('.reveal,.opp-backs')) continue
+          if (el.matches('.last') && neighbor.matches('.avatar') && el.closest('.portrait') === neighbor.closest('.portrait')) continue
           const d = neighbor.getBoundingClientRect()
           if (
             Math.min(b.right, d.right) - Math.max(b.left, d.left) > 1 &&
@@ -225,6 +227,29 @@ async function checkLayout(page: Page, stage: string, engine: string) {
         const width = foldedJoker.getBoundingClientRect().width
         for (const joker of all('.seat-hand:has(.reveal) .avatar')) {
           if (joker.getBoundingClientRect().width !== width) failures.push('revealed Joker size')
+        }
+      }
+      if (innerHeight > 560) {
+        const centerX = (el: Element) => {
+          const r = el.getBoundingClientRect()
+          return r.left + r.width / 2
+        }
+        for (const seat of all('.seat')) {
+          const portrait = seat.querySelector('.portrait')
+          if (!portrait) continue
+          const px = centerX(portrait)
+          for (const sel of ['.player-name', '.balance']) {
+            const target = seat.querySelector(sel)
+            if (target && Math.abs(centerX(target) - px) > 1.5) {
+              failures.push('align ' + sel + ' ' + Math.round(centerX(target) - px))
+            }
+          }
+          if (seat.closest('.north')) {
+            const wager = seat.querySelector('.wager')
+            if (wager && getComputedStyle(wager).visibility !== 'hidden' && Math.abs(centerX(wager) - px) > 1.5) {
+              failures.push('align north-wager ' + Math.round(centerX(wager) - px))
+            }
+          }
         }
       }
       return Array.from(new Set(failures))
@@ -302,7 +327,7 @@ test('8 seated players, full raise panel, flop and all-in showdown', async ({
     await btn(page, '全下').click()
     await btn(page, '全下 1,980').click()
     await expect(page.locator('.player.won').first()).toBeVisible()
-    await expect(page.locator('.community .information')).toHaveCount(0)
+    await expect(page.locator('.table-score .info-pill')).toHaveCount(0)
     await expect(page.locator('.wager,.bets-open')).toHaveCount(0)
     await expect(page.locator('.seat.folded')).toHaveCount(1)
     await expect(page.locator('.reveal .card')).toHaveCount((MAX_SEATS - 2) * 2)
@@ -423,6 +448,250 @@ test('street wagers remain visible across raises, partial calls, folds and all-i
         JSON.stringify({ sizes, stages: ['bets', 'large-bets'], players: MAX_SEATS, passed: true }, null, 2),
       )
     }
+  } finally {
+    await Promise.allSettled(guests.map((g) => g.leave()))
+  }
+})
+
+test('table layout, Jokers and cards stay locked across fold, reveal, side-pot, skills and next-hand states', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(90_000)
+  const checkSizes = [
+    [1440, 900],
+    [1280, 720],
+    [1100, 580],
+    [900, 620],
+    [844, 390],
+    [568, 320],
+  ] as const
+  const snapshotGeometry = () =>
+    page.evaluate(() => {
+      const rect = (el: Element | null) => {
+        if (!el) return null
+        const b = el.getBoundingClientRect()
+        return { x: b.x, y: b.y, w: b.width, h: b.height }
+      }
+      const seats = Object.fromEntries(
+        Array.from(document.querySelectorAll<HTMLElement>('.seat')).map((el) => [
+          el.dataset.seat!,
+          rect(el.querySelector('.portrait')),
+        ]),
+      )
+      const seatCards = Object.fromEntries(
+        Array.from(document.querySelectorAll<HTMLElement>('.seat')).map((el) => {
+          const cards = Array.from(el.querySelectorAll<HTMLElement>('.opp-backs > .opp-mini-back, .reveal > .card'))
+          return [
+            el.dataset.seat!,
+            cards.map((card) => {
+              const visual = card.matches('.face') ? card.querySelector('.card-paper rect:nth-of-type(1)') : card
+              return {
+                rect: rect(visual),
+                rotate: getComputedStyle(card).rotate,
+              }
+            }),
+          ]
+        }),
+      )
+      const inhandRotates = Array.from(document.querySelectorAll<HTMLElement>('.inhand > .card')).map(
+        (card) => getComputedStyle(card).rotate,
+      )
+      return {
+        rail: rect(document.querySelector('.rail')),
+        board: rect(document.querySelector('.board')),
+        slots: Array.from(document.querySelectorAll('.board-slot')).map(rect),
+        myPortrait: rect(document.querySelector('.my-profile .portrait')),
+        inhand: rect(document.querySelector('.inhand')),
+        inhandRotates,
+        seats,
+        seatCards,
+      }
+    })
+  const captureAllSizes = async () => {
+    const map = new Map<string, Awaited<ReturnType<typeof snapshotGeometry>>>()
+    for (const [width, height] of checkSizes) {
+      await page.setViewportSize({ width, height })
+      await page.evaluate(
+        () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+      )
+      map.set(`${width}x${height}`, await snapshotGeometry())
+    }
+    return map
+  }
+  const assertLocked = (
+    label: string,
+    base: Map<string, Awaited<ReturnType<typeof snapshotGeometry>>>,
+    next: Map<string, Awaited<ReturnType<typeof snapshotGeometry>>>,
+  ) => {
+    const diffs: string[] = []
+    const cmp = (vp: string, name: string, a: { x: number; y: number; w: number; h: number } | null, b: { x: number; y: number; w: number; h: number } | null) => {
+      if (!a || !b) {
+        diffs.push(`${vp} ${name}: missing`)
+        return
+      }
+      for (const k of ['x', 'y', 'w', 'h'] as const) {
+        if (Math.abs(b[k] - a[k]) > 0.75) {
+          diffs.push(`${vp} ${name}.${k}: ${a[k].toFixed(1)} -> ${b[k].toFixed(1)}`)
+        }
+      }
+    }
+    for (const [vp, a] of base) {
+      const b = next.get(vp)!
+      cmp(vp, 'rail', a.rail, b.rail)
+      cmp(vp, 'board', a.board, b.board)
+      cmp(vp, 'myPortrait', a.myPortrait, b.myPortrait)
+      cmp(vp, 'inhand', a.inhand, b.inhand)
+      a.slots.forEach((slot, i) => cmp(vp, `slot${i}`, slot, b.slots[i]))
+      for (const [seatId, pA] of Object.entries(a.seats)) {
+        cmp(vp, `seat${seatId}`, pA, b.seats[seatId] ?? null)
+      }
+    }
+    expect(diffs, label).toEqual([])
+  }
+
+  await page.goto('/')
+  await login(page, '稳如磐石')
+  await btn(page, '游戏设置').click()
+  await page.getByRole('switch', { name: '动态效果' }).click()
+  await btn(page, '关闭').click()
+  await btn(page, '创建房间').click()
+  await btn(page, '2,000').click()
+  await btn(page, '60 秒').click()
+  await btn(page, '手动').click()
+  await page.getByRole('dialog').getByRole('button', { name: '创建房间' }).click()
+  const code = await page.locator('.room-heading b').innerText()
+  const guests: Room[] = []
+  let scriptMode: 'flop' | 'sidepot' = 'flop'
+  try {
+    for (const [i, name] of ['磐石甲', '磐石乙', '磐石丙'].entries()) {
+      const g = await new Client(baseURL!).joinById(code, {
+        token: await testToken(baseURL!, name),
+        profile: { name, joker: JOKERS[i + 1].id },
+      })
+      guests.push(g)
+      g.onMessage('snapshot', (v: Snapshot) => {
+        if (!v.choices || v.actor !== v.me) return
+        if (scriptMode === 'flop') {
+          if (i === 2 && v.phase === 'preflop') {
+            g.send('cmd', { op: 'move', hand: v.hand, turn: v.turn, move: { type: 'fold' } })
+          } else {
+            g.send('cmd', {
+              op: 'move',
+              hand: v.hand,
+              turn: v.turn,
+              move: { type: v.choices.call ? 'call' : 'check' },
+            })
+          }
+          return
+        }
+        // Push all-in on flop to create main pot + side pot (host has fewer chips after gifting)
+        const move = v.choices.canRaise
+          ? { type: 'raise' as const, to: v.choices.maxTo }
+          : { type: 'call' as const }
+        g.send('cmd', { op: 'move', hand: v.hand, turn: v.turn, move })
+      })
+    }
+    // Gift 1,100 to 磐石甲 so host has 900 vs others 2,000 / 3,100 -> real side pot!
+    await btn(page, '赠送筹码给 磐石甲').click()
+    await page.getByLabel('筹码数量').fill('1100')
+    await btn(page, '确认赠送').click()
+    await btn(page, '开始游戏').click()
+    await btn(page, '跟注 20').waitFor()
+
+    // 1. Live preflop baseline (after 磐石丙 folded, while 磐石甲 & 磐石乙 have .opp-backs)
+    const preflopGeo = await captureAllSizes()
+
+    // 2. Call to reach flop -> verifies board reveal + card back vs face visual size parity!
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await btn(page, '跟注 20').click()
+    await expect(page.locator('.board .board-card[data-state="revealed"]')).toHaveCount(3)
+    const cardParity = await page.evaluate(() => {
+      const rev = document.querySelector('.board-card[data-state="revealed"] .face .card-paper rect:nth-of-type(1)')
+      const hid = document.querySelector('.board-card[data-state="hidden"] .back')
+      if (!rev || !hid) return null
+      const rb = rev.getBoundingClientRect()
+      const hb = hid.getBoundingClientRect()
+      return {
+        dw: Math.abs(rb.width - hb.width),
+        dh: Math.abs(rb.height - hb.height),
+        dy: Math.abs(rb.top - hb.top),
+      }
+    })
+    expect(cardParity).not.toBeNull()
+    expect(cardParity!.dw).toBeLessThanOrEqual(1)
+    expect(cardParity!.dh).toBeLessThanOrEqual(1)
+    expect(cardParity!.dy).toBeLessThanOrEqual(1)
+    const flopGeo = await captureAllSizes()
+    assertLocked('preflop -> flop', preflopGeo, flopGeo)
+
+    // 3. All-in showdown with multi-pot (.pot-results mounts, .information & .wager unmount, opponents reveal!)
+    scriptMode = 'sidepot'
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await btn(page, '下注').click()
+    await btn(page, '全下').click()
+    await page.locator('.actions button[data-poker-move]:has-text("全下")').click()
+    await expect(page.locator('.pot-results .pot-result')).toHaveCount(2)
+    const showdownGeo = await captureAllSizes()
+    assertLocked('flop -> multi-pot showdown', preflopGeo, showdownGeo)
+    // Verify opponents' hole cards keep identical position, size, and tilted fan angle before & after flip.
+    const oppCardDiffs: string[] = []
+    for (const [vp, pre] of preflopGeo) {
+      const show = showdownGeo.get(vp)!
+      expect(pre.inhandRotates, vp + ' hero fan rotates').toEqual(['-6deg', '7deg'])
+      let checkedSeats = 0
+      for (const [seatId, backCards] of Object.entries(pre.seatCards)) {
+        const faceCards = show.seatCards[seatId] ?? []
+        if (backCards.length !== 2 || faceCards.length !== 2) continue
+        checkedSeats++
+        for (const idx of [0, 1] as const) {
+          if (backCards[idx].rotate !== pre.inhandRotates[idx]) {
+            oppCardDiffs.push(`${vp} seat${seatId} back[${idx}].rotate: ${backCards[idx].rotate}`)
+          }
+          if (faceCards[idx].rotate !== pre.inhandRotates[idx]) {
+            oppCardDiffs.push(`${vp} seat${seatId} face[${idx}].rotate: ${faceCards[idx].rotate}`)
+          }
+          const a = backCards[idx].rect
+          const b = faceCards[idx].rect
+          if (!a || !b) {
+            oppCardDiffs.push(`${vp} seat${seatId} card[${idx}]: missing`)
+            continue
+          }
+          for (const k of ['x', 'y', 'w', 'h'] as const) {
+            if (Math.abs(b[k] - a[k]) > 1.25) {
+              oppCardDiffs.push(`${vp} seat${seatId} card[${idx}].${k}: ${a[k].toFixed(1)} -> ${b[k].toFixed(1)}`)
+            }
+          }
+        }
+      }
+      expect(checkedSeats, vp + ' active opponent seats compared').toBeGreaterThanOrEqual(2)
+    }
+    expect(oppCardDiffs, 'opponent face-down vs face-up parity').toEqual([])
+
+    // 4. Verify toggling the out-of-flow floating Effect Log Panel causes zero geometry shift across all sizes
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await btn(page, '触发日志').click()
+    await expect(page.locator('.ef-log-panel')).toBeVisible()
+    const logOpenGeo = await captureAllSizes()
+    assertLocked('showdown + effect log panel open', preflopGeo, logOpenGeo)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await btn(page, '触发日志').click()
+    await expect(page.locator('.ef-log-panel')).toHaveCount(0)
+
+    // 5. Rebuy if needed and start next hand -> verifies settlement -> live play return is locked!
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const startNext = page.getByRole('button', { name: '下一手', exact: true })
+    if (await startNext.isDisabled()) {
+      await page.getByRole('button', { name: '补充筹码' }).click()
+      await btn(page, '申请补码').click()
+      await page.getByRole('button', { name: /^通过/ }).click()
+      await btn(page, '关闭').click()
+    }
+    await startNext.click()
+    await expect(page.locator('.game')).toHaveAttribute('data-hand', '2')
+    await expect(page.locator('.pot-results')).toHaveCount(0)
+    const nextHandGeo = await captureAllSizes()
+    assertLocked('showdown -> next hand', preflopGeo, nextHandGeo)
   } finally {
     await Promise.allSettled(guests.map((g) => g.leave()))
   }

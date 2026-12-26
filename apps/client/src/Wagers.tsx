@@ -5,9 +5,31 @@ import { Avatar, fmt, Modal } from './common'
 import { chipIcons } from './chips'
 import './wagers.css'
 
+function CheckMark() {
+  return (
+    <svg className="check-mark" viewBox="0 0 12 10" aria-hidden="true" shapeRendering="crispEdges">
+      <rect x="10" y="1" width="2" height="2" fill="currentColor" />
+      <rect x="9" y="2" width="2" height="2" fill="currentColor" />
+      <rect x="8" y="3" width="2" height="2" fill="currentColor" />
+      <rect x="7" y="4" width="2" height="2" fill="currentColor" />
+      <rect x="6" y="5" width="2" height="2" fill="currentColor" />
+      <rect x="5" y="6" width="2" height="2" fill="currentColor" />
+      <rect x="4" y="7" width="2" height="2" fill="currentColor" />
+      <rect x="3" y="6" width="2" height="2" fill="currentColor" />
+      <rect x="2" y="5" width="2" height="2" fill="currentColor" />
+      <rect x="1" y="4" width="2" height="2" fill="currentColor" />
+    </svg>
+  )
+}
+
 export function Wager({ player, showCheck = false }: { player: PlayerView; showCheck?: boolean }) {
   if (showCheck && player.bet === 0 && player.status === 'playing' && player.last === '过牌') {
-    return <span className="wager checked" data-bet={0}>过牌</span>
+    return (
+      <span className="wager checked" data-bet={0}>
+        <CheckMark />
+        过牌
+      </span>
+    )
   }
   const value = fmt(player.bet)
   const state = player.bet > 0 ? 'posted' : 'empty'
@@ -36,7 +58,7 @@ export function RoundBets({ v }: { v: Snapshot }) {
     <>
       <button
         type="button"
-        className="bets-open"
+        className="info-pill bets-open"
         aria-label="查看本轮下注"
         title="查看本轮下注"
         onClick={() => setOpen(true)}

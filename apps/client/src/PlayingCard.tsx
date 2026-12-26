@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import { cardBackSrc, useCardBack, type CardBackId } from './card-backs'
 
 // Pixel outlines use a 13-unit cap height. Rotate the six for the nine.
 const indices: Record<string, string> = {
@@ -14,15 +15,29 @@ const indices: Record<string, string> = {
   Q: 'M3 0H8V1H10V3H11V10H10V11H9V12H10V13H12V15H9V14H8V13H3V12H1V10H0V3H1V1H3ZM4 2V3H3V10H4V11H6V10H5V8H7V9H8V3H7V2Z',
   K: 'M0 0H6V2H5V6H6V5H7V3H8V2H7V0H12V2H11V3H10V4H9V5H8V7H9V8H10V10H11V11H12V13H7V11H8V10H7V9H6V8H5V11H6V13H0V11H2V2H0Z',
   A: 'M5 0H8V2H9V5H10V8H11V11H13V13H7V11H8V10H4V11H5V13H0V11H1V9H2V7H3V5H4V2H5ZM6 4V6H5V8H8V7H7V4Z',
+  W: 'M0 0H3V9H5V5H8V9H10V0H13V11H12V13H8V11H7V9H6V11H5V13H1V11H0Z',
 }
 
 // A 21 × 21 grid gives each tip a single pixel and each edge ten equal steps.
 const diamond = 'M-.5-10.5H.5' + 'v1h1'.repeat(10) + 'v1h-1'.repeat(10)
   + 'v1h-1' + 'v-1h-1'.repeat(10) + 'v-1h1'.repeat(10) + 'Z'
 
+// Pixel 8-point star pip for Challenge Wild Joker cards (`W*`).
+const wildStar =
+  'M-1.5-11H1.5V-5H4V-7.5H7.5V-4H5V-1.5H11V1.5H5V4H7.5V7.5H4V5H1.5V11H-1.5V5H-4V7.5H-7.5V4H-5V1.5H-11V-1.5H-5V-4H-7.5V-7.5H-4V-5H-1.5Z'
+
 function suitScale(suit: string, scale = 1) {
   // Keep the diamond's original 20 × 24 proportions.
   return suit === 'd' ? `scale(${scale * 20 / 21} ${scale * 24 / 21})` : `scale(${scale})`
+}
+
+// Balance top/bottom paper margins (4.7 vs ~5.6 in a 47.35-tall face) and match heart optical height.
+const RANK_TRANSFORM = 'translate(-15.5 -18.3) scale(.93 .97)'
+
+function pipTransform(suit: string) {
+  const y = suit === 'h' ? 8.5 : 8.1
+  const scale = suit === 'h' ? 0.89 * 1.07 : 0.89
+  return `translate(0 ${y}) ${suitScale(suit, scale)}`
 }
 
 const symbols: Record<string, string> = {
@@ -30,76 +45,109 @@ const symbols: Record<string, string> = {
   h: 'M-8-10H-4V-9H-2V-8H-1V-7H1V-8H2V-9H4V-10H8V-9H10V-7H11V-2H10V0H9V2H8V3H7V4H6V5H5V6H4V7H3V8H2V9H1V10H-1V9H-2V8H-3V7H-4V6H-5V5H-6V4H-7V3H-8V2H-9V0H-10V-2H-11V-7H-10V-9H-8Z',
   d: diamond,
   c: 'M-2-12H2V-11H4V-10H5V-8H6V-5H5V-3H4V-2H6V-3H9V-2H11V0H12V5H11V6H10V7H9V8H5V7H3V6H2V5H1V8H2V10H4V11H5V12H-5V11H-4V10H-2V8H-1V5H-2V6H-3V7H-5V8H-9V7H-10V6H-11V5H-12V0H-11V-2H-9V-3H-6V-2H-4V-3H-5V-5H-6V-8H-5V-10H-4V-11H-2Z',
+  '*': wildStar,
 }
 
 export function Suit({ s }: { s: string }) {
   return (
-    <svg className={'suit ' + s} viewBox="-12 -12 24 24" fill="currentColor" aria-hidden="true">
-      <path d={symbols[s]} transform={suitScale(s)} />
+    <svg className={'suit ' + (s === '*' ? 'wild' : s)} viewBox="-12 -12 24 24" fill="currentColor" aria-hidden="true">
+      <path d={symbols[s] ?? wildStar} transform={suitScale(s)} />
     </svg>
   )
 }
 
 export function CardPrint({ rank, suit }: { rank: string; suit: string }) {
   const paper = useId()
+  const isWild = suit === '*' || rank === '鬼' || rank === 'W'
+  const glyphKey = isWild ? 'W' : rank === '9' ? '6' : rank
+  const pipKey = isWild ? '*' : suit
   return (
     <>
       <svg className="card-print card-paper" viewBox="-20 -24 40 51" aria-hidden="true">
         <defs>
           <linearGradient id={paper} x2=".22" y2="1">
-            <stop stopColor="#fffcf5" />
-            <stop offset="1" stopColor="#f7f1e6" />
+            <stop stopColor={isWild ? '#392252' : '#fffcf5'} />
+            <stop offset="1" stopColor={isWild ? '#1e1430' : '#f7f1e6'} />
           </linearGradient>
         </defs>
-        <rect x="-19.3" y="-23.25" width="38.6" height="49" rx="2.65" fill="#c9beac" stroke="#10172bc9" strokeWidth=".95" />
-        <rect x="-19.3" y="-23" width="38.6" height="47.35" rx="2.65" fill={`url(#${paper})`} stroke="#fff" strokeWidth=".55" />
+        <rect
+          x="-19.3"
+          y="-23.25"
+          width="38.6"
+          height="49"
+          rx="2.65"
+          fill={isWild ? '#a8781b' : '#c9beac'}
+          stroke={isWild ? '#ffda54' : '#10172bc9'}
+          strokeWidth=".95"
+        />
+        <rect
+          x="-19.3"
+          y="-23"
+          width="38.6"
+          height="47.35"
+          rx="2.65"
+          fill={`url(#${paper})`}
+          stroke={isWild ? '#ffe892' : '#fff'}
+          strokeWidth=".55"
+        />
       </svg>
       <svg className="card-print" viewBox="-20 -24 40 51" fill="currentColor" aria-hidden="true">
         <g className="card-top">
-          <g transform="translate(-16 -20) scale(.9 .94)">
+          <g transform={RANK_TRANSFORM}>
             <path
               fillRule="evenodd"
-              d={indices[rank === '9' ? '6' : rank]}
+              d={indices[glyphKey] ?? indices.W}
               transform={rank === '9' ? 'rotate(180 5 6.5)' : undefined}
             />
           </g>
         </g>
-        <path className="card-pip" d={symbols[suit]} transform={`translate(0 2.4) ${suitScale(suit, .82)}`} />
+        <path className="card-pip" d={symbols[pipKey] ?? wildStar} transform={pipTransform(pipKey)} />
       </svg>
     </>
   )
 }
 
-export function CardBack({ className = 'card back' }: { className?: string }) {
+export function CardBack({
+  className = 'card back',
+  styleId,
+}: {
+  className?: string
+  styleId?: CardBackId
+}) {
+  const active = useCardBack()
+  const resolved = styleId ?? active
   return (
-    <div className={className} role="img" aria-label="牌背">
-      <svg className="card-print" viewBox="0 0 40 56" shapeRendering="crispEdges" aria-hidden="true">
-        <path fill="#a62e40" d="M0 0H40V56H0Z" />
-        <path fill="none" stroke="#ffdf95" d="M3 3H37V53H3ZM20 7L36 28L20 49L4 28Z" />
-        <path fill="#591e38" stroke="#fff2cb" d="M20 12L32 28L20 44L8 28Z" />
-        <path fill="#ffe5a0" d={symbols.d} transform={`translate(20 28) ${suitScale('d', .525)}`} />
-        <path fill="#fff2cb" d="M6 6h4v4H6zM30 6h4v4h-4zM6 46h4v4H6zM30 46h4v4h-4z" />
-      </svg>
+    <div className={className} data-card-back={resolved} role="img" aria-label="牌背">
+      <img
+        className="card-print card-back-art"
+        width={57}
+        height={73}
+        draggable={false}
+        src={cardBackSrc(resolved)}
+        alt=""
+      />
     </div>
   )
 }
 
 let reelPaperUid = 0
 export function cardFaceMarkup(card: string): string {
-  const rank = card[0] === 'T' ? '10' : card[0]
-  const suit = card[1]
+  const isWild = card === 'W*' || card[0] === 'W'
+  const rank = isWild ? 'W' : card[0] === 'T' ? '10' : card[0]
+  const suit = isWild ? '*' : card[1]
   const gid = 'rv-paper-' + (++reelPaperUid)
-  const idx = indices[rank === '9' ? '6' : rank]
+  const idx = indices[rank === '9' ? '6' : rank] ?? indices.W
   const rot9 = rank === '9' ? ' transform="rotate(180 5 6.5)"' : ''
-  return `<div class="card rv-reel-face ${suit}">
+  const cls = isWild ? 'wild' : suit
+  return `<div class="card rv-reel-face ${cls}">
     <svg class="card-print card-paper" viewBox="-20 -24 40 51" aria-hidden="true">
-      <defs><linearGradient id="${gid}" x2=".22" y2="1"><stop stop-color="#fffcf5"/><stop offset="1" stop-color="#f7f1e6"/></linearGradient></defs>
-      <rect x="-19.3" y="-23.25" width="38.6" height="49" rx="2.65" fill="#c9beac" stroke="#10172bc9" stroke-width=".95"/>
-      <rect x="-19.3" y="-23" width="38.6" height="47.35" rx="2.65" fill="url(#${gid})" stroke="#fff" stroke-width=".55"/>
+      <defs><linearGradient id="${gid}" x2=".22" y2="1"><stop stop-color="${isWild ? '#392252' : '#fffcf5'}"/><stop offset="1" stop-color="${isWild ? '#1e1430' : '#f7f1e6'}"/></linearGradient></defs>
+      <rect x="-19.3" y="-23.25" width="38.6" height="49" rx="2.65" fill="${isWild ? '#a8781b' : '#c9beac'}" stroke="${isWild ? '#ffda54' : '#10172bc9'}" stroke-width=".95"/>
+      <rect x="-19.3" y="-23" width="38.6" height="47.35" rx="2.65" fill="url(#${gid})" stroke="${isWild ? '#ffe892' : '#fff'}" stroke-width=".55"/>
     </svg>
     <svg class="card-print" viewBox="-20 -24 40 51" fill="currentColor" aria-hidden="true">
-      <g class="card-top"><g transform="translate(-16 -20) scale(.9 .94)"><path fill-rule="evenodd" d="${idx}"${rot9}/></g></g>
-      <path class="card-pip" d="${symbols[suit]}" transform="translate(0 2.4) ${suitScale(suit, .82)}"/>
+      <g class="card-top"><g transform="${RANK_TRANSFORM}"><path fill-rule="evenodd" d="${idx}"${rot9}/></g></g>
+      <path class="card-pip" d="${symbols[suit] ?? wildStar}" transform="${pipTransform(suit)}"/>
     </svg>
   </div>`
 }

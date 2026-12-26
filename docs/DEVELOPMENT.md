@@ -34,12 +34,38 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 
 1. [客户端](../apps/client/src/network.ts)提交手数、轮次和动作。[协议](../packages/protocol/src/index.ts)定义命令、规则、技能与快照。
 2. [联机房间](../apps/server/src/room.ts)从连接识别玩家，管理计时、重连、补码审批与[陪练主动社交](../packages/poker-engine/src/bot-social.ts)调度（道具反击、全下/结算/河杀/7-2 领赏、看牌回应与淘汰陪练外围对赌），并在 7-2 赏金于弃牌后补领时通过 `archive.update` 同步更新战绩与紧凑快照。
-3. [牌桌引擎](../packages/poker-engine/src/index.ts)推进牌局（含鱿鱼游戏跨手堆叠/落单结算/补码优先还债与淘汰外围彩池分账），[牌力计算](../packages/poker-engine/src/cards.ts)参与结算，[胜率与高光](../packages/poker-engine/src/equity.ts)在全下跑马和摊牌时计算逐街胜率、转牌逆转张数以及河杀/冤家牌判定。[陪练](../packages/poker-engine/src/bots.ts)按自己的视角结合[求解器](../packages/poker-engine/src/bot-strategy.ts)、[翻前 GTO](../packages/poker-engine/src/gto-preflop.ts)、鱿鱼危险态意识和[24 小丑风格](../packages/poker-engine/src/bot-styles.ts)决策。[本地练习](../apps/client/src/practice.ts)复用引擎、命令与[陪练主动社交](../packages/poker-engine/src/bot-social.ts)，并通过独立 Web Worker 调用[GTO 建议](../packages/poker-engine/src/gto.ts)（仅读取玩家可见状态，查看时暂停本地倒计时）。
-4. 按座位分别调用 `Table.view(seat)`。每手由引擎随机选定一种原位开牌风格 `revealStyle` 下发全桌。对手只看到按规则公开的牌，包含主动亮牌、技能亮牌、摊牌，以及淘汰出局后获对方「同意」或主动触发「总是（直接看）」的私密观牌；点看桌上未开公共牌（`peekBoard`）按真实切牌顺序仅向本人私密下发 3 秒（若 3 秒内恰好自动翻牌则保持正面转正）。引擎严格强制单手看牌（他人手牌或未开公共牌）与外围对赌双向互斥；牌堆、私密提示、他人看牌请求与未获授权的底牌或未开公共牌不得泄露给其他座位。
-5. [下注显示](../apps/client/src/Wagers.tsx)用 `bet` 表示本轮投入，`invested` 表示整手投入，`chips` 表示余额。`last` 只显示动作。[加注](../apps/client/src/Actions.tsx)传本轮目标总额。
-6. 登录和恢复会话时可通过可选的 `joker` 字段读写 `poker_users.joker`。离线修改的头像缓存在本机，下一次登录或恢复会话时同步。普通模式入座和重返时采用玩家头像；陪练在单人练习、普通模式和超级模式均从 24 张非默认小丑中随机分配对应角色，普通模式仅无技能，超级模式由真人三选一选牌、陪练直接沿用自身小丑与技能。
+3. [牌桌引擎](../packages/poker-engine/src/index.ts)推进牌局（含联机鱿鱼游戏跨手堆叠/落单结算/补码优先还债、淘汰外围彩池分账，以及单人练习 `noRebuy` 禁补码淘汰规则），[牌力计算](../packages/poker-engine/src/cards.ts)参与结算，[胜率与高光](../packages/poker-engine/src/equity.ts)在全下跑马和摊牌时计算逐街胜率、转牌逆转张数以及河杀/冤家牌判定。[陪练](../packages/poker-engine/src/bots.ts)按自己的视角结合[求解器](../packages/poker-engine/src/bot-strategy.ts)、[翻前 GTO](../packages/poker-engine/src/gto-preflop.ts)、鱿鱼危险态意识和[24 小丑风格](../packages/poker-engine/src/bot-styles.ts)决策。[本地练习](../apps/client/src/practice.ts)以 `noRebuy: true` 复用引擎、命令与[陪练主动社交](../packages/poker-engine/src/bot-social.ts)，判定清台胜利与筹码归零失败并支持一键重新随机抽陪练重开，同时通过独立 Web Worker 调用[GTO 建议](../packages/poker-engine/src/gto.ts)（仅读取玩家可见状态，查看时暂停本地倒计时）。
+4. 按座位分别调用 `Table.view(seat)`。每手由引擎随机选定一种原位开牌风格 `revealStyle` 下发全桌。对手牌桌牌位仅在标准德州完整两张亮牌场景下翻开（主动「亮牌」、摊牌，以及淘汰出局后直接点击对手暗牌获对方「同意」或免审批触发「总是」翻开的私密观牌）；点看桌上未开公共牌（`peekBoard`）按真实切牌顺序仅向本人私密下发 1 秒（若 1 秒内恰好自动翻牌则保持正面转正）。引擎严格强制单手看牌（他人手牌或未开公共牌）与外围对赌双向互斥；牌堆、私密提示、他人看牌请求与未获授权的底牌或未开公共牌不得泄露给其他座位。
+5. **统一特殊效果日志流（`Table.logEffect` → `Snapshot.effectLog`）**。现阶段一刀切：全模式所有特殊效果暂不做额外牌桌动画、底部 `.joker-feedback` 横幅或技能翻亮对手单张牌/透视翻牌支持，所有新开发或改动的特殊效果（小丑主被动技能、老千道具、秘技护符与规则篡改、Boss 机制、环境词条、镀金牌结算、倍率汇总、7-2 赏金、鱿鱼币/结算/还债、外围对赌、河杀/冤家高光等）**必须全部经由 `Table.logEffect()` 写入统一日志板**（联机压缩快照通过 `effectLogDelta` 增量下发），且仅记录特殊效果，不记录常规下注流水。涉及私密窥牌/换牌的条目必须使用 `bySeat` 写入按座位私密内容，由 `Table.view(seat)` 自动投影，确保超级模式中每位玩家只能看到自己有权看到的那部分日志内容。客户端由[触发日志板](../apps/client/src/EffectLogPanel.tsx)以顺时滚动流渲染（最新条目追加在最底部并默认自动置底，上翻时浮出「回到底部 / 新日志」提示，支持拖动左/底边及左下角自由缩放与恢复默认），全模式牌桌右上角均可点「触发日志」开关，默认**仅肉鸽爬塔模式自动点开，其余模式默认收起**。
+6. [下注显示](../apps/client/src/Wagers.tsx)用 `bet` 表示本轮投入，`invested` 表示整手投入，`chips` 表示余额。`last` 只显示动作。[加注](../apps/client/src/Actions.tsx)传本轮目标总额。
+7. 登录和恢复会话时可通过可选的 `joker` 字段读写 `poker_users.joker`。离线修改的头像缓存在本机，下一次登录或恢复会话时同步。普通模式入座和重返时采用玩家头像；陪练在单人练习、普通模式和超级模式均从 24 张非默认小丑中随机分配对应角色，普通模式仅无技能，超级模式由真人三选一选牌、陪练直接沿用自身小丑与技能。
 
-**排查问题**。在[调试页](http://localhost:5173/?debug=1)模拟掉线，核对座位、手数、轮次和原截止时间。日志不记票据和私牌。复现结算问题时给 [table.start(deck)](../packages/poker-engine/src/table.test.ts) 传固定牌序，从庄家左边开始发两圈，每轮公共牌前烧一张。
+日志不记票据和私牌。排查联机、结算、状态复现与模拟对局入口见[调试入口与模拟对局](#调试入口与模拟对局)。
+
+## 调试入口与模拟对局
+
+扑克牌局与小丑玩法包含大量低概率、多街次或深流程状态（如高牌型连升、全下跑马与河杀/冤家对撞、多边池与奇筹码平分、7-2 赏金领赏、鱿鱼落单结算与补码还债、淘汰观牌与外围对赌、24 张小丑技能组合、单人清台/淘汰结局、断线重连及长局推进）。开发任何功能或修改时，都必须同步预留充分的测试入口，确保开发者与 Agent 能以确定性方式快速进入目标局面、单步调试或批量模拟对局，而不是靠手动刷局碰运气。
+
+### 开发预留规范
+
+- **引擎与规则层（确定性、无头可驱）**。所有新玩法、规则、游戏模式、小丑技能、结算分支与陪练策略都必须支持外部注入**固定牌序**（`deck`）、**随机种子**（`seed`）和**初始局面参数**（人数、规则、起始筹码、小丑、冷却、赏金/鱿鱼/欠款或模式进度等），不得在核心判定中写死不可替换的 `Math.random`、`crypto.getRandomValues` 或只能靠真实墙钟推进的计时器。引擎须能脱离浏览器和网络独立运行，通过命令序列推进至任意街次与结局，并便于校验筹码守恒、牌组唯一性与 `Table.view(seat)` 私牌隔离。
+- **客户端与交互层（场景直达、节奏可控、状态可查）**。对难以在数秒内自然触发的牌桌状态、动效、高光、结算演出、弹窗或深层流程，必须提供显式的开发/测试入口——优先扩展 `?debug=1` 调试面板、URL 调试参数或仅在开发/测试环境生效的客户端桥接与场景预设，支持直接注入或跳转目标局面（指定牌型、多池结算、全下跑马、技能触发、结局弹窗、2～8 人满桌等）。新增能力应优先提供显式注入参数或预设入口，避免继续依赖劫持全局 `crypto.getRandomValues` / `Math.random` 字节长度或手拼 `localStorage` 内部序列化结构的脆弱做法；除保留真实计时供时序测试验收外，应在调试/测试路径中支持快进、加速或可控时钟，并保留稳定的可访问名称（`role` / `aria-label`）或语义 `data-*` 标记便于自动化断言。
+- **模拟对局与联机复现（CLI 批量 + 多端实测）**。改动牌桌规则、结算、陪练决策、小丑技能、经济数值或新增独立模式时，必须提供或扩展可命令行执行的**无头模拟对局脚本**（支持通过环境变量配置 `SEED`、`HANDS`、`SEATS`、`MODE`、`STACK`、`JSON=1` 等参数，单条命令即可定点复现或批量跑通数百至数万手并输出关键指标）。涉及联机同步、审批流、并发操作、断线重连或持久化的改动，必须支持基于本地隔离服务（`POKER_DB=:memory: DATABASE_URL=""`）与测试账号（`test_xxxx` + [test-token.ts](../tests/test-token.ts)）快速拉起多客户端模拟对局；若联机测试需要可控发牌或计时加速，仅允许在隔离测试服务通过显式测试环境变量开启。
+- **生产隔离与防作弊底线**。所有调试面板、固定牌序/种子覆盖、场景直达、状态注入、计时跳过与测试指令必须严格限定在开发或显式测试环境（客户端以 `import.meta.env.DEV` 或受控测试钩子门控，服务端仅在隔离测试环境开启），**生产构建中必须完全关闭且不向玩家暴露任何调试入口**。任何测试入口都不得弱化线上联机房间的权限校验、防作弊边界或 `Table.view(seat)` 私牌隔离。
+- **同步登记**。新增、调整或移除任何调试开关、场景预设、命令行模拟脚本或参数时，必须在同一次改动内更新下表和[验收表](#验收)。
+
+### 现有调试与模拟入口
+
+| 层级 | 入口 | 用途与常用方式 |
+| --- | --- | --- |
+| 客户端联机与爬塔调试 | [localhost:5173/?debug=1](http://localhost:5173/?debug=1)（[network.ts](../apps/client/src/network.ts)、[useChallenge.ts](../apps/client/src/useChallenge.ts)、[Extras.tsx](../apps/client/src/Extras.tsx)） | 仅 `import.meta.env.DEV` 生效；展开 `DEBUG` 面板查看状态并触发「同步快照」「模拟断线」，肉鸽爬塔下额外提供「解锁 1-5 阶」「+500 金」「跳午夜黑市」「跳终局 Boss(3-3)」「随机 +1 秘技」「注入白板小丑」「塞2张鬼牌」「补满道具」「镀金手牌」「牌桌 +1500 筹码」「注入测试日志」按钮及 `window.__challengeDebug`（含 `addWilds()` / `banRank()` / `banSuit()` / `getEffectLog()` / `injectTestEffectLog()`）桥接 |
+| 肉鸽爬塔批量模拟与实玩 CLI | `pnpm test:challenge-sim`（[challenge-catalog.ts](../packages/poker-engine/src/challenge-catalog.ts)、[challenge-eval.ts](../packages/poker-engine/src/challenge-eval.ts)、[challenge-ai.ts](../packages/poker-engine/src/challenge-ai.ts)、[challenge-sim.ts](../packages/poker-engine/src/challenge-sim.ts)、[challenge-simulation.ts](../tests/challenge-simulation.ts)）与交互式实玩 CLI [challenge-play-cli.ts](../scripts/challenge-play-cli.ts) | 多线程确定性无头模拟完整 3 幕 9 关肉鸽闯关，支持 `RUNS`、`ASCENSION`（如 `1,2,3,4,5`）、`SEED`、`PLAYSTYLE`、`COMBO`（`all` 或指定 12 大连携组合压测）、`JOKER`、`BLESSING`、`RELICS`、`ITEMS`、`SQUAD`、`ROUTE`、`STAGE_ONLY`、`GOLD`、`WORKERS`、`AUDIT=1`、`JSON=1`，输出各阶通关率、12 大连携自然成型率、超规牌型/倒置/套牢/禁抽跳过统计、分关败因、Boss 触发率、消偏离群值与牌库曲线；交互 CLI 支持分步实玩与链式指令复现；详见[肉鸽爬塔指南](CHALLENGE.md#六测试模拟对局与数值调优入口)与[组合实战手册](CHALLENGE_GUIDE.md) |
+| 引擎定点复现 | [table.start(deck)](../packages/poker-engine/src/table.test.ts)（[index.ts](../packages/poker-engine/src/index.ts)） | 传入固定牌序复现任意手牌、公共牌、多边池、奇筹码、7-2 赏金、鱿鱼与技能边界；发牌顺序为从庄家左边起发两圈手牌，每轮公共牌前各烧一张；配合 `vi.useFakeTimers()` 控制冷却与时序 |
+| 浏览器固定牌序 | [practice-deck.ts](../tests/practice-deck.ts)（`setPracticeDeck`） | 在 Playwright 端到端测试与实机抓图中固定单人练习牌序（含翻牌/转牌/河牌），稳定复现指定牌型特效、切曲与结算 |
+| 牌力与规则模拟 | `pnpm test:census`、`HANDS=100000 SEED=241222 pnpm test:simulation`（[hand-census.ts](../tests/hand-census.ts)、[simulation.ts](../tests/simulation.ts)） | 穷举五张牌力或大样本随机模拟 2～8 人对局，校验牌力、多边池、平分与奇筹码、全下、超时、掉线与筹码守恒 |
+| 陪练与博弈性模拟 | `pnpm test:playability`、[bot-simulation.ts](../tests/bot-simulation.ts)、[skill-simulation.ts](../tests/skill-simulation.ts) | 支持 `MODE`、`SEATS`、`HANDS`、`SKILL_HANDS`、`SEED`、`STYLE`、`STACK`、`FAST`、`WORKERS`、`JSON=1`；覆盖普通模式、极端打法反制与 24 小丑超级模式对局统计，详见[博弈性指标与测试](#博弈性指标与测试) |
+| 多房联机模拟 | `ROOMS=24 ROUNDS=5 pnpm test:rooms`（[rooms-load.ts](../tests/rooms-load.ts)）、[test-token.ts](../tests/test-token.ts) | 启动隔离服务端与多路 Colyseus 客户端模拟并发开房、多手对局、断线重连与战绩归档 |
+| 浏览器 E2E 与视觉预览 | `pnpm test:e2e`（[fixtures.ts](../tests/fixtures.ts)）、`node scripts/preview.mjs`、`node design/card-effects/capture.mjs` | 全程静音驱动真实浏览器模拟单人/多人联机对局，或批量输出多尺寸牌桌与牌型特效预览到 `.local/previews/` |
 
 ## 验收
 
@@ -48,14 +74,17 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 | 改动 | 检查 |
 | --- | --- |
 | 文档、示例 | 代码定稿后逐项对照最新实现复核受影响文档和 `docs/screenshots/table.png`，检查相对链接和锚点，搜索旧路径，核对命令、默认值、文案与示例图，确保无落后内容 |
+| 调试与模拟入口 | 凡新增或改动玩法、规则、技能、模式、结算或稀有 UI 状态，按[调试入口与模拟对局](#调试入口与模拟对局)核对是否已留出可复现的调试与模拟对局入口并登记到文档；确认 `pnpm build` 产出的生产版本不暴露调试面板或测试注入能力，且使用该入口完成端到端或模拟实测 |
 | 横屏限制 | 构建后运行 `pnpm exec playwright test -g "landscape only"`。手机竖屏打开默认自动旋转为横屏，不显示竖屏提示；旋转状态下点击输入框弹出与系统键盘同向的原生输入栏并实时同步；横竖屏反复旋转后牌桌和牌面完整保留 |
 | 引擎、协议、账号或网络 | `pnpm test`，仅引擎可用 `pnpm exec vitest run packages/poker-engine` |
 | 页面或素材 | `pnpm build` 后运行相关 `pnpm exec playwright test -g "用例名"`。增删静态资源时检查 `apps/client/dist/art/` 并跑 `-g "cached practice"`；凡改动影响牌桌可见画面，必须在最终构建后按[更新实机图](../DESIGN.md#更新实机图)重拍并替换 `docs/screenshots/table.png`，同时更新受影响的文档 |
+| 布局稳定 | 涉及牌桌布局、样式、状态显示或动效时，按[布局稳定与尺寸锁定](../DESIGN.md#布局稳定与尺寸锁定)在桌面（如 `1440×900`、`1280×720`）、中等窗口（如 `1100×580`、`900×620`）和手机横屏（如 `844×390`、`568×320`）核对关键状态切换（开局、行动、弃牌、亮牌/摊牌、多池结算、技能提示、鱿鱼变化、结算与下一手），确认主牌桌高度、各座位小丑牌及公共牌/手牌的位置与尺寸均无非预期跳变 |
 | 全量构建、单测和 Chrome | `pnpm verify`。单独检查类型用 `pnpm typecheck` |
 | 其他浏览器 | 构建后用 `pnpm exec playwright install chromium`、`PW_BUNDLED=1 pnpm test:e2e`，或安装 `webkit` 后运行 `pnpm test:webkit` |
 | 牌力、模拟和负载 | `pnpm test:scale`。可单跑 `pnpm test:census`、`HANDS=100000 SEED=241222 pnpm test:simulation`，构建后可跑 `ROOMS=24 ROUNDS=5 pnpm test:rooms` |
 | 陪练策略与博弈性 | `pnpm test:playability`（覆盖 4 / 6 / 8 人桌普通模式、极端反制与超级模式）。单项对照可用 `STYLE=solver SEATS=4 HANDS=300 SEED=241222 pnpm exec tsx tests/bot-simulation.ts`，详见[博弈性指标与测试](#博弈性指标与测试) |
-| 超级模式 | `SEATS=4 HANDS=480 pnpm exec tsx tests/skill-simulation.ts` 运行完整陪练对局。`FAST=1 SEATS=8 HANDS=12000 pnpm exec tsx tests/skill-simulation.ts` 用脚本检查发动条件、冷却、私密提示和筹码守恒。构建后跑 `pnpm exec playwright test -g "skill room drafts"` |
+| 超级模式 | `SEATS=4 HANDS=480 pnpm exec tsx tests/skill-simulation.ts` 运行完整陪练对局。`FAST=1 SEATS=8 HANDS=12000 pnpm exec tsx tests/skill-simulation.ts` 用脚本检查发动条件、冷却、私密提示和筹码守恒。构建后跑 `pnpm exec playwright test -g "skill room drafts"` 与 `pnpm exec playwright test tests/tooltips.spec.ts` 核对小丑技能、概念悬浮框、触发日志板默认收起、按座位私密日志隔离及无 `.joker-feedback` / 对手单卡翻亮 |
+| 肉鸽爬塔模式 | `pnpm exec vitest run packages/poker-engine/src/challenge.test.ts tests/accounts.test.ts apps/client/src/tooltip.test.ts apps/client/src/hand-effects.test.ts` 验证权限白名单（仅 `tatakai` 与测试账号开放）、101 项 70/20/10 复杂度配额、白板小丑注册、4 大超规牌型与规则篡改牌力、单向禁抽/印牌/鬼牌/贴标工坊、主动技能、全量触发日志写入、12 大连携检测、悬浮框概念词典与多策略模拟；`AUDIT=1 RUNS=300 ASCENSION=1,2,3,4,5 SEED=260101 pnpm test:challenge-sim` 与 `COMBO=all RUNS=80 ASCENSION=3 SEED=260101 pnpm test:challenge-sim` 复核阶位曲线与 12 大机制引擎；构建后跑 `pnpm exec playwright test tests/challenge.spec.ts tests/tooltips.spec.ts` 核对权限置灰、生产无调试泄露、进桌自动展开触发日志板、白板小丑、3–5 底牌与鬼牌渲染、牌靴工坊（禁抽/印牌/贴标/鬼牌/删牌/镀金）、自动存档与全分辨率零抖动 |
 
 ### 博弈性指标与测试
 

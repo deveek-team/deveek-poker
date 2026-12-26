@@ -17,7 +17,7 @@ import {
   RulesSchema,
   type Command,
   type Profile,
-  type RebuyRequest,
+  type Rules,
   type SevenTwoBounty,
   type Snapshot,
 } from '@deveek/protocol'
@@ -30,12 +30,20 @@ export function openPractice(
   notice: (text: string) => void,
   sevenTwoBounty: SevenTwoBounty = DEFAULT_RULES.sevenTwoBounty,
   squidGame: boolean = DEFAULT_RULES.squidGame,
+  nextHandSeconds: Rules['nextHandSeconds'] = DEFAULT_RULES.nextHandSeconds,
 ) {
   const table = new Table(
-    RulesSchema.parse({ ...DEFAULT_RULES, limit: seats, stack: 2000, sevenTwoBounty, squidGame }),
+    RulesSchema.parse({
+      ...DEFAULT_RULES,
+      limit: seats,
+      stack: 2000,
+      nextHandSeconds,
+      sevenTwoBounty,
+      squidGame,
+    }),
+    { noRebuy: true },
   )
   const me = table.add(profile)
-  let rebuy: RebuyRequest | undefined
   let scheduled = -1
   let resultTurn = -1
   let reactedResultHand = 0
@@ -50,6 +58,13 @@ export function openPractice(
   let coachPaused = false
   const shouldPause = () => document.hidden || coachPaused
   let paused = shouldPause()
+
+  function outcome(): Snapshot['practiceOutcome'] {
+    if (table.phase !== 'result') return undefined
+    if (me.chips === 0) return 'loss'
+    const bots = table.players.filter((p) => p.bot)
+    return bots.length > 0 && bots.every((b) => b.chips === 0) ? 'win' : undefined
+  }
 
   function scheduleSocial(actions: BotSocialAction[]) {
     if (closed) return
@@ -92,10 +107,8 @@ export function openPractice(
 
   function update() {
     if (closed) return
-    if (table.idle && rebuy?.status === 'approved') {
-      table.rebuy(me)
-      rebuy = { ...rebuy, status: 'credited' }
-    }
+    const practiceOutcome = outcome()
+    if (practiceOutcome && me.away) me.away = false
     if (table.phase === 'result') {
       if (resultTurn !== table.turn) {
         resultTurn = table.turn
@@ -112,7 +125,7 @@ export function openPractice(
       settleAt = 0
     }
     const remainingSettle = paused ? settlePending : Math.max(0, settleAt - Date.now())
-    const nextHand = table.nextHandDelay(table.settleDelayMs - remainingSettle)
+    const nextHand = practiceOutcome ? 0 : table.nextHandDelay(table.settleDelayMs - remainingSettle)
     const turn = table.idle && !nextHand ? -1 : table.turn
     if (scheduled !== turn) {
       clearTimeout(timer)
@@ -122,7 +135,14 @@ export function openPractice(
       pending = nextHand || table.revealDelayMs + (table.current?.bot ? BOT_THINK_MS : table.rules.seconds * 1000)
       schedule()
     }
-    publish({ ...table.view(me.seat), code: '', host: me.seat, rebuy, deadline: paused ? 0 : deadline, now: Date.now() })
+    publish({
+      ...table.view(me.seat),
+      code: '',
+      host: me.seat,
+      ...(practiceOutcome ? { practiceOutcome } : {}),
+      deadline: paused ? 0 : deadline,
+      now: Date.now(),
+    })
   }
 
   function syncPause() {
@@ -166,9 +186,9 @@ export function openPractice(
     }
     try {
       if (cmd.op === 'rebuy') {
-        if (rebuy?.status === 'approved') return
-        rebuy = { id: (rebuy?.id ?? 0) + 1, playerId: me.id, status: 'approved' }
+        notice('单人练习模式不可补充筹码')
       } else if (cmd.op !== 'reviewRebuy') {
+        if (outcome() && (cmd.op === 'lobby' || cmd.op === 'sitOut' || cmd.op === 'start')) return
         const prevHeat = me.heat
         execute(table, me, me.seat, activeDeadline, cmd)
         if (cmd.op === 'throwItem') {
@@ -201,6 +221,15 @@ export function openPractice(
     send,
     gtoPosition,
     setCoachPaused,
+    config() {
+      return {
+        profile,
+        seats: Math.max(2, Math.min(table.rules.limit, table.players.length)),
+        nextHandSeconds: table.rules.nextHandSeconds,
+        sevenTwoBounty: table.rules.sevenTwoBounty,
+        squidGame: table.rules.squidGame,
+      }
+    },
     close() {
       closed = true
       clearTimeout(timer)

@@ -205,7 +205,7 @@ function buildStreetRunner(
             } else {
               if (!flipped[i]) {
                 flipped[i] = true
-                play('flip', 0.96 + i * 0.06)
+                play('flip', 0.96 + i * 0.06, 0.492)
               }
               showFace(n)
               n.face.style.transform = `rotateY(${lerp(-90, 0, easeOutBack((fp - 0.45) / 0.55, 1.2))}deg)`
@@ -249,7 +249,7 @@ function buildStreetRunner(
           } else {
             if (!flipped) {
               flipped = true
-              play('flip', 1.05, 1.04)
+              play('flip', 1.05, 0.512)
             }
             showFace(n)
             n.face.style.transform = `rotateY(${lerp(-90, 0, easeOutBack((fp - 0.44) / 0.56, 1.3))}deg)`
@@ -798,7 +798,7 @@ function buildStreetRunner(
             } else {
               if (!cut[i]) {
                 cut[i] = true
-                play('flip', 1.1 + i * 0.06, 0.78)
+                play('flip', 1.1 + i * 0.06, 0.384)
               }
               showFace(n)
               n.face.style.transform = `rotate3d(1, 1, 0, ${lerp(-90, 0, easeOutQuart((fp - 0.42) / 0.58))}deg)`
@@ -884,7 +884,11 @@ function buildStreetRunner(
         for (let i = 0; i < 4; i++) {
           if (allCards[i]) allCards[i].style.filter = dim < 0.999 ? `brightness(${dim})` : ''
         }
-        const sc = fp <= 0 ? lerp(1, 0.92, foc) : lerp(1.07, 1, set)
+        const sc = fp <= 0
+          ? lerp(1, 0.92, foc)
+          : fp < 0.35
+            ? lerp(0.92, 1.07, easeOutCubic(fp / 0.35))
+            : lerp(1.07, 1, set)
         n.el.style.transform = `scale(${sc})`
         if (foc > 0 && t < 1220) {
           const p = easeInOutCubic(foc)
@@ -971,7 +975,7 @@ function buildStreetRunner(
           } else if (t >= st + 600) {
             if (!landed[i]) {
               landed[i] = true
-              play('pop', 0.96 + i * 0.08, 0.85)
+              play('pop', 0.96 + i * 0.08, 0.4)
             }
             const w = Math.sin(bnc * Math.PI * 2.5) * (1 - bnc)
             sx = 1 + w * 0.15
@@ -1037,7 +1041,7 @@ function buildStreetRunner(
         } else {
           if (!landed) {
             landed = true
-            play('pop', 1.05, 0.88)
+            play('pop', 1.05, 0.4125)
           }
           const w = Math.sin(bnc * Math.PI * 2.5) * (1 - bnc)
           sx = 1 + w * 0.15
@@ -1117,7 +1121,7 @@ function buildStreetRunner(
         const notch = Math.floor(pos)
         if (notch !== lastNotch && notch <= 7) {
           lastNotch = notch
-          play('tick', 0.92 + notch * 0.045, 0.82)
+          play('tick', 0.92 + notch * 0.045, 0.15375)
         }
         if (strip) strip.style.transform = `translate3d(0, ${-pos * 100}%, 0)`
         n.el.style.transform = `scale(${1 + Math.sin(spin * Math.PI) * 0.04})`
@@ -1178,11 +1182,28 @@ export function revealBoard(
   }
 
   let at = GAP_SECONDS
-  const streets: [number, number, number, 'flop' | 'turn' | 'river'][] = [
-    [0, 3, TABLE_TIMING_MS.flop, 'flop'],
-    [3, 1, TABLE_TIMING_MS.turn, 'turn'],
-    [4, 1, TABLE_TIMING_MS.river, 'river'],
-  ]
+  const streets: [number, number, number, 'flop' | 'turn' | 'river'][] =
+    from > 0 && from < 3
+      ? (() => {
+          const burned: [number, number, number, 'flop' | 'turn' | 'river'][] = []
+          if (from < revealedCount) burned.push([from, 1, TABLE_TIMING_MS.turn, 'turn'])
+          if (from + 1 < revealedCount) burned.push([from + 1, 1, TABLE_TIMING_MS.river, 'river'])
+          for (let extra = from + 2; extra < revealedCount; extra++) {
+            burned.push([extra, 1, TABLE_TIMING_MS.turn, 'turn'])
+          }
+          return burned
+        })()
+      : (() => {
+          const normal: [number, number, number, 'flop' | 'turn' | 'river'][] = [
+            [0, 3, TABLE_TIMING_MS.flop, 'flop'],
+            [3, 1, TABLE_TIMING_MS.turn, 'turn'],
+            [4, 1, TABLE_TIMING_MS.river, 'river'],
+          ]
+          for (let extra = 5; extra < revealedCount; extra++) {
+            normal.push([extra, 1, TABLE_TIMING_MS.turn, 'turn'])
+          }
+          return normal
+        })()
 
   for (const [first, count, ms, street] of streets) {
     if (first < from || first + count > revealedCount) continue

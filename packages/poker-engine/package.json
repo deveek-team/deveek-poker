@@ -12,6 +12,8 @@
     "./command": "./src/command.ts",
     "./bots": "./src/bots.ts",
     "./social": "./src/bot-social.ts",
-    "./gto": "./src/gto.ts"
+    "./gto": "./src/gto.ts",
+    "./challenge": "./src/challenge.ts",
+    "./challenge-sim": "./src/challenge-sim.ts"
   }
 }

@@ -5,7 +5,7 @@ import { setPracticeDeck } from '../../tests/practice-deck.ts'
 import { signInTestPlayer } from '../../tests/test-token.ts'
 
 const boards = [
-  '8s Qd 9h Ac 6s', '8s 8h 9d Qc 6s', '8s 8h 9d 9c 6s', '8s 8h 9d Qc 8d',
+  null, '8s 8h 9d Qc 6s', '8s 8h 9d 9c 6s', '8s 8h 9d Qc 8d',
   '8s 9h Td Jc Qs', '8s 9s Ts Qs As', '8s 8h 9d 9c 8d', '8s 8h 9d 8c 8d',
   '8s 9s Ts Js Qs', 'Ts Js Qs Ks As',
 ]
@@ -13,6 +13,7 @@ const dir = '.local/previews/card-effects'
 await mkdir(dir, { recursive: true })
 const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio', '--enable-unsafe-swiftshader'] })
 async function capture(rank) {
+  if (!boards[rank]) return
   const page = await browser.newPage({ viewport: { width: 1440, height: 810 }, reducedMotion: 'no-preference' })
   page.setDefaultTimeout(8000)
   try {

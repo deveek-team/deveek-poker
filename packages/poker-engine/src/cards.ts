@@ -127,16 +127,17 @@ export function scoreIndices(ids: ArrayLike<number>, length: number): number {
   return TOP5[m1]
 }
 
-const cardScratch = new Int32Array(7)
+const cardScratch = new Int32Array(16)
 
 export function scoreCards(cards: readonly Card[]): number {
-  const n = cards.length
+  const n = Math.min(cards.length, cardScratch.length)
   for (let i = 0; i < n; i++) cardScratch[i] = cardIndexOf(cards[i])
   return scoreIndices(cardScratch, n)
 }
 
 export function scoreCategory(score: number): number {
   const cat = score >>> 20
+  if (cat >= 10) return Math.min(HAND_NAMES.length - 1, cat)
   return cat === 8 && (score & 0xf) === 14 ? 9 : cat
 }
 
@@ -205,14 +206,14 @@ export function distribute(order: Contestant[], board: Card[]): Pot[] {
     return [{ amount, winners: [eligible[0].seat], rank: '其余玩家弃牌' }]
   }
   const boardLen = board.length
-  const evalIds = new Int32Array(boardLen + 2)
+  const maxHole = order.reduce((m, p) => Math.max(m, p.cards.length), 2)
+  const evalIds = new Int32Array(boardLen + maxHole)
   for (let i = 0; i < boardLen; i++) evalIds[i] = cardIndexOf(board[i])
   const scores = new Map<number, number>()
   for (const p of order) {
     if (p.folded) continue
-    evalIds[boardLen] = cardIndexOf(p.cards[0])
-    evalIds[boardLen + 1] = cardIndexOf(p.cards[1])
-    scores.set(p.seat, scoreIndices(evalIds, boardLen + 2))
+    for (let k = 0; k < p.cards.length; k++) evalIds[boardLen + k] = cardIndexOf(p.cards[k])
+    scores.set(p.seat, scoreIndices(evalIds, boardLen + p.cards.length))
   }
   return layers.map(({ amount, eligible }) => {
     let best = -1

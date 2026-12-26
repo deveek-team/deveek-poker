@@ -124,9 +124,29 @@ test('player emotes show pixel speech bubbles on joker cards across screens and 
         return b.width > 0 && Math.abs(b.width - b.height) < 0.5
       }),
     )).toBe(true)
-    // Category tab filtering works cleanly (chicken & capybara tabs).
+    // Emote grid shows cleanly 2 rows (8 tiles) and scrolls down for additional rows.
+    const twoRowMetrics = async (grid: ReturnType<typeof page.locator>) =>
+      grid.evaluate((el) => {
+        const g = el.getBoundingClientRect()
+        const tiles = Array.from(el.querySelectorAll('button')).map((b) => b.getBoundingClientRect())
+        return {
+          scrollable: el.scrollHeight > el.clientHeight,
+          row2BottomDelta: tiles[7].bottom - g.bottom,
+          row3TopDelta: tiles[8].top - g.bottom,
+          row1TopDelta: tiles[0].top - g.top,
+        }
+      })
+    const desktopGrid = await twoRowMetrics(page.locator('.emote-popover .emote-grid'))
+    expect(desktopGrid.scrollable).toBe(true)
+    expect(desktopGrid.row1TopDelta).toBeGreaterThanOrEqual(-0.5)
+    expect(desktopGrid.row2BottomDelta).toBeLessThanOrEqual(0.5)
+    expect(desktopGrid.row3TopDelta).toBeGreaterThanOrEqual(-0.5)
+
+    // Scrolling down reveals more emotes, and switching category tabs resets scroll to top.
+    await page.locator('.emote-popover .emote-grid').evaluate((el) => { el.scrollTop = 200 })
     await page.locator('.emote-popover .emote-tabs').getByRole('tab', { name: '萌鸡' }).click()
     await expect(page.locator('.emote-popover .emote-grid button')).toHaveCount(11)
+    await expect.poll(() => page.locator('.emote-popover .emote-grid').evaluate((el) => el.scrollTop)).toBe(0)
     await page.locator('.emote-popover .emote-tabs').getByRole('tab', { name: '水豚' }).click()
     await expect(page.locator('.emote-popover .emote-grid button')).toHaveCount(12)
     await page.locator('.emote-popover .emote-tabs').getByRole('tab', { name: '全部' }).click()
@@ -140,6 +160,11 @@ test('player emotes show pixel speech bubbles on joker cards across screens and 
     // Guest concurrently responds with "抓鸡" via clicking their own Joker portrait modal.
     await guest.locator('.my-profile .avatar').click()
     await expect(dialog(guest).locator('.emote-menu')).toBeVisible()
+    const mobileGrid = await twoRowMetrics(dialog(guest).locator('.emote-grid'))
+    expect(mobileGrid.scrollable).toBe(true)
+    expect(mobileGrid.row1TopDelta).toBeGreaterThanOrEqual(-0.5)
+    expect(mobileGrid.row2BottomDelta).toBeLessThanOrEqual(0.5)
+    expect(mobileGrid.row3TopDelta).toBeGreaterThanOrEqual(-0.5)
     await dialog(guest).getByRole('button', { name: '抓鸡' }).click()
     await expect(guest.locator('.my-profile .emote-bubble[data-emote="catch"]')).toBeVisible()
     await expect(page.locator('.seat .emote-bubble[data-emote="catch"]')).toBeVisible()
@@ -509,10 +534,15 @@ async function checkLiveEffects(player: Page, street: number) {
   await expect(player.locator('.board .face:visible')).toHaveCount(street, { timeout: 10000 })
   const rank = Number(await player.locator('.face[data-hand-rank]').first().getAttribute('data-hand-rank'))
   await expect(player.locator('.my-state')).not.toContainText(HAND_NAMES[rank])
-  const effect = ['01-silver', '02-foil', '02-foil', '03-rainbow', '06-glitch',
+  const effect = [null, '02-foil', '02-foil', '03-rainbow', '06-glitch',
     '04-starry', '10-pearl', '05-fire', '07-orbit', '08-gold'][rank]
-  const count = [1, 2, 4, 3, 5, 5, 5, 4, 5, 5][rank]
+  const count = [0, 2, 4, 3, 5, 5, 5, 4, 5, 5][rank]
   await expect(player.locator('.felt')).toHaveAttribute('data-rank', String(rank || -1))
+  if (!effect) {
+    await expect(player.locator('.hand-hit')).toHaveCount(0)
+    await expect(player.locator('.face[data-hit-rank]')).toHaveCount(0)
+    return rank
+  }
   const hits = player.locator(`.face[data-hand-rank="${rank}"] .hand-hit[data-phase="loop"][data-effect="${effect}"]`)
   await expect(hits).toHaveCount(count)
   await expect(player.locator('.hand-hit')).toHaveCount(count)
@@ -564,7 +594,7 @@ test('showing both cards works out of turn and after a fold, only for this hand'
     await button(page, '亮牌').click()
     await expect(guest.locator('.reveal .card')).toHaveCount(2)
     for (const p of [page, guest]) {
-      await expect(p.locator('.street')).toContainText('第 2 手', { timeout: 8000 })
+      await expect(p.locator('.game')).toHaveAttribute('data-hand', '2', { timeout: 8000 })
       await expect(button(p, '亮牌')).toBeEnabled()
       await expect(p.locator('.reveal')).toHaveCount(0)
     }
@@ -591,7 +621,8 @@ test('two guests, raise, call, reconnect, showdown and next hand', async ({ brow
   const hole = page.locator('.inhand .card')
   await expect(hole).toHaveCount(2)
   const own = await hole.evaluateAll((nodes) => nodes.map((n) => n.ariaLabel))
-  await expect(second.locator('.seat .card')).toHaveCount(0)
+  await expect(second.locator('.seat .face')).toHaveCount(0)
+  await expect(second.locator('.seat .opp-backs .opp-mini-back')).toHaveCount(2)
   await button(page, '加注').click()
   const amount = page.getByLabel('加注金额')
   await amount.fill('39')
@@ -655,7 +686,7 @@ test('two guests, raise, call, reconnect, showdown and next hand', async ({ brow
   const winnerRank = Number(await second.locator('.best-card[data-hit-rank]').first().getAttribute('data-hit-rank'))
   await expect(second.locator('.felt')).toHaveAttribute('data-rank', String(winnerRank || -1))
   await checkRankMusic(second, winnerRank)
-  await expect(second.locator('.community .information')).toHaveCount(0)
+  await expect(second.locator('.table-score .info-pill')).toHaveCount(0)
   await expect(second.locator('.seat .reveal .card')).toHaveCount(2)
   await second.locator('.seat').click()
   await expect(second.locator('.seat-cards .card')).toHaveCount(2)
@@ -676,37 +707,114 @@ test('two guests, raise, call, reconnect, showdown and next hand', async ({ brow
   await second.close()
   expect(errors).toEqual([])
 })
-test('practice rebuys add one stack after the hand or immediately between hands', async ({ page }) => {
+test('practice mode disallows rebuy, eliminates busted bots to the sidelines, and triggers victory effect with random restart', async ({ page }) => {
+  // 3-player practice: deal order from dealer (seat 0 = hero) is [bot1, bot2, hero].
+  // Hero gets As Ah, Bot1 gets Ks Kd (calls all-in and busts!), Bot2 gets 7c 2d (folds and survives to Hand 2).
+  await setPracticeDeck(page, ['Ks', '7c', 'As', 'Kd', '2d', 'Ah', '5c', '3d', '8h', '9s', '6c', '4d', 'Tc', 'Jd'])
   await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/')
+  await login(page)
+  await button(page, '单人练习').click()
+  await button(page, '减少人数').click()
+  await expect(dialog(page)).toContainText('不可补码')
+  await button(page, '开始练习').click()
+
+  // Practice mode has NO rebuy button on player's balance.
+  await expect(button(page, '补充筹码')).toHaveCount(0)
+  await expect(page.locator('.my-profile .balance')).toHaveText('2,000')
+  await expect(page.locator('.seat .opp-backs')).toHaveCount(2)
+
+  // Hand 1: Hero shoves all-in with AA -> Bot1 (KK) calls and busts; Bot2 (72o) folds.
+  await button(page, '加注').click()
+  await button(page, '全下').click()
+  await button(page, '全下 2,000').click()
+
+  await expect(page.locator('.table-callout[data-kind="eliminated"]')).toContainText('淘汰出局', { timeout: 8000 })
+  await expect(page.locator('.seat.eliminated')).toHaveCount(1)
+  await expect(page.locator('.seat.eliminated .last.is-eliminated')).toHaveText('已淘汰')
+  await expect(page.locator('.seat.eliminated .balance')).toHaveText('0')
+  await expect(button(page, '补码')).toHaveCount(0)
+
+  // Hand 2 starts automatically with Hero + Bot2 while Bot1 stays seated on the sidelines with 0 chips & no cards!
+  await expect(page.locator('.game')).toHaveAttribute('data-hand', '2', { timeout: 16000 })
+  await expect(page.locator('.seat')).toHaveCount(2)
+  await expect(page.locator('.seat.eliminated')).toHaveCount(1)
+  await expect(page.locator('.seat.eliminated .last.is-eliminated')).toHaveText('已淘汰')
+  await expect(page.locator('.seat.eliminated .balance')).toHaveText('0')
+  await expect(page.locator('.seat .opp-backs')).toHaveCount(1)
+
+  // Leave and run a 2-player practice match to full Victory!
+  await button(page, '离开房间').click()
+  await button(page, '离开').click()
+})
+
+test('practice victory celebration triggers after winning all bots chips and restarts with fresh random bots', async ({ page }) => {
+  // 2-player practice: order from dealer (hero seat 0) is [bot, hero].
+  // Bot gets Ks Kd, Hero gets As Ah -> Hero shoves all-in, Bot calls and loses all 2,000 chips -> Victory!
+  await setPracticeDeck(page, ['Ks', 'As', 'Kd', 'Ah', '5c', '2d', '8c', '9h', '6c', '4s', '3c', 'Td'])
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
   await login(page)
   await button(page, '单人练习').click()
   await button(page, '减少人数').click()
   await button(page, '减少人数').click()
   await button(page, '开始练习').click()
-  const chips = button(page, '补充筹码')
-  await expect(chips).toHaveText('1,990')
-  await chips.click()
-  await expect(chips).toBeDisabled()
-  await expect(chips.locator('.rebuy-badge')).toBeVisible()
-  await expect(chips).toHaveText('1,990')
-  await expect(page.getByRole('alert')).toContainText('本手结束后补码 +2,000')
-  await page.screenshot({ path: test.info().outputPath('practice-rebuy.png') })
+
+  const firstBotName = await page.locator('.seat .player-name').textContent()
+  expect(firstBotName).toBe('黑桃七')
+
   await button(page, '加注').click()
   await button(page, '全下').click()
-  await expect(button(page, '全下 2,000')).toBeVisible()
-  await button(page, '取消加注').click()
-  await page.setViewportSize({ width: 812, height: 375 })
-  await page.screenshot({ path: test.info().outputPath('practice-rebuy-phone.png') })
-  await button(page, '弃牌').click()
-  await expect(chips).toHaveText('3,990')
-  await expect(chips).toBeEnabled()
-  await expect(page.getByRole('alert')).toContainText('补码已到账 +2,000')
-  await chips.click()
-  await expect(chips).toHaveText('5,990')
-  await expect(chips).toHaveText('5,970')
+  await button(page, '全下 2,000').click()
+
+  // During all-in runout, victory overlay and restart button must NOT spoil the result early!
+  await page.locator('.game[data-settling]').waitFor({ state: 'visible' })
+  await expect(page.locator('.practice-outcome')).toHaveCount(0)
+  await expect(button(page, '重开一局')).toHaveCount(0)
+
+  // Once settled, victory celebration launches with Royal Gold felt and champion plaque!
+  const overlay = page.locator('.practice-outcome.is-victory')
+  await expect(overlay).toBeVisible({ timeout: 14000 })
+  await expect(page.locator('.felt')).toHaveAttribute('data-rank', '9')
+  await expect(overlay).toContainText('清台胜利！')
+  await expect(overlay).toContainText('4,000')
+  await expect(overlay).toContainText('1 位')
+
+  // Verify the victory card fits cleanly inside desktop and compact phone landscape viewports.
+  for (const [width, height] of [[1440, 900], [844, 390], [568, 320]] as const) {
+    await page.setViewportSize({ width, height })
+    const fit = await overlay.locator('.outcome-card').evaluate((card) => {
+      const r = card.getBoundingClientRect()
+      return {
+        fitsX: r.left >= -1 && r.right <= innerWidth + 1,
+        fitsY: r.top >= -1 && r.bottom <= innerHeight + 1,
+        noOverflow: card.scrollHeight <= card.clientHeight + 2,
+      }
+    })
+    expect(fit, `${width}x${height}`).toEqual({ fitsX: true, fitsY: true, noOverflow: true })
+  }
+
+  // Dismiss overlay via 查看牌桌 -> bottom bar still shows 返回大厅 & 重开一局 (no 补码 / 练习设置).
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await button(page, '查看牌桌').click()
+  await expect(overlay).toHaveCount(0)
+  await expect(button(page, '重开一局')).toBeVisible()
+  await expect(button(page, '返回大厅')).toBeVisible()
+  await expect(button(page, '补码')).toHaveCount(0)
+  await expect(button(page, '练习设置')).toHaveCount(0)
+
+  // Switch RNG before restarting -> 重开一局 starts a brand-new Hand 1 with a freshly rolled random bot!
+  await page.evaluate(() => { Math.random = () => 0 })
+  await button(page, '重开一局').click()
+  await expect(page.locator('.game')).toHaveAttribute('data-hand', '1')
+  await expect(page.locator('.seat .player-name')).toHaveText('薄荷汽水')
+  await expect(page.locator('.my-profile .balance')).toHaveText('1,990')
+  await expect(page.locator('.seat .balance')).toHaveText('1,980')
 })
-test('practice results return home and leave the previous online room available for manual rejoin', async ({ page }) => {
+
+test('practice defeat shows loss overlay without rebuy, returns home with manual rejoin, and supports random restart', async ({ page }) => {
   await setPracticeDeck(page, ['As', '7d', 'Ah', '2c', '5c', 'Ad', '8d', '9c', '6c', 'Kd', '3c', 'Ac'])
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const code = await create(page)
@@ -719,12 +827,22 @@ test('practice results return home and leave the previous online room available 
   await button(page, '加注').click()
   await button(page, '全下').click()
   await button(page, '全下 2,000').click()
-  await expect(button(page, '补充筹码')).toBeVisible()
+
+  // Defeat overlay appears with no rebuy option.
+  const defeat = page.locator('.practice-outcome.is-defeat')
+  await expect(defeat).toBeVisible()
+  await expect(defeat).toContainText('筹码已输光')
+  await expect(button(page, '补充筹码')).toHaveCount(0)
+  await expect(button(page, '补码')).toHaveCount(0)
   await expect(button(page, '返回房间')).toHaveCount(0)
-  await expect(button(page, '补码')).toBeVisible()
+
+  // Dismiss defeat overlay to verify bottom action bar buttons across all desktop/phone viewports.
+  await button(page, '查看牌桌').click()
+  await expect(defeat).toHaveCount(0)
+  await expect(button(page, '重开一局')).toBeVisible()
   for (const [width, height, font, maxWidth] of [
-    [1440, 900, 17, 152],
-    [844, 390, 15, 145],
+    [1440, 900, 16, 152],
+    [844, 390, 14, 145],
     [740, 360, 14, 134],
     [568, 320, 14, 116],
   ]) {
@@ -752,7 +870,8 @@ test('practice results return home and leave the previous online room available 
   await button(page, '重返房间 ' + code).click()
   await expect(page.locator('.room-heading b')).toHaveText(code)
 })
-test('busted all-in hides rebuy during runout and uses only the configured interval after rebuy', async ({ page }) => {
+
+test('busted all-in hides defeat overlay during runout and restarts cleanly on 重开一局', async ({ page }) => {
   await setPracticeDeck(page, ['As', '7d', 'Ah', '2c', '5c', 'Ad', '8d', '9c', '6c', 'Kd', '3c', 'Ac'])
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto('/')
@@ -766,18 +885,63 @@ test('busted all-in hides rebuy during runout and uses only the configured inter
   await button(page, '全下 2,000').click()
   await page.locator('.game[data-settling]').waitFor({ state: 'visible' })
   await expect(page.locator('.actions.waiting')).toHaveText('已全下')
-  await expect(button(page, '补码')).toHaveCount(0)
+  await expect(page.locator('.practice-outcome')).toHaveCount(0)
+  await expect(button(page, '重开一局')).toHaveCount(0)
   await expect(page.locator('.next-hand')).toHaveCount(0)
-  await expect(button(page, '补码')).toBeVisible({ timeout: 12000 })
-  await button(page, '补码').click()
-  await expect(page.locator('.next-hand')).toContainText(/^[1-3] 秒后开始下一手$/)
-  await expect(page.locator('.street')).toContainText('第 2 手', { timeout: 6000 })
+
+  const defeat = page.locator('.practice-outcome.is-defeat')
+  await expect(defeat).toBeVisible({ timeout: 14000 })
+  await page.evaluate(() => { Math.random = () => 0 })
+  await defeat.getByRole('button', { name: '重开一局' }).click()
+  await expect(defeat).toHaveCount(0)
+  await expect(page.locator('.game')).toHaveAttribute('data-hand', '1')
+  await expect(page.locator('.seat .player-name')).toHaveText('薄荷汽水')
+  await expect(page.locator('.my-profile .balance')).toHaveText('1,990')
 })
 
 test('practice session, settings and keyboard dismissal', async ({ page }) => {
-  await page.setViewportSize({ width: 844, height: 390 })
   await page.goto('/')
   await login(page)
+  await expect(button(page, '单人练习')).toBeVisible()
+  for (const [width, height, expectedTitle, expectedBody] of [
+    [1440, 900, '24px', '16px'],
+    [1100, 580, '20px', '16px'],
+    [844, 390, '18px', '14px'],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    await button(page, '游戏设置').click()
+    const modal = dialog(page)
+    await expect(modal).toBeVisible()
+    const sizes = await modal.evaluate((el) => {
+      const fs = (sel: string) => getComputedStyle(el.querySelector(sel)!).fontSize
+      const iconW = (sel: string) => Math.round(el.querySelector(sel)!.getBoundingClientRect().width)
+      return {
+        title: fs('.modal-title h2'),
+        volumeLabel: fs('.volume-setting'),
+        volumeValue: fs('.volume-setting .volume-value'),
+        switchLabel: fs('.settings-switches .setting'),
+        packLabel: fs('.settings-pack'),
+        packSelect: fs('.settings-pack select'),
+        serverLabel: fs('.endpoint .subhead'),
+        serverInput: fs('.endpoint input'),
+        icons: [
+          iconW('.volume-setting svg'),
+          iconW('.settings-switches .setting svg'),
+          iconW('.settings-pack svg'),
+          iconW('.endpoint .subhead svg'),
+        ],
+      }
+    })
+    expect(sizes.title, `${width}x${height} title`).toBe(expectedTitle)
+    for (const [key, val] of Object.entries(sizes)) {
+      if (key === 'title' || key === 'icons') continue
+      expect(val, `${width}x${height} ${key}`).toBe(expectedBody)
+    }
+    expect(new Set(sizes.icons).size, `${width}x${height} icon widths`).toBe(1)
+    await page.keyboard.press('Escape')
+    await expect(modal).not.toBeVisible()
+  }
+  await page.setViewportSize({ width: 844, height: 390 })
   await button(page, '游戏设置').click()
   await page.getByRole('switch', { name: '动态效果' }).click()
   await page.keyboard.press('Escape')
@@ -809,7 +973,7 @@ test('practice chooses the seat count and redraws opponents for a new room', asy
     await button(page, '开始练习').click()
     await expect(names).toHaveText([opponent])
     await button(page, '弃牌').click()
-    await expect(page.locator('.street')).toContainText('第 2 手', { timeout: 8000 })
+    await expect(page.locator('.game')).toHaveAttribute('data-hand', '2', { timeout: 8000 })
     await expect(names).toHaveText([opponent])
     await button(page, '离开房间').click()
     await button(page, '离开').click()
@@ -829,6 +993,46 @@ test('practice chooses the seat count and redraws opponents for a new room', asy
   )
   expect(new Set(avatars).size).toBe(MAX_SEATS - 1)
   for (const id of avatars) expect(SKILL_JOKERS).toContain(id)
+})
+
+test('modal controls do not select adjacent labels on rapid clicks while keeping text areas selectable', async ({ page }) => {
+  await page.goto('/')
+  await login(page)
+  await button(page, '单人练习').click()
+  const modal = dialog(page)
+  await expect(modal).toBeVisible()
+
+  const more = modal.getByRole('button', { name: '增加人数' })
+  const box = await more.boundingBox()
+  expect(box).not.toBeNull()
+  const cx = box!.x + box!.width / 2
+  const cy = box!.y + box!.height / 2
+
+  await page.mouse.click(cx, cy, { clickCount: 2 })
+  await page.mouse.click(cx, cy, { clickCount: 3 })
+  expect(await page.evaluate(() => {
+    const sel = window.getSelection()
+    return { text: sel?.toString() ?? '', collapsed: sel ? sel.isCollapsed : true }
+  })).toEqual({ text: '', collapsed: true })
+
+  const label = modal.locator('.field-row > span').nth(1)
+  const labelBox = await label.boundingBox()
+  expect(labelBox).not.toBeNull()
+  await page.mouse.move(labelBox!.x - 4, labelBox!.y + labelBox!.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(labelBox!.x + labelBox!.width + 4, labelBox!.y + labelBox!.height / 2)
+  await page.mouse.up()
+  expect(await page.evaluate(() => window.getSelection()?.toString() ?? '')).toBe('')
+
+  await modal.locator('.modal-title .tool').click()
+  await page.locator('footer .version').click()
+  await expect(modal).toBeVisible()
+  expect(await modal.locator('.release-list').evaluate((el) => getComputedStyle(el).userSelect)).toBe('text')
+
+  await modal.locator('.modal-title .tool').click()
+  await button(page, '加入房间').click()
+  await expect(modal).toBeVisible()
+  expect(await modal.locator('input').evaluate((el) => getComputedStyle(el).userSelect)).toBe('text')
 })
 
 async function dealPracticeHand(page: Page, flopCard: string) {
@@ -898,7 +1102,7 @@ test('two pair uses the same synchronized foil on both pairs', async ({ page }) 
   await checkRankMusic(page, 2)
 })
 
-test('high card marks only the ace with a star before the first pair on the turn', async ({ page }) => {
+test('high card stays plain without card effects before the first pair on the turn', async ({ page }) => {
   await dealPracticeHand(page, 'Jh')
   await watchBackgroundMusic(page)
   const cues: string[] = []
@@ -912,14 +1116,13 @@ test('high card marks only the ace with a star before the first pair on the turn
   await startPractice(page)
   await button(page, '跟注 20').click()
   expect(await checkLiveEffects(page, 3)).toBe(0)
-  await expect(page.locator('.face[data-hit-rank="0"]')).toHaveAttribute('aria-label', 'A♠')
+  await expect(page.locator('.face[data-hit-rank="0"]')).toHaveCount(0)
   await checkRankMusic(page, 0)
   await expect(page.locator('html')).toHaveAttribute('data-music-starts', '1')
   await page.screenshot({ path: test.info().outputPath('high-card.png') })
   await button(page, '过牌').click()
   expect(await checkLiveEffects(page, 4)).toBe(1)
   await expect(page.locator('.inhand .hand-hit[data-effect="02-foil"]')).toBeVisible()
-  await expect(page.locator('.hand-hit[data-effect="01-silver"]')).toHaveCount(0)
   await checkRankMusic(page, 1)
   expect(cues).toEqual(['/sounds/hand-1.wav'])
   await page.screenshot({ path: test.info().outputPath('first-pair.png') })
@@ -1014,7 +1217,7 @@ test('the felt follows confirmed hands and returns to default on the next deal',
   }
   await expect(page.getByRole('timer')).toBeVisible({ timeout: 20000 })
   await expect(felt).toHaveAttribute('data-rank', '7')
-  await expect(page.locator('.street')).toContainText('第 2 手', { timeout: 8000 })
+  await expect(page.locator('.game')).toHaveAttribute('data-hand', '2', { timeout: 8000 })
   await expect(page.locator('.board .face')).toHaveCount(0)
   const nextHole = await page.locator('.inhand .face').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')?.slice(0, -1)))
   const pocketPair = nextHole.length === 2 && nextHole[0] === nextHole[1]
@@ -1286,7 +1489,7 @@ test('cached practice starts offline, settles and accepts a second hand',async({
     await expect(page.locator('.inhand .card')).toHaveCount(2)
     await button(page,'弃牌').click()
     await expect(page.getByRole('timer')).toBeVisible({timeout:35000})
-    await expect(page.locator('.street')).toContainText('第 2 手', { timeout: 8000 })
+    await expect(page.locator('.game')).toHaveAttribute('data-hand', '2', { timeout: 8000 })
     expect(sockets).toEqual([])
     const cachePaths=await page.evaluate(async()=> {
       const names=await caches.keys()
@@ -1309,7 +1512,8 @@ test('cached practice starts offline, settles and accepts a second hand',async({
     for (const name of ['button', 'tick', 'toggle', 'win', 'flip', 'joker', 'toss', 'splat', 'pop', 'boom', 'chip', 'call', 'bet', 'raise', 'fold', 'allin']) {
       expect(cachePaths).toContain('/sounds/' + name + '.wav')
     }
-    expect(cachePaths.filter((path) => path.startsWith('/art/effects/'))).toHaveLength(9)
+    expect(cachePaths.filter((path) => path.startsWith('/art/effects/'))).toHaveLength(8)
+    expect(cachePaths).not.toContain('/art/effects/01-silver.png')
     expect(cachePaths).toContain('/fonts/QiuYeYuanTi-16.woff2')
     expect(cachePaths).toContain('/fonts/Jersey10.woff2')
     expect(cachePaths.every(p=>/^\/(assets\/|art\/|sounds\/|fonts\/|app.webmanifest|index.html)/.test(p))).toBe(true)
@@ -1351,7 +1555,7 @@ test('eight seats fit on desktop and landscape phones', async ({ page }) => {
   }
   await button(page, '开始游戏').click()
   await expect(page.locator('.seat')).toHaveCount(MAX_SEATS - 1)
-  await expect(page.locator('.street')).toContainText('第 1 手')
+  await expect(page.locator('.game')).toHaveAttribute('data-hand', '1')
   for (const [width, height] of [
     [1440, 900],
     [1024, 768],
@@ -1471,7 +1675,8 @@ test('skill room drafts private choices before dealing and keeps selections for 
       await button(page, '下注至 20').click()
       await button(guest, '亮牌跟注 20').click()
       await guest.locator('.joker-hole-options button').last().click()
-      await expect(page.locator('.seat .reveal .card')).toHaveCount(1)
+      // Special skill reveals no longer flip a partial single card on the opponent seat; all results live in the Effect Log Panel.
+      await expect(page.locator('.seat .reveal .card')).toHaveCount(0)
     } else if (id === 'glacier' || id === 'duo') {
       await button(page, id === 'glacier' ? '冰封并下注' : '加戏并下注').click()
       await button(page, '下注至 20').click()
@@ -1491,10 +1696,19 @@ test('skill room drafts private choices before dealing and keeps selections for 
         await page.locator('.joker-options button').first().click()
       }
     }
-    await expect(guest.locator('.joker-feedback')).toBeVisible()
-    if (['mint', 'moon', 'orbit', 'blaze', 'mime', 'gold', 'heart', 'prism'].includes(id)) {
-      await expect(page.locator('.joker-feedback')).toContainText('仅自己可见')
-      await expect(guest.locator('.joker-feedback')).not.toContainText('仅自己可见')
+    // Legacy floating .joker-feedback banner is gone; Super Mode defaults to Effect Log Panel closed until toggled.
+    await expect(page.locator('.joker-feedback')).toHaveCount(0)
+    await expect(guest.locator('.joker-feedback')).toHaveCount(0)
+    await expect(page.locator('.ef-log-panel')).toHaveCount(0)
+    await expect(guest.locator('.ef-log-panel')).toHaveCount(0)
+    await button(page, '触发日志').click()
+    await button(guest, '触发日志').click()
+    await expect(page.locator('.ef-log-panel')).toBeVisible()
+    await expect(guest.locator('.ef-log-panel')).toBeVisible()
+    await expect(guest.locator('.ef-log-panel')).toContainText(JOKER_SKILLS[id].name)
+    if (['mint', 'moon', 'orbit', 'blaze', 'mime', 'gold', 'heart', 'prism', 'scarlet', 'arcade'].includes(id)) {
+      await expect(page.locator('.ef-log-panel')).toContainText('仅自己可见')
+      await expect(guest.locator('.ef-log-panel')).not.toContainText('仅自己可见')
     }
   } finally {
     await guest.close()
@@ -1513,7 +1727,7 @@ test('each poker move animates the acting Joker and plays its own sound', async 
   const effect = (seat: number) => page.locator(`[data-seat="${seat}"] .joker-art`)
   const expectMove = async (seat: number, move: string) => {
     await expect(effect(seat)).toHaveAttribute('data-action', move)
-    if (['bet', 'raise', 'call', 'allin', 'fold'].includes(move)) {
+    if (['check', 'bet', 'raise', 'call', 'allin', 'fold'].includes(move)) {
       const paint = effect(seat).locator('canvas.joker-paint')
       await expect(paint).toBeVisible()
       expect(await paint.evaluate((el: HTMLCanvasElement) =>
@@ -1528,20 +1742,25 @@ test('each poker move animates the acting Joker and plays its own sound', async 
     await expect(page.locator('.entry')).toHaveCount(2)
     await button(page, '开始游戏').click()
     await button(page, '加注').click()
-    await page.getByLabel('加注金额').fill('80')
-    await button(page, '加注至 80').click()
+    await page.getByLabel('加注金额').fill('300')
+    await button(page, '加注至 300').click()
     await expectMove(0, 'raise')
-    await button(guest, '跟注 60').click()
+    await button(guest, '跟注 280').click()
     await expectMove(1, 'call')
+    // Investing over 1/4 of the starting stack no longer triggers a burning effect.
+    await expect(page.locator('.joker-heat')).toHaveCount(0)
+    await expect(guest.locator('.joker-heat')).toHaveCount(0)
     await button(guest, '过牌').click()
     await expectMove(1, 'check')
-    expect(await effect(1).evaluate(el => parseFloat(getComputedStyle(el).animationDuration))).toBeGreaterThanOrEqual(0.7)
+    const checkPaint = effect(1).locator('canvas.joker-paint')
+    const checkFirst = await checkPaint.evaluate((el: HTMLCanvasElement) => el.toDataURL())
+    await expect.poll(async () => (await checkPaint.evaluate((el: HTMLCanvasElement) => el.toDataURL())) !== checkFirst).toBe(true)
     await button(page, '下注').click()
     await button(page, '下注至 20').click()
     await expectMove(0, 'bet')
     await button(guest, '加注').click()
     await button(guest, '全下').click()
-    await button(guest, '全下 920').click()
+    await button(guest, '全下 700').click()
     await expectMove(1, 'allin')
     if (test.info().project.use.browserName === 'chromium') {
       await page.waitForTimeout(300)
@@ -1628,7 +1847,7 @@ test('one action fuse burns down and follows the active seat', async ({ browser,
     const gaps = await clock(page).evaluate((bar) => {
       const { top, bottom } = bar.getBoundingClientRect()
       return {
-        above: top - document.querySelector('.information')!.getBoundingClientRect().bottom,
+        above: top - document.querySelector('.board')!.getBoundingClientRect().bottom,
         below: document.querySelector('.my-profile .portrait')!.getBoundingClientRect().top - bottom,
       }
     })
@@ -1782,12 +2001,12 @@ test('an all-in reveals the board before settling and shows each pot', async ({ 
     await winner.click()
     await expect(winner).toHaveAttribute('aria-pressed', 'true')
     await expect(page.locator('.game .best-card')).toHaveCount(5)
-    const [topSeat, street, hero, results, actions] = await Promise.all(
-      ['.north .seat', '.street', '.hero-seat', '.pot-results', '.actions'].map((selector) =>
+    const [topSeat, score, hero, results, actions] = await Promise.all(
+      ['.north .seat', '.table-score', '.hero-seat', '.pot-results', '.actions'].map((selector) =>
         page.locator(selector).first().boundingBox(),
       ),
     )
-    expect(topSeat!.y + topSeat!.height).toBeLessThanOrEqual(street!.y + 1)
+    expect(topSeat!.y + topSeat!.height).toBeLessThanOrEqual(score!.y + 1)
     expect(hero!.y + hero!.height).toBeLessThanOrEqual(results!.y + 1)
     expect(results!.y + results!.height).toBeLessThanOrEqual(actions!.y + 1)
     await expect(second.locator('.flying-chip')).toHaveCount(0)
@@ -1925,16 +2144,19 @@ test('direct board-card peek, 7-2 bounty claim, and cross-hand auras render clea
   await expect(page.locator('.aura-crown')).toHaveCount(0)
   await expect(page.locator('.streak-seal')).toHaveCount(0)
 
-  // Click the 1st unrevealed board card directly -> opens privately for 3 seconds then auto-flips back!
+  // Click the 1st unrevealed board card directly -> opens cleanly (no peek frame/badge) for 1 second then auto-flips back!
   const firstPeek = page.getByRole('button', { name: '偷看第 1 张未开公共牌' })
   await expect(firstPeek).toBeVisible()
+  const peekStart = Date.now()
   await firstPeek.click()
   await expect(page.locator('.board-card[data-slot="0"]')).toHaveAttribute('data-state', 'peeked')
-  await expect(page.locator('.board-card[data-slot="0"] .board-peek-badge')).toContainText('偷看')
+  await expect(page.locator('.board-card[data-slot="0"] .board-peek-badge')).toHaveCount(0)
   await expect(page.locator('.board-card[data-slot="1"]')).toHaveAttribute('data-state', 'hidden')
+  await expect(page.locator('.board-card[data-slot="0"]')).toHaveAttribute('data-state', 'hidden', { timeout: 2200 })
+  expect(Date.now() - peekStart).toBeGreaterThanOrEqual(800)
 })
 
-test('spectator board peek locks side bets, stays private, auto-flips back, and stays face-up on auto-reveal', async ({ browser, page }) => {
+test('spectator board peek locks side bets, stays private, auto-flips back in 1s, and stays face-up on auto-reveal', async ({ browser, page }) => {
   await page.setViewportSize({ width: 1280, height: 720 })
   const p2 = await browser.newPage({ viewport: { width: 844, height: 390 } })
   const p3 = await browser.newPage({ viewport: { width: 844, height: 390 } })
@@ -1948,8 +2170,11 @@ test('spectator board peek locks side bets, stays private, auto-flips back, and 
     await expect(page.locator('.board-peek-trigger')).toHaveCount(0)
     await button(page, '弃牌').click()
 
-    // Now folded spectator: can side-bet OR click any unrevealed board card!
+    // Now folded spectator: only side-bet button shows before peeking; no folded clutter text or peek buttons.
     await expect(page.getByRole('button', { name: /外围对赌/ })).toBeVisible()
+    await expect(page.locator('.actions.waiting')).not.toContainText('本手已弃牌')
+    await expect(page.locator('.peek-bar')).toHaveCount(0)
+
     await page.getByRole('button', { name: '偷看第 1 张未开公共牌' }).click()
     await page.getByRole('button', { name: '偷看第 4 张未开公共牌' }).click()
     await expect(page.locator('.board-card[data-slot="0"]')).toHaveAttribute('data-state', 'peeked')
@@ -1957,25 +2182,25 @@ test('spectator board peek locks side bets, stays private, auto-flips back, and 
     // Private only to host: p2 and p3 still see 5 face-down cards!
     await expect(p2.locator('.board-card[data-state="peeked"]')).toHaveCount(0)
     await expect(p3.locator('.board-card[data-state="peeked"]')).toHaveCount(0)
-    // Side-betting is now locked out for this hand!
+    // Side-betting is now locked out -> bottom waiting row is completely clean and empty!
     await expect(page.getByRole('button', { name: /外围对赌/ })).toHaveCount(0)
-    await expect(page.locator('.peek-pill')).toContainText('已看牌·不可对赌')
+    await expect(page.locator('.actions.waiting')).toHaveText('')
 
-    // Within 3s, p2 calls and p3 checks -> Flop auto-reveals!
+    // Within 1s, p2 calls and p3 checks -> Flop auto-reveals!
     await button(p2, '跟注 10').click()
     await button(p3, '过牌').click()
     // Slot 0 was already face-up from peek -> MUST remain continuously visible without flipping back!
     await expect(page.locator('.board-card[data-slot="0"]')).toHaveAttribute('data-state', 'revealed')
     await expect(page.locator('.board-card[data-slot="0"] .face')).toBeVisible()
     await expect(page.locator('.board-card[data-slot="0"] .back')).toBeHidden()
-    // Meanwhile slot 3 (turn, still unrevealed) auto-flips back to hidden after 3s!
-    await expect(page.locator('.board-card[data-slot="3"]')).toHaveAttribute('data-state', 'hidden', { timeout: 5000 })
+    // Meanwhile slot 3 (turn, still unrevealed) auto-flips back to hidden after 1s!
+    await expect(page.locator('.board-card[data-slot="3"]')).toHaveAttribute('data-state', 'hidden', { timeout: 2200 })
   } finally {
     await Promise.all([p2.close(), p3.close()])
   }
 })
 
-test('eliminated player peek requests support reject, allow, and always auto-reveal without leaking', async ({ browser, page }) => {
+test('eliminated player clicks opponent cards directly to request peek and instant-flip after always', async ({ browser, page }) => {
   await page.setViewportSize({ width: 1280, height: 720 })
   const p2 = await browser.newPage({ viewport: { width: 844, height: 390 } })
   const p3 = await browser.newPage({ viewport: { width: 844, height: 390 } })
@@ -1992,14 +2217,22 @@ test('eliminated player peek requests support reject, allow, and always auto-rev
 
     // Seat 0 (host / page) acts first preflop in 3-player hand -> folds immediately.
     await button(page, '弃牌').click()
-    // Bottom waiting bar offers quick 1-tap peek requests for both live opponents!
-    const peekP2 = page.getByRole('button', { name: '看 明月', exact: true })
-    const peekP3 = page.getByRole('button', { name: '看 清风', exact: true })
+    // Bottom bar has NO peek buttons or folded text; click opponent hole cards directly instead!
+    await expect(page.locator('.peek-bar')).toHaveCount(0)
+    await expect(page.locator('.actions.waiting')).not.toContainText('本手已弃牌')
+    const peekP2 = page.getByRole('button', { name: '申请查看 明月 的手牌', exact: true })
+    const peekP3 = page.getByRole('button', { name: '申请查看 清风 的手牌', exact: true })
     await expect(peekP2).toBeVisible()
     await expect(peekP3).toBeVisible()
+    // Peekable opponent card backs keep their clean pixel silhouette without extra border or blue glow.
+    await expect(peekP2.locator('.opp-mini-back').first()).toHaveCSS('border-top-width', '0px')
+    await expect(peekP2.locator('.opp-mini-back').first()).toHaveCSS('box-shadow', 'none')
+    await expect(peekP2.locator('.opp-mini-back').first()).toHaveAttribute('data-card-back', 'silk')
 
     await peekP2.click()
     await peekP3.click()
+    await expect(page.locator('.seat .opp-backs[data-peek-state="pending"]')).toHaveCount(2)
+    await expect(page.locator('.seat .opp-backs[data-peek-state="pending"]').first()).not.toContainText('待同意')
 
     // Both p2 and p3 receive floating non-blocking peek request cards with 3 options.
     await expect(p2.locator('.peek-toast')).toContainText('申请查看你的手牌')
@@ -2008,15 +2241,18 @@ test('eliminated player peek requests support reject, allow, and always auto-rev
     await p2.locator('.peek-toast').getByRole('button', { name: '拒绝' }).click()
     await p3.locator('.peek-toast').getByRole('button', { name: '总是' }).click()
 
-    // Host sees 清风's 2 cards with private 观牌 badge, and 明月 stays rejected & hidden!
+    // Host sees 清风's 2 cards cleanly without 观牌 badge, and 明月's cards show rejected state cleanly!
     await expect(page.locator('.seat .reveal.is-peeked .face')).toHaveCount(2)
-    await expect(page.locator('.peek-bar')).toContainText('明月 已拒')
+    await expect(page.locator('.seat .reveal.is-peeked .peek-tag')).toHaveCount(0)
+    await expect(page.locator('.seat .opp-backs[data-peek-state="rejected"]')).toContainText('已拒')
+    // Bottom waiting bar stays completely empty after peeking!
+    await expect(page.locator('.actions.waiting')).toHaveText('')
     // Strict privacy: 明月 must NOT see 清风's cards!
     await expect(p2.locator('.seat .reveal')).toHaveCount(0)
 
     // End hand 1 (p2 folds -> p3 wins) and wait for hand 2.
     await button(p2, '弃牌').click()
-    await expect(page.locator('.street')).toContainText('第 2 手', { timeout: 10000 })
+    await expect(page.locator('.game')).toHaveAttribute('data-hand', '2', { timeout: 10000 })
 
     // In hand 2, before host folds, 清风's cards are hidden again!
     await expect(page.locator('.seat .reveal')).toHaveCount(0)
@@ -2028,15 +2264,14 @@ test('eliminated player peek requests support reject, allow, and always auto-rev
       }
     }
     await button(page, '弃牌').click()
-    // Because 清风 chose 总是, host sees 直接看 清风 (can still side-bet until clicked!)
-    // Clicking 直接看 清风 immediately reveals 清风's cards with ZERO popup on p3!
-    const instantPeek = page.getByRole('button', { name: '直接看 清风', exact: true })
+    // Because 清风 chose 总是, clicking 清风's face-down cards directly flips them open with ZERO popup on p3!
+    const instantPeek = page.getByRole('button', { name: '直接查看 清风 的手牌', exact: true })
     await expect(instantPeek).toBeVisible()
     await instantPeek.click()
     await expect(page.locator('.seat .reveal.is-peeked .face')).toHaveCount(2)
     await expect(p3.locator('.peek-toast')).toHaveCount(0)
     await expect(p2.locator('.seat .reveal')).toHaveCount(0)
-    await expect(page.locator('.peek-bar')).toContainText('已看牌·不可对赌')
+    await expect(page.locator('.actions.waiting')).toHaveText('')
   } finally {
     await Promise.all([p2.close(), p3.close()])
   }
@@ -2069,7 +2304,8 @@ test('squid game stacks squid chips, settles on last zero-squid player, repays d
     await sbModal.getByRole('radio', { name: '二号' }).click()
     await sbModal.getByLabel('外围下注金额').fill('60')
     await sbModal.getByRole('button', { name: /押注 60/ }).click()
-    await expect(page.locator('.peek-pill')).toContainText('对赌中·不可看牌')
+    await expect(page.locator('.actions.waiting .sidebet-trigger')).toContainText('已押 二号 60')
+    await expect(page.locator('.seat .opp-backs.can-peek')).toHaveCount(0)
 
     // p4 bets 40 on 三号.
     await p4.getByRole('button', { name: /外围对赌/ }).click()
@@ -2078,8 +2314,41 @@ test('squid game stacks squid chips, settles on last zero-squid player, repays d
     await p4Modal.getByLabel('外围下注金额').fill('40')
     await p4Modal.getByRole('button', { name: /押注 40/ }).click()
 
-    // Live side-bet pool pill shows 100!
-    await expect(page.locator('.sidebet-live-pill')).toContainText('100')
+    // Live side-bet pool pill and round-bets button live in .table-score above the board without 当前注额 or .street!
+    await expect(page.locator('.street, .current-bet')).toHaveCount(0)
+    await expect(page.locator('.table-score .sidebet-live-pill')).toContainText('100')
+    const hudParity = await page.locator('.table-score .info-pill').evaluateAll((els) =>
+      els.map((el) => {
+        const s = getComputedStyle(el)
+        const r = el.getBoundingClientRect()
+        return { h: Math.round(r.height), fs: s.fontSize, bottom: r.bottom }
+      }),
+    )
+    expect(hudParity).toHaveLength(2)
+    expect(new Set(hudParity.map((x) => x.h)).size).toBe(1)
+    expect(new Set(hudParity.map((x) => x.fs)).size).toBe(1)
+    const boardTop = (await page.locator('.board').boundingBox())!.y
+    expect(hudParity.every((x) => x.bottom <= boardTop + 1)).toBe(true)
+
+    // Verify west (desktop) and east (mobile) text bubbles float above portrait without covering hole cards or clipping.
+    await button(p2, '发送表情').click()
+    await p2.locator('.emote-popover input').fill('咖啡都凉了～')
+    await p2.locator('.emote-popover button[type="submit"]').click()
+    await expect(page.locator('.west .emote-bubble[data-kind="text"]')).toHaveText('咖啡都凉了～')
+    await expect(p3.locator('.east .emote-bubble[data-kind="text"]')).toHaveText('咖啡都凉了～')
+    for (const [view, zone] of [[page, '.west'], [p3, '.east']] as const) {
+      const check = await view.locator(zone + ' .seat').evaluate((seat) => {
+        const bubble = seat.querySelector('.emote-bubble-body')!.getBoundingClientRect()
+        const cards = seat.querySelector('.opp-backs')!.getBoundingClientRect()
+        const overlap =
+          Math.min(bubble.right, cards.right) - Math.max(bubble.left, cards.left) > 1 &&
+          Math.min(bubble.bottom, cards.bottom) - Math.max(bubble.top, cards.top) > 1
+        const clipped =
+          bubble.left < -0.5 || bubble.top < -0.5 || bubble.right > innerWidth + 0.5 || bubble.bottom > innerHeight + 0.5
+        return { overlap, clipped }
+      })
+      expect(check, zone).toEqual({ overlap: false, clipped: false })
+    }
 
     // 二号 bets on flop and 三号 folds -> 二号 wins both the hand (+1 squid!) AND Host wins the 100 side-bet pool (+40 net)!
     await button(p2, '跟注 10').click()
@@ -2133,4 +2402,260 @@ test('all-in river kill shows live equity updates, dramatic banner, and tilt/cro
   await expect(page.locator('.table-callout[data-kind="riverKill"]')).toContainText('绝境河杀', { timeout: 8000 })
   await expect(page.locator('.my-profile .joker-foil[data-tier="leader"]')).toBeVisible()
   await expect(page.locator('.seat .aura-tilt')).toBeVisible()
+})
+
+test('leader gold foil tracks check, bet, raise, call, all-in, and fold animations without detaching', async ({ browser, page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.setViewportSize({ width: 1280, height: 720 })
+  const guest = await browser.newPage({ viewport: { width: 844, height: 390 }, reducedMotion: 'no-preference' })
+  try {
+    const code = await create(page)
+    await page.getByLabel('下一手间隔').selectOption('0')
+    await join(guest, code, '流金')
+    await expect(page.locator('.entry')).toHaveCount(2)
+    await button(page, '开始游戏').click()
+
+    // Hand 1: host raises and guest folds -> host (seat 0) becomes chip leader with gold foil.
+    await button(page, '加注').click()
+    await page.getByLabel('加注金额').fill('60')
+    await button(page, '加注至 60').click()
+    await button(guest, '弃牌').click()
+    await expect(page.locator('.my-profile .joker-foil[data-tier="leader"]')).toBeVisible()
+
+    // Hand 2: seat 0 (BB) is chip leader on both desktop (host) and mobile landscape (guest).
+    await button(page, '下一手').click()
+    const leaderArt = page.locator('[data-seat="0"] .joker-art')
+    const leaderFoil = leaderArt.locator('.joker-foil[data-tier="leader"]')
+    await expect(leaderFoil).toBeVisible()
+    await expect(guest.locator('[data-seat="0"] .joker-art .joker-foil[data-tier="leader"]')).toBeVisible()
+
+    const expectTrackedTransform = async (view: Page, move: string) => {
+      const art = view.locator('[data-seat="0"] .joker-art')
+      await expect(art).toHaveAttribute('data-action', move)
+      // Observe live non-identity CSS transform on the foil tracker synced to the painted card.
+      await expect.poll(() => art.evaluate((el) => {
+        const track = el.querySelector<HTMLElement>('.foil-track-front')
+        return track ? getComputedStyle(track).transform : 'none'
+      }), { intervals: [16, 25, 35, 50], timeout: 1500 }).not.toBe('none')
+    }
+
+    // 1. Check: painted double-tap knocks sync the gold foil tracker to the card transform.
+    await button(guest, '跟注 10').click()
+    await button(page, '过牌').click()
+    await Promise.all([
+      expectTrackedTransform(page, 'check'),
+      expectTrackedTransform(guest, 'check'),
+    ])
+
+    // 2. Bet on flop
+    await button(page, '下注').click()
+    await button(page, '下注至 20').click()
+    await Promise.all([
+      expectTrackedTransform(page, 'bet'),
+      expectTrackedTransform(guest, 'bet'),
+    ])
+
+    // 3. Raise after guest raises
+    await button(guest, '加注').click()
+    await guest.getByLabel('加注金额').fill('60')
+    await button(guest, '加注至 60').click()
+    await button(page, '加注').click()
+    await page.getByLabel('加注金额').fill('120')
+    await button(page, '加注至 120').click()
+    await Promise.all([
+      expectTrackedTransform(page, 'raise'),
+      expectTrackedTransform(guest, 'raise'),
+    ])
+
+    // 4. Call after guest re-raises
+    await button(guest, '加注').click()
+    await guest.getByLabel('加注金额').fill('200')
+    await button(guest, '加注至 200').click()
+    await button(page, '跟注 80').click()
+    await expectTrackedTransform(page, 'call')
+
+    // 5. All-in on turn (host acts first postflop)
+    await button(page, '下注').click()
+    await button(page, '全下').click()
+    await page.locator('.actions button[data-poker-move]:has-text("全下")').click()
+    await expectTrackedTransform(page, 'allin')
+    // After 1s ignite ends, steady burn resets transform back to idle while staying aligned.
+    await expect.poll(() => leaderArt.evaluate((el) => {
+      const track = el.querySelector<HTMLElement>('.foil-track-front')
+      return track ? getComputedStyle(track).transform : ''
+    }), { timeout: 2500 }).toBe('none')
+
+    // Guest folds -> host remains chip leader for Hand 3 to verify Fold tracking.
+    await button(guest, '弃牌').click()
+    await expect(button(page, '下一手')).toBeVisible()
+    await button(page, '下一手').click()
+    // Hand 3: host (seat 0) is BTN/SB and acts first preflop -> Fold!
+    await button(page, '弃牌').click()
+    await expectTrackedTransform(page, 'fold')
+    // After fold finishes, transform cleans up to none.
+    await expect.poll(() => leaderArt.evaluate((el) => {
+      const track = el.querySelector<HTMLElement>('.foil-track-front')
+      return track ? getComputedStyle(track).transform : ''
+    }), { timeout: 2500 }).toBe('none')
+  } finally {
+    await guest.close()
+  }
+})
+
+test('action and board-reveal SFX use reduced base levels and respect effects volume live', async ({ browser, page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.setViewportSize({ width: 1280, height: 720 })
+  const guest = await browser.newPage({ viewport: { width: 844, height: 390 }, reducedMotion: 'no-preference' })
+  const howlVolume = (name: string) => page.evaluate((n) => {
+    type SoundObj = { _id: number; _volume: number }
+    type Track = { _src: string | string[]; _volume: number; _sounds: SoundObj[] }
+    const howls = (window as typeof window & { Howler: { _howls: Track[] } }).Howler._howls
+    const track = howls.find((t) => (Array.isArray(t._src) ? t._src[0] : t._src) === `/sounds/${n}.wav`)
+    if (!track) return null
+    return {
+      group: track._volume,
+      sounds: track._sounds.map((s) => s._volume),
+    }
+  }, name)
+  const revealHowls = () => page.evaluate(() => {
+    type SoundObj = { _volume: number }
+    type Track = { _src: string | string[]; _volume: number; _sounds: SoundObj[] }
+    const howls = (window as typeof window & { Howler: { _howls: Track[] } }).Howler._howls
+    return howls
+      .map((t) => ({
+        src: Array.isArray(t._src) ? t._src[0] : t._src,
+        group: t._volume,
+        sounds: t._sounds.map((s) => s._volume),
+      }))
+      .filter((t) => /^\/sounds\/(reveal-[\w-]+|flip|pop)\.wav$/.test(t.src))
+  })
+
+  try {
+    const code = await create(page)
+    await page.getByLabel('下一手间隔').selectOption('0')
+    await join(guest, code, '调音')
+    await expect(page.locator('.entry')).toHaveCount(2)
+
+    // Lower SFX volume to 40% BEFORE playing any poker actions or board reveals.
+    await button(page, '游戏设置').click()
+    await page.getByRole('slider', { name: '音效音量' }).fill('40')
+    await button(page, '关闭').click()
+
+    await button(page, '开始游戏').click()
+    // Trigger raise -> call -> flop reveal -> check -> bet -> allin -> fold.
+    await button(page, '加注').click()
+    await page.getByLabel('加注金额').fill('60')
+    await button(page, '加注至 60').click()
+    await button(guest, '跟注 40').click()
+    // Wait for the 1s street gap + flop reveal animation to actually play its reveal cues.
+    await expect.poll(async () => (await revealHowls()).length, { timeout: 6000 }).toBeGreaterThan(0)
+    await expect.poll(async () => (await revealHowls()).every((r) => r.sounds.length > 0), { timeout: 6000 }).toBe(true)
+    await button(guest, '过牌').click()
+    await button(page, '下注').click()
+    await button(page, '下注至 20').click()
+    await button(guest, '加注').click()
+    await button(guest, '全下').click()
+    await guest.locator('.actions button[data-poker-move]:has-text("全下")').click()
+    await button(page, '弃牌').click()
+
+    const expectedBase: Record<string, number> = {
+      chip: 0.22,
+      deal: 0.3,
+      check: 0.1725,
+      fold: 0.17625,
+      call: 0.18,
+      bet: 0.1875,
+      raise: 0.18375,
+      allin: 0.1875,
+    }
+    for (const [name, base] of Object.entries(expectedBase)) {
+      await expect.poll(async () => (await howlVolume(name))?.group).toBeCloseTo(base * 0.4, 3)
+      const info = (await howlVolume(name))!
+      expect(info.sounds.length).toBeGreaterThan(0)
+      for (const sVol of info.sounds) expect(sVol).toBeCloseTo(base * 0.4, 3)
+    }
+
+    // Verify flop board reveal cues were loaded & scaled by 40% (never exceeding 0.2 * 0.4).
+    await expect.poll(async () => (await revealHowls()).length).toBeGreaterThan(0)
+    const reveals40 = await revealHowls()
+    for (const r of reveals40) {
+      expect(r.group).toBeGreaterThan(0)
+      expect(r.group).toBeLessThanOrEqual(0.32 * 0.4 + 0.005)
+      for (const sVol of r.sounds) {
+        expect(sVol).toBeGreaterThan(0)
+        expect(sVol).toBeLessThanOrEqual(0.2 * 0.4 + 0.01)
+      }
+    }
+
+    // Raise SFX volume to 100% live -> all cached action howls update to their reduced (3/4) base levels.
+    await button(page, '游戏设置').click()
+    await page.getByRole('slider', { name: '音效音量' }).fill('100')
+    for (const [name, base] of Object.entries(expectedBase)) {
+      await expect.poll(async () => (await howlVolume(name))?.group).toBeCloseTo(base, 3)
+    }
+
+    // Set SFX volume to 0% -> all cached action & reveal howls drop to 0 and new actions stay silent.
+    await page.getByRole('slider', { name: '音效音量' }).fill('0')
+    for (const name of Object.keys(expectedBase)) {
+      await expect.poll(async () => (await howlVolume(name))?.group).toBe(0)
+    }
+    await button(page, '关闭').click()
+
+    const starts = await page.evaluateHandle(() => {
+      const count = { effects: 0 }
+      const start = AudioBufferSourceNode.prototype.start
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        if (!this.loop && this.buffer && this.buffer.length > 1) count.effects++
+        start.apply(this, args)
+      }
+      return count
+    })
+    await button(page, '下一手').click()
+    await button(guest, '弃牌').click()
+    await expect(button(page, '下一手')).toBeVisible()
+    expect(await starts.jsonValue()).toEqual({ effects: 0 })
+  } finally {
+    await guest.close()
+  }
+})
+
+test('pixel card back defaults to silk and switches live between silk, wave, and nebula in settings', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/')
+  await login(page)
+  await startPractice(page)
+
+  // Default card back is A+ (绯红丝绸 / silk) on both board slots and opponent hole cards.
+  const boardBacks = page.locator('.board .back')
+  const oppBacks = page.locator('.seat .opp-mini-back')
+  await expect(boardBacks).toHaveCount(5)
+  await expect(boardBacks.first()).toHaveAttribute('data-card-back', 'silk')
+  await expect(boardBacks.first().locator('img')).toHaveAttribute('src', '/art/card-back-silk.png')
+  await expect(oppBacks.first()).toHaveAttribute('data-card-back', 'silk')
+
+  // Open 游戏设置 -> switch to 靛蓝拱浪 (wave) and verify live update on the table.
+  await button(page, '游戏设置').click()
+  const silkOpt = page.getByRole('radio', { name: '绯红丝绸' })
+  const waveOpt = page.getByRole('radio', { name: '靛蓝拱浪' })
+  const nebulaOpt = page.getByRole('radio', { name: '暗夜星云' })
+  await expect(silkOpt).toBeChecked()
+  await waveOpt.click()
+  await expect(waveOpt).toBeChecked()
+  await expect(boardBacks.first()).toHaveAttribute('data-card-back', 'wave')
+  await expect(boardBacks.first().locator('img')).toHaveAttribute('src', '/art/card-back-wave.png')
+  await expect(oppBacks.first()).toHaveAttribute('data-card-back', 'wave')
+
+  // Switch to 暗夜星云 (nebula), close, reload, and verify persistence in localStorage.
+  await nebulaOpt.click()
+  await expect(nebulaOpt).toBeChecked()
+  await expect(boardBacks.first()).toHaveAttribute('data-card-back', 'nebula')
+  await expect(boardBacks.first().locator('img')).toHaveAttribute('src', '/art/card-back-nebula.png')
+  await button(page, '关闭').click()
+
+  await page.reload()
+  await startPractice(page)
+  await expect(page.locator('.board .back').first()).toHaveAttribute('data-card-back', 'nebula')
+  await expect(page.locator('.seat .opp-mini-back').first()).toHaveAttribute('data-card-back', 'nebula')
+  await button(page, '游戏设置').click()
+  await expect(page.getByRole('radio', { name: '暗夜星云' })).toBeChecked()
 })

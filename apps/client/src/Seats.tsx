@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Bot, Check, Copy, Crown, Gift, Minus, Play, UserRound, Users } from 'lucide-react'
+import { Bot, Check, Copy, Crown, Gift, Minus, Play, Swords, UserRound, Users } from 'lucide-react'
 import { jokerOf, NEXT_HAND_SECONDS, SEVEN_TWO_BOUNTIES, type Command } from '@deveek/protocol'
 import { Avatar, fmt, Modal } from './common'
 import { canGift, GiftDialog } from './GiftChips'
@@ -9,12 +9,16 @@ import { EmoteMenu, PlayerSpeechBubble } from './Emotes'
 import { JokerDraft } from './Jokers'
 import { useGiftEffects } from './chip-effects'
 import { emptyPending, type ClientSnapshot, type PendingTracker } from './network'
+import { tipEvents } from './Tooltip'
+import { buildConceptTip, buildSkillJokerTip } from './tooltip-builders'
 export type Send = (cmd: Command) => void
 
-export function Code({ code }: { code: string }) {
+export function Code({ code, challenge = false }: { code: string; challenge?: boolean }) {
   const [copied, setCopied] = useState(false)
   const [manual, setManual] = useState(false)
-  if(!code)return <span className="local-game"><Bot size={18}/>单人练习</span>
+  if(!code)return challenge
+    ? <span className="local-game"><Swords size={18}/>肉鸽爬塔</span>
+    : <span className="local-game"><Bot size={18}/>单人练习</span>
   return (
     <>
       <button
@@ -61,7 +65,7 @@ export function Lobby({ v, send, pending = emptyPending, motion, openRebuy }: {
   const host = v.host === v.me
   const p = v.players.find((p) => p.seat === v.me)!
   const recipient = gift?.turn === v.turn ? v.players.find((q) => q.id === gift.id) : undefined
-  const count = v.players.filter((q) => q.online && !q.away && (q.bot || q.chips > 0)).length
+  const count = v.players.filter((q) => q.online && !q.away && ((v.code && q.bot) || q.chips > 0)).length
   const roomPending = pending.has('room')
   const addBotPending = pending.has('addBot')
   const sitOutPending = pending.has('sitOut')
@@ -78,7 +82,9 @@ export function Lobby({ v, send, pending = emptyPending, motion, openRebuy }: {
         </span>
       </div>
       <div className="room-settings">
-        <b>{v.rules.mode === 'skills' ? '超级模式' : '普通模式'}</b>
+        <b {...(v.rules.mode === 'skills' ? tipEvents(() => buildConceptTip('super_mode')) : {})}>
+          {v.rules.mode === 'skills' ? '超级模式' : '普通模式'}
+        </b>
         <span>
           盲注{' '}
           <b>
@@ -109,7 +115,7 @@ export function Lobby({ v, send, pending = emptyPending, motion, openRebuy }: {
             <b>{v.rules.nextHandSeconds ? v.rules.nextHandSeconds + ' 秒' : '手动'}</b>
           )}
         </span>
-        <span>
+        <span {...tipEvents(() => buildConceptTip('seven_two'))}>
           7-2 赏金{' '}
           {host && !v.draft ? (
             <select
@@ -127,7 +133,7 @@ export function Lobby({ v, send, pending = emptyPending, motion, openRebuy }: {
             <b>{v.rules.sevenTwoBounty ? v.rules.sevenTwoBounty + ' BB' : '关闭'}</b>
           )}
         </span>
-        <span>
+        <span {...tipEvents(() => buildConceptTip('squid_game'))}>
           鱿鱼{' '}
           {host && !v.draft ? (
             <select
@@ -146,7 +152,14 @@ export function Lobby({ v, send, pending = emptyPending, motion, openRebuy }: {
       </div>
       <div className="roster">
         {v.players.map((q) => (
-          <div className={'entry ' + (q.seat === v.me ? 'own' : '')} data-player-id={q.id} key={q.id}>
+          <div
+            className={['entry', q.seat === v.me && 'own', q.eliminated && 'eliminated'].filter(Boolean).join(' ')}
+            data-player-id={q.id}
+            key={q.id}
+            {...(v.rules.mode === 'skills'
+              ? tipEvents(() => buildSkillJokerTip(q.joker, { playerName: q.name, inLobby: true }))
+              : {})}
+          >
             <div className="entry-portrait">
               {q.seat !== v.me && q.online && !v.draft ? (
                 <button className="throw-target" aria-label={'向 ' + q.name + ' 丢道具'} onClick={() => setTargetId(q.id)}>
@@ -166,7 +179,7 @@ export function Lobby({ v, send, pending = emptyPending, motion, openRebuy }: {
                 {q.name}
               </strong>
               <span>
-                {!q.online ? '离线 · ' : q.away ? '暂离 · ' : <span className="joker-name">{jokerOf(q.joker).name} · </span>}
+                {!q.online ? '离线 · ' : q.away ? '暂离 · ' : q.eliminated ? '已淘汰 · ' : <span className="joker-name">{jokerOf(q.joker).name} · </span>}
                 {q.seat === v.me
                   ? <MyChips v={v} chips={q.chips} send={send} open={openRebuy} />
                   : <b className="chip-balance">{fmt(q.chips)}</b>}

@@ -1,5 +1,5 @@
 // Run from the project root with node design/card-effects/render.mjs.
-// Pass optional effect names (e.g. 05-fire 10-pearl) to render a subset.
+// Pass optional effect names (e.g. 04-starry 05-fire) to render a subset.
 import sharp from 'sharp'
 
 const frames = 24
@@ -29,22 +29,60 @@ function sdRoundBox(px, py, bx, by, r) {
   return hypot(max(qx, 0), max(qy, 0)) + min(max(qx, qy), 0) - r
 }
 
-function star(x, y, r, color = '#ffffff', core = '#fffff4') {
-  if (r < 1.1) return ''
-  if (r < 2.2) return pxRect(x - 1, y - 1, 2, 2, core)
-  const s = r / 6
-  return move(
-    x, y,
-    elPath('M-1-6H1V-2H2V-1H6V1H2V2H1V6H-1V2H-2V1H-6V-1H-2V-2H-1Z', color)
-    + elPath('M-1-3H1V-1H3V1H1V3H-1V1H-3V-1H-1Z', core),
-    s,
-  )
+// Unified 4C pixel accent star (1x1 pure-white core, soft translucent waist, gentle 5<->7 / 3<->5 breathing).
+const ACCENT_STAR_STAGES = [
+  // 0: 3x3 whisper glint
+  ['.g.', 'gMg', '.g.'],
+  // 1: 5x5 soft sparkle
+  ['..T..', '.gMg.', 'TMHMT', '.gMg.', '..T..'],
+  // 2: 5x5 bright pinpoint core
+  ['..T..', '.gMg.', 'TMWMT', '.gMg.', '..T..'],
+  // 3: 7x7 crisp 1px needle accent
+  ['...T...', '...M...', '..gMg..', 'TMHWHMT', '..gMg..', '...M...', '...T...'],
+]
+const ACCENT_STAR_SEQS = {
+  peak:  [2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 2, 2],
+  med:   [1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1],
+  small: [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
 }
 
-function cornerStars(t, cTR = '#ffffff', cBL = '#ffffff', maxR = 5.4) {
-  const r1 = 1.6 + (maxR - 1.6) * Math.pow(0.5 + 0.5 * sin(t), 1.2)
-  const r2 = 1.6 + (maxR - 1.6) * Math.pow(0.5 - 0.5 * sin(t), 1.2)
-  return star(23, -27, r1, cTR, '#ffffff') + star(-23, 29, r2, cBL, '#ffffff')
+function accentStarFrame(x, y, stageIdx, mid = '#7ec4ff', hi = '#cfeaff', opacity = 1) {
+  const mat = ACCENT_STAR_STAGES[stageIdx]
+  if (!mat || opacity <= 0.05) return ''
+  const ox = Math.floor(mat[0].length / 2)
+  const oy = Math.floor(mat.length / 2)
+  const ix = round(x)
+  const iy = round(y)
+  let out = ''
+  for (let r = 0; r < mat.length; r++) {
+    const row = mat[r]
+    for (let c = 0; c < row.length; c++) {
+      const ch = row[c]
+      if (ch === '.') continue
+      let col = mid
+      let op = 1
+      if (ch === 'W') col = '#ffffff'
+      else if (ch === 'H') col = hi
+      else if (ch === 'T') op = 0.62
+      else if (ch === 'g') op = 0.32
+      out += pxRect(ix + c - ox, iy + r - oy, 1, 1, col, op * opacity)
+    }
+  }
+  return out
+}
+
+function accentStar(x, y, frameIdx, tier = 'small', shift = 0, mid = '#7ec4ff', hi = '#cfeaff') {
+  const seq = ACCENT_STAR_SEQS[tier]
+  const f = ((frameIdx + shift) % frames + frames) % frames
+  return accentStarFrame(x, y, seq[f], mid, hi)
+}
+
+function accentTwinkleStars(frameIdx, list) {
+  let out = ''
+  for (const [x, y, tier, shift, mid, hi] of list) {
+    out += accentStar(x, y, frameIdx, tier, shift, mid, hi)
+  }
+  return out
 }
 
 function doubleSheen(phase, color = '#fffef4', op = 0.68) {
@@ -69,29 +107,7 @@ function diagBands(phase, colors, bandW = 13) {
   return out
 }
 
-function twinkleStars(t, list) {
-  let out = ''
-  for (const [x, y, maxR, off, col] of list) {
-    const k = 0.5 + 0.5 * sin(t + off * tau)
-    const r = maxR * Math.pow(k, 1.4)
-    if (r >= 1.8) out += star(x, y, r, col, '#fffef5')
-    else if (r >= 0.85) out += pxRect(x - 1, y - 1, 2, 2, col, k)
-  }
-  return out
-}
-
-// 0 · 高牌：银辉高牌（纯银白角星 + 淡银斜扫光）
-function silver(phase) {
-  const t = phase * tau
-  const pulse = 0.5 + 0.5 * cos(t)
-  const rim = elPath('M-24 -28.5 H24 V30.3 H-24 Z', '#e4f2ff', 0.16)
-  const sweep = singleSheen(phase, '#c8eaff', 0.62)
-  const sMain = star(22, -26, 3.4 + 2.4 * pulse, '#8fd4ff', '#ffffff')
-  const sSub = star(15, -33, 1.5 + 1.3 * (1 - pulse), '#d6f0ff', '#ffffff')
-  return fullPaper(rim + sweep) + sMain + sSub
-}
-
-// 1、2 · 一对 / 两对：深冰银箔（饱和冰青蓝棱面 + 单道斜扫光 + 对角星）
+// 1、2 · 一对 / 两对：深冰银箔（饱和冰青蓝棱面 + 单道斜扫光）
 function foil(phase) {
   const t = phase * tau
   const pal = ['#42cde6', '#5aa4fa', '#9280ff', '#f086b8', '#ffd866', '#4adfb8']
@@ -106,21 +122,20 @@ function foil(phase) {
     return move(col * 12 - 30, row * 12 - 34, half(0) + half(1))
   }))
   const sweep = singleSheen(phase, '#ffffff', 0.68)
-  return fullPaper(bg + facets + sweep) + cornerStars(t, '#6cf2ff', '#ff9ed4', 4.8)
+  return fullPaper(bg + facets + sweep)
 }
 
-// 3 · 三条：丝绸流彩（浓郁斜向糖果彩虹 + 柔和扫光 + 牌周微星）
-function rainbow(phase) {
-  const t = phase * tau
+// 3 · 三条：丝绸流彩（浓郁斜向糖果彩虹 + 柔和扫光 + 牌周微星点缀）
+function rainbow(phase, frameIdx) {
   const bands = diagBands(phase, ['#ff6e88', '#ff9c4d', '#ffd94d', '#5ee089', '#45ccff', '#a57aff'], 13)
   const sheen = singleSheen(phase, '#ffffff', 0.42)
-  const outStars = twinkleStars(t, [
-    [-30, -12, 2.4, 0.12, '#ff8eb0'],
-    [ 31,  -6, 2.6, 0.48, '#6eeaff'],
-    [-30,  12, 2.2, 0.76, '#ffe566'],
-    [ 31,  18, 2.4, 0.28, '#be91ff'],
+  const outStars = accentTwinkleStars(frameIdx, [
+    [-30, -12, 'small',  3, '#ff8eb0', '#ffd8e6'],
+    [ 31,  -6, 'small', 12, '#6eeaff', '#d4faff'],
+    [-30,  12, 'small', 18, '#ffe566', '#fff6cc'],
+    [ 31,  18, 'small',  7, '#be91ff', '#ebd9ff'],
   ])
-  return fullPaper(bands + sheen) + outStars + cornerStars(t, '#ffffff', '#ffffff', 5.4)
+  return fullPaper(bands + sheen) + outStars
 }
 
 // 4 · 顺子：霓虹薄荷错位（浓郁薄荷青底色 + 青/粉扫描线 + 紧致不串牌色差切分）
@@ -165,12 +180,11 @@ function glitch(phase) {
     const k = sin(f * Math.PI)
     if (k > 0.2) bits += pxRect(bx + round(sin(f * tau) * 3), by, w, h, col, k * 0.92)
   }
-  return fullPaper(bg + toneBands + sheen + bars) + slices + bits + cornerStars(t, '#4df5ff', '#ff5c9e', 5.0)
+  return fullPaper(bg + toneBands + sheen + bars) + slices + bits
 }
 
-// 5 · 同花：深蓝星夜（深蓝星云 + 柔和银河星尘带 + 纯净星芒，星星避开左上点数）
-function starry(phase) {
-  const t = phase * tau
+// 5 · 同花：深蓝星夜（深蓝星云 + 柔和银河星尘带 + 牌内 3 颗 4C 精致星芒点缀）
+function starry(phase, frameIdx) {
   const bg = pxRect(-25, -30, 50, 62, '#131630')
   const nebula = diagBands(phase, ['#131630', '#1a1f45', '#252c60', '#313a78', '#252c60', '#1a1f45'], 14)
   const milkyWay =
@@ -178,34 +192,16 @@ function starry(phase) {
     + elPath('M-26 24 L26 -30 H32 L-16 32 Z', '#9ec4ff', 0.12)
   const softGlow = doubleSheen(phase, '#9ec4ff', 0.15)
 
-  // Clean twinkling stars inside safe zones (top-right North Star + sparkling cosmos, zero overlap with top-left rank!)
-  const northStar = star(13, -18, 2.8 + 1.8 * (0.5 + 0.5 * sin(t)), '#b8e4ff', '#ffffff')
-  const inStars = twinkleStars(t, [
-    [  3, -21, 2.2, 0.45, '#bfe6ff'],
-    [ 17, -12, 1.6, 0.25, '#fff5bd'],
-    [ 16,  -2, 2.6, 0.72, '#fff5bd'],
-    [-16,   9, 3.2, 0.25, '#ffffff'],
-    [-11,  21, 2.6, 0.60, '#a8d8ff'],
-    [ 14,  17, 3.2, 0.88, '#fff4c2'],
-    [  1,  23, 2.0, 0.18, '#d8e8ff'],
-    [ 18,  24, 1.8, 0.52, '#ffffff'],
-    [ -6,  14, 1.4, 0.80, '#c8e4ff'],
-    [  9,  -9, 1.5, 0.32, '#fff8d4'],
+  // Three crisp 4C interior accent stars positioned away from the rank and suit pip.
+  const inStars = accentTwinkleStars(frameIdx, [
+    [ 13, -18, 'med',    6, '#7ec4ff', '#cfeaff'],
+    [-16,  10, 'small', 15, '#7ec4ff', '#cfeaff'],
+    [ 14,  18, 'small', 20, '#ffe48a', '#fff6cc'],
   ])
-  const outStars = twinkleStars(t, [
-    [-31, -14, 2.4, 0.18, '#a6d2ff'],
-    [ 31,  -8, 2.8, 0.54, '#fff2b0'],
-    [-30,  12, 2.4, 0.82, '#c8b8ff'],
-    [ 31,  18, 2.6, 0.34, '#a6d2ff'],
-    [ -6, -35, 2.2, 0.68, '#ffffff'],
-    [  8,  36, 2.2, 0.06, '#fff2b0'],
-  ])
-  return fullPaper(bg + nebula + milkyWay + softGlow + northStar + inStars)
-    + outStars
-    + cornerStars(t, '#ffffff', '#b8e0ff', 5.6)
+  return fullPaper(bg + nebula + milkyWay + softGlow + inStars)
 }
 
-// 6 · 葫芦：樱霞落樱（珍珠粉金斜彩 + 双斜扫光 + 飘落像素樱花瓣）
+// 6 · 葫芦：樱霞落樱（珍珠粉金斜彩 + 双斜扫光 + 飘落像素樱花瓣 + 牌周微星点缀）
 function sakuraPetal(x, y, angle, colOuter, colInner, op = 1) {
   if (op <= 0.15) return ''
   const flip = sin(angle) >= 0
@@ -227,7 +223,7 @@ function sakuraFlower(x, y, scale, op = 1) {
   )
 }
 
-function pearl(phase) {
+function pearl(phase, frameIdx) {
   const t = phase * tau
   const bands = diagBands(phase, ['#ffd4c4', '#ffa1b3', '#f0739c', '#cf76e0', '#f58eb3', '#ffbfa8'], 13)
   const sheen = doubleSheen(phase, '#fffdf5', 0.58)
@@ -250,44 +246,16 @@ function pearl(phase) {
 
   const bloom1 = sakuraFlower(0, -33, 0.85 + 0.15 * sin(t), 0.95)
   const bloom2 = sakuraFlower(16, 33, 0.68 + 0.12 * cos(t), 0.88)
-  const outStars = twinkleStars(t, [
-    [-31, -14, 2.4, 0.18, '#ffd4e2'],
-    [ 31,  -6, 2.6, 0.52, '#ffe588'],
-    [-30,  16, 2.2, 0.82, '#ffbfd4'],
-    [ 31,  18, 2.6, 0.34, '#ffe588'],
+  const outStars = accentTwinkleStars(frameIdx, [
+    [-31, -14, 'small',  4, '#ff9ec8', '#ffe4f0'],
+    [ 31,  -6, 'small', 12, '#ffe588', '#fff7cc'],
+    [-30,  16, 'small', 20, '#ff9ec8', '#ffe4f0'],
+    [ 31,  18, 'small',  8, '#ffe588', '#fff7cc'],
   ])
-  return fullPaper(bands + sheen) + bloom1 + bloom2 + petals + outStars + cornerStars(t, '#ffffff', '#ffbad2', 5.4)
+  return fullPaper(bands + sheen) + bloom1 + bloom2 + petals + outStars
 }
 
-// 7 · 四条：余烬黑炎（暗黑曜熔岩底 + 纯平涂液态火焰 + 交替对角星）
-function drawRasterStar(buf, cx, cy, r, colHex, coreHex = 0xffffff) {
-  const ix = round(cx)
-  const iy = round(cy)
-  if (r < 1.2) return
-  const col = hexRgb(colHex)
-  const core = hexRgb(coreHex)
-  const put = (x, y, rgb) => {
-    if (x < 0 || x >= tile || y < 0 || y >= tile) return
-    const idx = (y * tile + x) * 4
-    buf[idx] = rgb[0]; buf[idx + 1] = rgb[1]; buf[idx + 2] = rgb[2]; buf[idx + 3] = 255
-  }
-  const arm = round(r)
-  for (let d = -arm; d <= arm; d++) {
-    put(ix + d, iy, abs(d) <= max(1, arm - 2) ? core : col)
-    put(ix, iy + d, abs(d) <= max(1, arm - 2) ? core : col)
-  }
-  if (arm >= 3) {
-    for (const [ox, oy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
-      put(ix + ox, iy + oy, arm >= 5 ? core : col)
-    }
-    if (arm >= 5) {
-      for (const [ox, oy] of [[2, 1], [-2, 1], [2, -1], [-2, -1], [1, 2], [-1, 2], [1, -2], [-1, -2]]) {
-        put(ix + ox, iy + oy, col)
-      }
-    }
-  }
-}
-
+// 7 · 四条：余烬黑炎（暗黑曜熔岩底 + 纯平涂液态火焰 + 上升火星）
 function renderObsidianFireFrame(buf, phase) {
   const t = phase * tau
   const [cRed, cOrg, cYel, cCore] = [0xe73844, 0xff6a2c, 0xffce39, 0xfff5a1].map(hexRgb)
@@ -386,9 +354,6 @@ function renderObsidianFireFrame(buf, phase) {
       }
     }
   }
-
-  drawRasterStar(buf, 48 + 23, 48 - 27, 1.8 + 3.4 * Math.pow(0.5 + 0.5 * sin(t), 1.2), 0xffe478, 0xffffff)
-  drawRasterStar(buf, 48 - 23, 48 + 29, 1.8 + 3.2 * Math.pow(0.5 - 0.5 * sin(t), 1.2), 0xffb347, 0xffffff)
 }
 
 async function writeFireSheet(outPath) {
@@ -412,8 +377,8 @@ async function writeFireSheet(outPath) {
     .toFile(outPath)
 }
 
-// 8 · 同花顺：星穹双彗（全填充深靛蓝星穹云波 + 紧致橙青双彗星轨道）
-function orbit(phase) {
+// 8 · 同花顺：星穹双彗（全填充深靛蓝星穹云波 + 紧致橙青双彗星轨道 + 4C 星芒点缀）
+function orbit(phase, frameIdx) {
   const t = phase * tau
   const bg = pxRect(-25, -30, 50, 62, '#222162')
   const bands = diagBands(phase, ['#1f225e', '#2d3282', '#3d4ea8', '#3375bd', '#4c46a8', '#2a2773'], 14)
@@ -424,11 +389,10 @@ function orbit(phase) {
   }
   const lowWave = elPath(waveD + 'L26 34Z', '#18184a', 0.52)
   const sheen = doubleSheen(phase, '#b0eeff', 0.26)
-  const inGlints = twinkleStars(t, [
-    [ 14, -18, 2.6, 0.20, '#9cf8ff'],
-    [ 15,  14, 2.4, 0.65, '#ffe878'],
-    [-14,  18, 2.2, 0.42, '#b8f4ff'],
-    [  2, -22, 1.8, 0.85, '#ffffff'],
+  const inGlints = accentTwinkleStars(frameIdx, [
+    [ 14, -18, 'med',    5, '#72eeff', '#d4fcff'],
+    [ 15,  14, 'small', 16, '#ffe478', '#fff7cc'],
+    [-14,  18, 'small', 10, '#88d8ff', '#dcf4ff'],
   ])
 
   const trail = (angle, colors) => {
@@ -441,25 +405,25 @@ function orbit(phase) {
       tail += pxRect(x - sz / 2, y - sz / 2, sz, sz, col, (i + 2) / 19)
     }
     const [hx, hy] = pt(angle)
-    return tail + star(hx, hy, 5.8, colors[2], '#ffffff')
+    return tail + accentStarFrame(hx, hy, 3, colors[2], colors[3])
   }
 
-  const outStars = twinkleStars(t, [
-    [-29, -22, 2.2, 0.15, '#fff6a8'],
-    [ 29, -20, 2.4, 0.55, '#9cf8ff'],
-    [-29,  22, 2.2, 0.82, '#9cf8ff'],
-    [ 29,  24, 2.4, 0.35, '#fff6a8'],
-    [  0, -37, 2.2, 0.65, '#ffffff'],
-    [  0,  38, 2.2, 0.08, '#fff6a8'],
+  const outStars = accentTwinkleStars(frameIdx, [
+    [-29, -22, 'small',  4, '#ffe878', '#fff7cc'],
+    [ 29, -20, 'small', 13, '#72eeff', '#d4fcff'],
+    [-29,  22, 'small', 20, '#72eeff', '#d4fcff'],
+    [ 29,  24, 'small',  8, '#ffe878', '#fff7cc'],
+    [  0, -37, 'small', 16, '#8ccaff', '#e4f6ff'],
+    [  0,  38, 'small',  2, '#ffe878', '#fff7cc'],
   ])
   return fullPaper(bg + bands + lowWave + sheen + inGlints)
     + outStars
-    + trail(t, ['#ff5c3d', '#ffb538', '#fff078'])
-    + trail(t + Math.PI, ['#5e6bff', '#38dcff', '#c2ffff'])
+    + trail(t, ['#ff5c3d', '#ffb538', '#ffda58', '#fff6c2'])
+    + trail(t + Math.PI, ['#5e6bff', '#38dcff', '#7ceeff', '#d8fdff'])
 }
 
-// 9 · 皇家同花顺：炽金流星（满面炽金流彩 + 斜落金色流星雨 + 圣光金冠星芒）
-function pixelMeteor(xHead, yHead, tailLen, dx, dy, headCol, tailCols, op = 1) {
+// 9 · 皇家同花顺：炽金流星（满面炽金流彩 + 斜落金色流星雨 + 圣光金冠）
+function pixelMeteor(xHead, yHead, tailLen, dx, dy, headMid, headHi, tailCols, op = 1) {
   if (op <= 0.1) return ''
   let out = `<g opacity="${clamp(op).toFixed(3)}">`
   for (let i = tailLen; i >= 1; i--) {
@@ -471,12 +435,13 @@ function pixelMeteor(xHead, yHead, tailLen, dx, dy, headCol, tailCols, op = 1) {
     if (u > 0.35) out += pxRect(px - sz / 2, py - sz / 2 + 1, sz, sz, '#d9481c', 0.45 * u)
     out += pxRect(px - sz / 2, py - sz / 2, sz, sz, col, 0.35 + 0.65 * u)
   }
-  out += star(xHead, yHead, 4.8 * (0.68 + 0.32 * op), headCol, '#ffffff')
+  const headStage = op > 0.55 ? 3 : 2
+  out += accentStarFrame(xHead, yHead, headStage, headMid, headHi)
   out += '</g>'
   return out
 }
 
-function gold(phase) {
+function gold(phase, frameIdx) {
   const t = phase * tau
   const bands = diagBands(phase, ['#ffea94', '#ffcf3b', '#ffa321', '#ed7a1a', '#ffa826', '#ffd447'], 13)
   const sheen = doubleSheen(phase, '#fffef2', 0.62)
@@ -488,15 +453,15 @@ function gold(phase) {
     + pxRect( 5, -38, 2, 5, '#ffd44d', 0.85)
     + pxRect(-13, -34, 2, 3, '#ff9c38', 0.72)
     + pxRect( 11, -34, 2, 3, '#ff9c38', 0.72)
-    + star(0, -34, 4.0 + 1.8 * sunPulse, '#ffd54f', '#ffffff')
+    + accentStar(0, -34, frameIdx, 'peak', 0, '#ffcf40', '#fff4b8')
 
   const m1 = (phase + 0.08) % 1
   const m2 = (phase + 0.58) % 1
   const m3 = (phase + 0.32) % 1
   const meteors =
-    pixelMeteor(26 - m1 * 54, -43 + m1 * 16, 12, 1.0, -0.30, '#ffe670', ['#ff6428', '#ffba3b', '#fff5b8'], sin(m1 * Math.PI))
-    + pixelMeteor(28 - m2 * 56, 33 + m2 * 12, 11, 1.0, -0.22, '#fff099', ['#ff732e', '#ffd047', '#fff8cc'], sin(m2 * Math.PI))
-    + pixelMeteor(32 - m3 * 44, -32 + m3 * 24, 9, 1.0, -0.55, '#ffe878', ['#ff6a2c', '#ffc842', '#fff7c2'], sin(m3 * Math.PI) * 0.92)
+    pixelMeteor(26 - m1 * 54, -43 + m1 * 16, 12, 1.0, -0.30, '#ffd44d', '#fff4b8', ['#ff6428', '#ffba3b', '#fff5b8'], sin(m1 * Math.PI))
+    + pixelMeteor(28 - m2 * 56, 33 + m2 * 12, 11, 1.0, -0.22, '#ffde66', '#fff8cc', ['#ff732e', '#ffd047', '#fff8cc'], sin(m2 * Math.PI))
+    + pixelMeteor(32 - m3 * 44, -32 + m3 * 24, 9, 1.0, -0.55, '#ffd652', '#fff7c2', ['#ff6a2c', '#ffc842', '#fff7c2'], sin(m3 * Math.PI) * 0.92)
 
   let embers = ''
   const sparks = [
@@ -519,23 +484,21 @@ function gold(phase) {
     }
   }
 
-  const outStars = twinkleStars(t, [
-    [-31,   4, 3.2, 0.30, '#ffe066'],
-    [ 31,   6, 3.2, 0.78, '#ffaa38'],
-    [-12,  36, 2.8, 0.12, '#fff099'],
-    [ 12,  36, 3.0, 0.55, '#ffd24d'],
-    [  0,  38, 2.4, 0.88, '#ffffff'],
+  const outStars = accentTwinkleStars(frameIdx, [
+    [-31,   4, 'small',  7, '#ffd64d', '#fff4b8'],
+    [ 31,   6, 'small', 18, '#ffae3d', '#ffe8a8'],
+    [-12,  36, 'small',  3, '#ffe26e', '#fff7cc'],
+    [ 12,  36, 'small', 13, '#ffd24d', '#fff4b8'],
+    [  0,  38, 'small', 21, '#ffe480', '#fff8d4'],
   ])
   return fullPaper(bands + sheen)
     + topCrownGlow
     + embers
     + outStars
     + meteors
-    + cornerStars(t, '#ffffff', '#ffe066', 6.0)
 }
 
 const svgEffects = {
-  '01-silver': silver,
   '02-foil': foil,
   '03-rainbow': rainbow,
   '04-starry': starry,
@@ -552,7 +515,7 @@ for (const [name, draw] of Object.entries(svgEffects)) {
   const tiles = repeat(frames * 2, i => {
     const col = i % frames
     const row = i < frames ? 0 : 1
-    return move(48 + tile * col, 48 + tile * row, draw(col / frames))
+    return move(48 + tile * col, 48 + tile * row, draw(col / frames, col))
   })
   const svg = `<svg width="${frames * tile}" height="${tile * 2}" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
     <defs><clipPath id="paper-full"><rect x="-24" y="-28.5" width="48" height="58.8" rx="3"/></clipPath></defs>

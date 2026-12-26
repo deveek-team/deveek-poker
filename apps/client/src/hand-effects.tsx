@@ -4,10 +4,11 @@ import { HAND_NAMES, RANKS, type Card, type PlayerView } from '@deveek/protocol'
 import { playHandCue } from './sound'
 import './hand-effects.css'
 
-// Indexed by poker rank, independently of the artwork's catalog numbers.
+// Indexed by poker rank (0..9 standard + 10..13 Challenge Super Hands), independently of artwork catalog numbers.
 export const handEffects = [
-  '01-silver', '02-foil', '02-foil', '03-rainbow', '06-glitch',
+  null, '02-foil', '02-foil', '03-rainbow', '06-glitch',
   '04-starry', '10-pearl', '05-fire', '07-orbit', '08-gold',
+  '08-gold', '08-gold', '08-gold', '08-gold',
 ] as const
 
 type Combination = { rank: number; cards: Card[] }
@@ -20,7 +21,7 @@ export type MadeHand = Combination & {
 const preloadedEffects = new Set<string>()
 export function preloadHandEffects() {
   for (const effect of handEffects) {
-    if (preloadedEffects.has(effect)) continue
+    if (!effect || preloadedEffects.has(effect)) continue
     preloadedEffects.add(effect)
     const image = new Image()
     image.decoding = 'async'
@@ -32,21 +33,21 @@ export function preloadHandEffects() {
 export function handRankOf(player: PlayerView | undefined, best: Card[] | undefined) {
   if (!player?.rank || !best?.length) return -1
   const rank = HAND_NAMES.indexOf(player.rank)
-  if (best.length === 5 || (best.length === 2 && rank === 1)) return rank
+  if (best.length === 5 || best.length === 4 || (best.length === 2 && rank === 1)) return rank
   return -1
 }
 
 export function madeCards(rank: number, best: Card[]) {
-  if (!handEffects[rank]) return []
+  if (rank < 0 || rank >= HAND_NAMES.length) return []
   const count = (card: Card) => best.filter((other) => other[0] === card[0]).length
-  const straight = rank === 4 || rank >= 8
+  const straight = rank === 4 || rank === 8 || rank === 9
   const wheel = straight && best.some((card) => card[0] === '2')
   const value = (card: Card) => wheel && card[0] === 'A' ? -1 : RANKS.indexOf(card[0])
   const sorted = [...best].sort((a, b) => straight
     ? value(a) - value(b)
     : count(b) - count(a) || value(b) - value(a))
   if (rank === 0) return sorted.slice(0, 1)
-  if ([1, 2, 3, 7].includes(rank)) return sorted.filter((card) => count(card) > 1)
+  if ([1, 2, 3, 7].includes(rank)) return sorted.filter((card) => count(card) > 1 || card[0] === 'W')
   return sorted
 }
 

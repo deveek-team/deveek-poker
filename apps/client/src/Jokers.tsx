@@ -1,8 +1,10 @@
-import { JOKER_RECOVERY, JOKER_SKILLS, jokerOf, type Card } from '@deveek/protocol'
+import { JOKER_RECOVERY, JOKER_SKILLS, jokerOf, type Card, type ChallengeCardTag } from '@deveek/protocol'
 import { Avatar, Face, Modal, Timer } from './common'
 import { useCountdownWarning } from './countdown'
 import type { Send } from './Seats'
 import { emptyPending, type ClientSnapshot, type PendingTracker } from './network'
+import { tipEvents } from './Tooltip'
+import { buildSkillJokerTip } from './tooltip-builders'
 
 export function JokerDraft({ v, send, pending = emptyPending }: {
   v: ClientSnapshot
@@ -33,6 +35,7 @@ export function JokerDraft({ v, send, pending = emptyPending }: {
               aria-label={'选择 ' + card.name}
               aria-description={`${skill.name}。${skill.text}`}
               onClick={() => send({ op: 'selectJoker', turn: v.turn, joker: id })}
+              {...tipEvents(() => buildSkillJokerTip(id, { inDraft: true }), 'right')}
             >
               <Avatar id={id} />
               <span>
@@ -49,12 +52,22 @@ export function JokerDraft({ v, send, pending = emptyPending }: {
   )
 }
 
-export function ChooseHole({ cards, select }: { cards: Card[]; select: (index: 0 | 1) => void }) {
+export function ChooseHole({
+  cards,
+  select,
+  gildedCards,
+  cardTags,
+}: {
+  cards: Card[]
+  select: (index: number) => void
+  gildedCards?: readonly Card[]
+  cardTags?: Record<Card, ChallengeCardTag[]>
+}) {
   return (
     <div className="joker-hole-options">
       {cards.map((card, i) => (
-        <button key={card} type="button" data-sound="flip" onClick={() => select(i === 0 ? 0 : 1)}>
-          <Face card={card} />
+        <button key={`${card}-${i}`} type="button" data-sound="flip" onClick={() => select(i)}>
+          <Face card={card} gilded={Boolean(gildedCards?.includes(card))} tags={cardTags?.[card]} />
         </button>
       ))}
     </div>

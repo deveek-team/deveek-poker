@@ -1,0 +1,961 @@
+dialog.settings {
+  width: min(780px, 95vw, 100vw - var(--left) - var(--right));
+}
+
+.settings .panel {
+  gap: 12px;
+  padding: 16px 20px 18px;
+  max-height: inherit;
+  overflow-y: auto;
+}
+
+.settings .modal-title {
+  padding-bottom: 10px;
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.24fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+/* ── Recessed Console Deck Tray ── */
+
+.settings-deck {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 13px;
+  border-radius: 5px;
+  background: var(--bal-tray);
+  border: 2px solid #2b3f45;
+  box-shadow: inset 0 3px 0 rgba(8, 14, 17, 0.48);
+}
+
+.settings-deck-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid #30454b;
+}
+
+.settings-deck-title {
+  font-size: var(--fs-ui);
+  line-height: var(--lh-tight);
+  color: #9ec0c4;
+}
+
+.settings-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  clip-path: var(--px-clip-xs);
+  background: rgba(16, 26, 30, 0.72);
+  font-size: var(--fs-meta);
+  line-height: var(--lh-tight);
+  color: #b7fadb;
+}
+
+.settings-status i {
+  display: block;
+  width: 6px;
+  height: 6px;
+  background: #4bd09a;
+}
+
+.settings-status[data-state='partial'] {
+  color: #ffe38e;
+}
+
+.settings-status[data-state='partial'] i {
+  background: var(--gold);
+}
+
+.settings-status[data-state='muted'] {
+  color: #ffb2a3;
+}
+
+.settings-status[data-state='muted'] i {
+  background: var(--bal-red);
+}
+
+.settings-divider {
+  height: 1px;
+  background: #2f444a;
+  margin-block: 1px;
+}
+
+/* ── Audio Faders (10-step Balatro LED bar) ── */
+
+.volumes {
+  display: grid;
+  gap: 6px;
+}
+
+.volume-setting {
+  --fader: var(--gold);
+  --fader-hi: #fff0a8;
+  --fader-icon: var(--gold);
+  display: grid;
+  grid-template-columns: 18px 4.4em minmax(0, 1fr) 3.1em;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: var(--fs-body);
+  line-height: var(--lh-ui);
+  color: var(--paper);
+  transition: background-color 120ms ease;
+}
+
+.volume-setting[data-tone='sfx'] {
+  --fader: var(--bal-green);
+  --fader-hi: #7be8bc;
+  --fader-icon: #5be0ab;
+}
+
+.volume-setting[data-tone='music'] {
+  --fader: #3caeff;
+  --fader-hi: #8fd2ff;
+  --fader-icon: #68c1ff;
+}
+
+@media (hover: hover) {
+  .volume-setting:hover,
+  .settings-toggle-row:hover,
+  .settings-pack:hover {
+    background: rgba(68, 95, 102, 0.28);
+  }
+}
+
+.volume-setting svg,
+.settings .setting svg,
+.endpoint .subhead svg,
+.card-back-row .subhead svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.volume-setting svg {
+  color: var(--fader-icon);
+  transition: color 120ms ease;
+}
+
+.volume-name {
+  white-space: nowrap;
+}
+
+.volume-setting[data-muted='true'] {
+  --fader: #566e75;
+  --fader-hi: #6e878f;
+  --fader-icon: #6f8890;
+}
+
+.volume-setting[data-muted='true'] .volume-name {
+  color: #9bb4b8;
+}
+
+.volume-setting input[type='range'] {
+  --pct: 100%;
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  margin: 0;
+  background: transparent;
+  touch-action: pan-y;
+}
+
+.volume-setting input[type='range']:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.volume-setting input[type='range']::-webkit-slider-runnable-track {
+  height: 12px;
+  border-radius: 2px;
+  border: 2px solid #0e181c;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 calc(10% - 2px),
+      rgba(14, 24, 28, 0.78) calc(10% - 2px) 10%
+    ),
+    linear-gradient(
+      90deg,
+      var(--fader) 0 var(--pct),
+      #121f24 var(--pct) 100%
+    );
+  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.32);
+}
+
+.volume-setting input[type='range']::-moz-range-track {
+  height: 12px;
+  border-radius: 2px;
+  border: 2px solid #0e181c;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 calc(10% - 2px),
+      rgba(14, 24, 28, 0.78) calc(10% - 2px) 10%
+    ),
+    linear-gradient(
+      90deg,
+      var(--fader) 0 var(--pct),
+      #121f24 var(--pct) 100%
+    );
+  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.32);
+}
+
+.volume-setting input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 22px;
+  margin-top: -7px;
+  border-radius: 2px;
+  border: 2px solid var(--ink);
+  background:
+    linear-gradient(
+      90deg,
+      transparent 0 4px,
+      #c4ae8c 4px 6px,
+      transparent 6px 100%
+    ),
+    linear-gradient(180deg, #fffdf4 0 14px, #d8c2a0 14px 100%);
+  box-shadow: 0 2px 0 rgba(8, 14, 17, 0.58);
+}
+
+.volume-setting input[type='range']::-moz-range-thumb {
+  width: 12px;
+  height: 20px;
+  border-radius: 2px;
+  border: 2px solid var(--ink);
+  background:
+    linear-gradient(
+      90deg,
+      transparent 0 3px,
+      #c4ae8c 3px 5px,
+      transparent 5px 100%
+    ),
+    linear-gradient(180deg, #fffdf4 0 13px, #d8c2a0 13px 100%);
+  box-shadow: 0 2px 0 rgba(8, 14, 17, 0.58);
+}
+
+.volume-setting .volume-value {
+  width: 3.1em;
+  text-align: right;
+  font-family: var(--amount);
+  font-size: var(--fs-body);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--lh-tight);
+  color: var(--fader-hi);
+}
+
+.volume-setting[data-muted='true'] .volume-value {
+  color: #7c969c;
+}
+
+/* ── Soundtrack Selector ── */
+
+.settings-pack {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: var(--fs-body);
+  line-height: var(--lh-ui);
+  color: var(--paper);
+  transition: background-color 120ms ease;
+}
+
+.settings-pack svg {
+  color: #68c1ff;
+}
+
+.settings-pack[data-muted='true'] svg,
+.settings-pack[data-muted='true'] .setting-label {
+  color: #8fa9ae;
+}
+
+.settings-pack select {
+  appearance: none;
+  margin-left: auto;
+  min-width: 7.4em;
+  min-height: 36px;
+  padding: 5px 30px 5px 12px;
+  border: 2px solid #354c53;
+  border-radius: 4px;
+  color: var(--paper);
+  background:
+    #142126
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%23dce3e8' d='M1 1h2v2H1zm2 2h2v2H3zm2 2h2v2H5zm2-2h2v2H7zm2-2h2v2H9z'/%3E%3C/svg%3E")
+    no-repeat right 10px center / 12px 8px;
+  box-shadow: inset 0 2px 0 rgba(8, 14, 17, 0.55);
+  font-size: var(--fs-body);
+  line-height: var(--lh-ui);
+  transition: border-color 120ms ease;
+}
+
+.settings-pack select:hover {
+  border-color: #55747d;
+}
+
+.settings-pack select:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.settings-pack select option {
+  background: #142126;
+  color: var(--paper);
+}
+
+/* ── Right Deck: Tactile Pixel Toggle Switches ── */
+
+.settings-switches {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  flex: 1;
+}
+
+.setting-label {
+  white-space: nowrap;
+}
+
+.settings-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  font-size: var(--fs-body);
+  line-height: var(--lh-ui);
+  color: #b7cecf;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.settings-toggle-row[data-checked='true'] {
+  color: var(--paper);
+}
+
+.settings-toggle-row svg {
+  color: #6f8890;
+  transition: color 120ms ease;
+}
+
+.settings-toggle-row[data-checked='true'][data-tone='master'] svg {
+  color: var(--gold);
+}
+
+.settings-toggle-row[data-checked='true'][data-tone='music'] svg {
+  color: #68c1ff;
+}
+
+.settings-toggle-row[data-checked='true'][data-tone='display'] svg {
+  color: #5be0ab;
+}
+
+.settings-toggle-row[data-checked='true'][data-tone='motion'] svg {
+  color: #ffb14a;
+}
+
+.settings-toggle-row input[type='checkbox'] {
+  position: relative;
+  appearance: none;
+  margin-left: auto;
+  width: 54px;
+  height: 28px;
+  border: 2px solid #0f191e;
+  border-radius: 4px;
+  background: #132025;
+  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.45);
+  flex-shrink: 0;
+  transition: background-color 140ms ease;
+}
+
+.settings-toggle-row input[type='checkbox']::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 9px;
+  width: 6px;
+  height: 6px;
+  transform: translateY(-50%);
+  border: 1.5px solid #526a72;
+  border-radius: 1px;
+  pointer-events: none;
+}
+
+.settings-toggle-row input[type='checkbox']::before {
+  content: '';
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 20px;
+  height: 18px;
+  margin: 3px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #fffdf4 0 14px, #d6c09d 14px 100%);
+  box-shadow: 0 2px 0 rgba(8, 14, 17, 0.55);
+  transition: translate 140ms cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+
+.settings-toggle-row input[type='checkbox']:checked {
+  background: var(--bal-green);
+  box-shadow: inset 0 2px 0 rgba(10, 48, 34, 0.38);
+}
+
+.settings-toggle-row input[type='checkbox']:checked::after {
+  left: 11px;
+  right: auto;
+  width: 3px;
+  height: 8px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.settings-toggle-row input[type='checkbox']:checked::before {
+  translate: 24px;
+}
+
+/* ── Card Back Selector Strip ── */
+
+.settings-card-backs {
+  padding: 10px 14px;
+  gap: 0;
+}
+
+.card-back-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+}
+
+.card-back-row .subhead {
+  font-size: var(--fs-body);
+  line-height: var(--lh-ui);
+  color: var(--paper);
+}
+
+.card-back-row .subhead svg {
+  color: #ffb14a;
+}
+
+.card-back-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.card-back-choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  min-width: 0;
+  min-height: 46px;
+  padding: 6px 10px 6px 8px;
+  border-radius: 4px;
+  border: 2px solid #354c53;
+  background: #142126;
+  box-shadow: inset 0 2px 0 rgba(8, 14, 17, 0.55);
+  color: #cfe0e2;
+  font-size: var(--fs-ui);
+  line-height: var(--lh-tight);
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    color 120ms ease,
+    transform 100ms ease;
+}
+
+.card-back-choice[aria-checked='true'] {
+  border-color: var(--gold);
+  background: #233840;
+  color: var(--gold);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 218, 84, 0.14),
+    0 2px 0 rgba(8, 14, 17, 0.48);
+}
+
+@media (hover: hover) {
+  .card-back-choice:hover {
+    filter: none;
+    border-color: #5a7a84;
+    background: #1c2e35;
+    transform: translateY(-1px);
+  }
+
+  .card-back-choice[aria-checked='true']:hover {
+    border-color: #ffe680;
+    background: #284049;
+  }
+}
+
+.card-back-choice:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.card-back-thumb {
+  width: 26px;
+  height: auto;
+  aspect-ratio: 57 / 73;
+  flex-shrink: 0;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 2px 1px rgba(6, 16, 33, 0.6));
+}
+
+.card-back-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-back-check {
+  width: 15px;
+  height: 15px;
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--gold);
+  stroke-width: 3;
+}
+
+/* ── Bottom Console Strip: Server Endpoint ── */
+
+.settings-server {
+  padding: 10px 14px;
+  gap: 0;
+}
+
+.endpoint {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: var(--fs-body);
+}
+
+.endpoint .subhead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-body);
+  line-height: var(--lh-ui);
+  color: var(--paper);
+}
+
+.endpoint .subhead svg {
+  color: #84c5c4;
+}
+
+.endpoint-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.endpoint input {
+  font-size: var(--fs-body);
+  line-height: var(--lh-ui);
+  background: #142126;
+  border: 2px solid #354c53;
+  padding: 7px 11px;
+}
+
+.endpoint input:focus-visible {
+  border-color: var(--gold);
+  outline: none;
+}
+
+.endpoint .block {
+  min-height: 40px;
+  height: 40px;
+  width: 46px;
+  padding: 0;
+  --clip: var(--px-clip-sm);
+  --drop: 3px;
+  flex-shrink: 0;
+}
+
+.endpoint .block svg {
+  width: 18px;
+  height: 18px;
+}
+
+.endpoint .warning {
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+
+.settings-server .endpoint {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.settings-server .endpoint .warning {
+  grid-column: 1 / -1;
+}
+
+/* ── Compact Landscape (<= 560px height or <= 720px width) ── */
+
+@media (max-height: 560px), (max-width: 720px) {
+  .settings .panel {
+    gap: 8px;
+    padding: 10px 14px 12px;
+  }
+
+  .settings .modal-title {
+    padding-bottom: 6px;
+  }
+
+  .settings-grid {
+    gap: 9px;
+  }
+
+  .settings-deck {
+    padding: 8px 10px 9px;
+    gap: 6px;
+  }
+
+  .settings-deck-head {
+    min-height: 22px;
+    padding-bottom: 5px;
+  }
+
+  .volumes,
+  .settings-switches {
+    gap: 4px;
+  }
+
+  .volume-setting,
+  .settings-toggle-row {
+    min-height: 30px;
+    padding: 1px 4px;
+    gap: 8px;
+  }
+
+  .volume-setting {
+    grid-template-columns: 16px 4.3em minmax(0, 1fr) 3em;
+  }
+
+  .volume-setting svg,
+  .settings .setting svg,
+  .endpoint .subhead svg,
+  .card-back-row .subhead svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .volume-setting input[type='range'] {
+    height: 24px;
+  }
+
+  .volume-setting input[type='range']::-webkit-slider-thumb {
+    width: 12px;
+    height: 19px;
+    margin-top: -6px;
+  }
+
+  .settings-pack {
+    min-height: 34px;
+    padding: 1px 4px;
+    gap: 8px;
+  }
+
+  .settings-pack select {
+    min-height: 30px;
+    padding: 3px 26px 3px 9px;
+  }
+
+  .settings-toggle-row input[type='checkbox'] {
+    width: 48px;
+    height: 24px;
+  }
+
+  .settings-toggle-row input[type='checkbox']::after {
+    right: 7px;
+  }
+
+  .settings-toggle-row input[type='checkbox']::before {
+    width: 16px;
+    height: 14px;
+  }
+
+  .settings-toggle-row input[type='checkbox']:checked::after {
+    left: 9px;
+    right: auto;
+    height: 6px;
+  }
+
+  .settings-toggle-row input[type='checkbox']:checked::before {
+    translate: 22px;
+  }
+
+  .settings-card-backs {
+    padding: 7px 10px;
+  }
+
+  .card-back-row {
+    gap: 10px;
+  }
+
+  .card-back-options {
+    gap: 6px;
+  }
+
+  .card-back-choice {
+    min-height: 38px;
+    padding: 4px 8px 4px 6px;
+    gap: 7px;
+  }
+
+  .card-back-thumb {
+    width: 22px;
+  }
+
+  .card-back-check {
+    width: 13px;
+    height: 13px;
+  }
+
+  .settings-server {
+    padding: 7px 10px;
+  }
+
+  .settings-server .endpoint {
+    gap: 6px 10px;
+  }
+
+  .endpoint input {
+    padding: 5px 9px;
+  }
+
+  .endpoint .block {
+    min-height: 36px;
+    height: 36px;
+    width: 42px;
+  }
+}
+
+/* ── Mobile Landscape (<= 440px height, e.g. 844×390) ── */
+
+@media (max-height: 440px) {
+  .settings .panel {
+    gap: 6px;
+    padding: 8px 12px 9px;
+  }
+
+  .settings .modal-title {
+    padding-bottom: 5px;
+  }
+
+  .settings .modal-title .tool {
+    width: 32px;
+    height: 32px;
+    min-height: 32px;
+  }
+
+  .settings-grid {
+    gap: 8px;
+  }
+
+  .settings-deck {
+    padding: 6px 9px 7px;
+    gap: 4px;
+  }
+
+  .settings-deck-head {
+    min-height: 20px;
+    padding-bottom: 4px;
+  }
+
+  .volumes,
+  .settings-switches {
+    gap: 3px;
+  }
+
+  .volume-setting,
+  .settings-toggle-row {
+    min-height: 26px;
+    padding: 1px 4px;
+  }
+
+  .volume-setting input[type='range'] {
+    height: 22px;
+  }
+
+  .settings-pack {
+    min-height: 28px;
+  }
+
+  .settings-pack select {
+    min-height: 26px;
+    padding: 2px 24px 2px 8px;
+  }
+
+  .settings-card-backs {
+    padding: 5px 9px;
+  }
+
+  .card-back-choice {
+    min-height: 34px;
+    padding: 3px 7px 3px 6px;
+  }
+
+  .card-back-thumb {
+    width: 20px;
+  }
+
+  .settings-server {
+    padding: 5px 9px;
+  }
+
+  .endpoint input {
+    padding: 4px 8px;
+  }
+
+  .endpoint .block {
+    min-height: 32px;
+    height: 32px;
+    width: 38px;
+  }
+}
+
+/* ── Ultra-compact Landscape (e.g. 568×320) ── */
+
+@media (max-height: 360px), (max-width: 600px) {
+  .settings .panel {
+    gap: 4px;
+    padding: 6px 10px 7px;
+  }
+
+  .settings .modal-title {
+    padding-bottom: 3px;
+  }
+
+  .settings .modal-title .tool {
+    width: 28px;
+    height: 28px;
+    min-height: 28px;
+  }
+
+  .settings-grid {
+    grid-template-columns: minmax(0, 1.28fr) minmax(0, 0.96fr);
+    gap: 6px;
+  }
+
+  .settings-deck {
+    padding: 4px 7px 5px;
+    gap: 3px;
+  }
+
+  .settings-deck-head {
+    min-height: 17px;
+    padding-bottom: 2px;
+  }
+
+  .volumes,
+  .settings-switches {
+    gap: 1px;
+  }
+
+  .volume-setting,
+  .settings-toggle-row {
+    min-height: 22px;
+    gap: 6px;
+  }
+
+  .volume-setting input[type='range'] {
+    height: 20px;
+  }
+
+  .settings-pack {
+    min-height: 24px;
+    gap: 6px;
+  }
+
+  .settings-pack select {
+    min-width: 6.4em;
+    min-height: 22px;
+    padding: 1px 22px 1px 7px;
+  }
+
+  .settings-toggle-row input[type='checkbox'] {
+    width: 44px;
+    height: 20px;
+  }
+
+  .settings-toggle-row input[type='checkbox']::before {
+    width: 14px;
+    height: 12px;
+    margin: 2px;
+  }
+
+  .settings-toggle-row input[type='checkbox']:checked::before {
+    translate: 22px;
+  }
+
+  .settings-card-backs {
+    padding: 4px 7px;
+  }
+
+  .card-back-row {
+    gap: 8px;
+  }
+
+  .card-back-options {
+    gap: 5px;
+  }
+
+  .card-back-choice {
+    min-height: 28px;
+    padding: 2px 6px 2px 5px;
+    gap: 5px;
+  }
+
+  .card-back-thumb {
+    width: 17px;
+  }
+
+  .card-back-check {
+    width: 12px;
+    height: 12px;
+  }
+
+  .settings-server {
+    padding: 4px 7px;
+  }
+
+  .endpoint input {
+    padding: 2px 8px;
+  }
+
+  .endpoint .block {
+    min-height: 28px;
+    height: 28px;
+    width: 34px;
+  }
+}

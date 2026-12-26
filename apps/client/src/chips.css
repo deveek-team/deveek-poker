@@ -1,5 +1,5 @@
 .player-data .balance {
-  margin-top: 0.6em;
+  margin-top: 0.65em;
 }
 .chip-stack {
   position: relative;
@@ -24,14 +24,14 @@
 }
 .pot .chip-stack {
   width: 52px;
-  font-size: 18px;
+  font-size: var(--fs-lead);
 }
 .chip-breakdown {
   display: flex;
   justify-content: center;
   flex-wrap: wrap;
   gap: 4px 14px;
-  font-size: 16px;
+  font-size: var(--fs-ui);
 }
 .chip-breakdown span {
   display: inline-flex;
@@ -44,34 +44,22 @@
 }
 @media (max-height: 560px) {
   .game .balance {
-    margin-top: 3px;
+    margin-top: 0;
     gap: 2px;
   }
-  .player-data:has(.chip-stack) {
-    width: 56%;
-  }
-  .seat:has(.reveal) .player-data:has(.chip-stack) {
-    width: 100%;
+  .my-profile .balance {
+    margin-top: 3px;
   }
   .player-data .chip-stack:not([data-amount='0']) {
-    width: 2.6em;
+    width: 2.35em;
   }
   .player-data .chip-stack svg {
     height: 1.2em;
     bottom: -0.04em;
   }
   .pot .chip-stack {
-    font-size: 13px;
+    font-size: var(--fs-ui);
     width: 34px;
-  }
-}
-@media (max-height: 440px) {
-  .seat:has(.reveal) .player-data:has(.chip-stack) {
-    flex-wrap: nowrap;
-  }
-  .seat:has(.reveal) .balance {
-    margin-top: 0;
-    flex-shrink: 0;
   }
 }
 
@@ -90,18 +78,39 @@
   width: 3.3em;
 }
 .squid-debt-pill {
-  justify-self: center;
-  margin-top: 2px;
+  position: absolute;
+  top: calc(100% + 1px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  pointer-events: none;
   padding: 1px 5px;
   font-family: var(--amount);
-  font-size: 0.76em;
-  line-height: 1.1;
+  font-size: var(--fs-badge);
+  line-height: var(--lh-tight);
   color: #fff2f2;
   background: #c92642;
   clip-path: var(--px-clip-xs);
   white-space: nowrap;
 }
+.seat .squid-debt-pill {
+  left: var(--seat-anchor);
+}
+.east .seat .squid-debt-pill {
+  left: auto;
+  right: var(--seat-anchor);
+  transform: translateX(50%);
+}
 @media (max-height: 560px) {
+  .seat .squid-debt-pill {
+    left: 0;
+    transform: none;
+  }
+  .east .seat .squid-debt-pill {
+    left: auto;
+    right: 0;
+    transform: none;
+  }
   .player-data .chip-stack.squid-stack[data-cols='1'] {
     width: 0.88em;
   }

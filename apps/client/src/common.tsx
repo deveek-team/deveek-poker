@@ -1,9 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { X, type LucideIcon, Check, Hourglass } from 'lucide-react'
-import { JOKERS, SUIT_GLYPH, rankLabel, type JokerId, type Card } from '@deveek/protocol'
+import {
+  JOKERS,
+  SUIT_GLYPH,
+  isWildCard,
+  rankLabel,
+  type Card,
+  type ChallengeCardTag,
+  type JokerId,
+} from '@deveek/protocol'
 import { HandHit, type MadeHand } from './hand-effects'
 import { CardBack, CardPrint } from './PlayingCard'
 import { COUNTDOWN_WARNING_MS } from './countdown'
+import { tipEvents, type TooltipData } from './Tooltip'
 
 export function Avatar({ id }: { id: JokerId }) {
   return (
@@ -11,28 +20,70 @@ export function Avatar({ id }: { id: JokerId }) {
   )
 }
 export { Suit } from './PlayingCard'
-export function Face({ card, best = false, handRank, hit }: {
-  card?: Card; best?: boolean; handRank?: number; hit?: MadeHand
+export function Face({
+  card,
+  best = false,
+  handRank,
+  hit,
+  gilded = false,
+  tags,
+  tip,
+}: {
+  card?: Card
+  best?: boolean
+  handRank?: number
+  hit?: MadeHand
+  gilded?: boolean
+  tags?: readonly ChallengeCardTag[]
+  tip?: () => TooltipData | undefined
 }) {
   if (!card) return <CardBack />
+  const wild = isWildCard(card)
   const rank = rankLabel(card),
-    s = card[1]
+    s = wild ? 'wild' : card[1]
   const index = hit?.cards.indexOf(card) ?? -1
   const made = index >= 0 ? hit : undefined
+  const hasDual = Boolean(tags?.includes('dual_suit'))
+  const hasFloat = Boolean(tags?.includes('float_rank'))
+  const tagText = hasDual && hasFloat ? '双±' : hasDual ? '双花' : hasFloat ? '±1' : ''
   return (
     <div
-      className={'card face ' + s + (best ? ' best-card' : '')}
+      className={
+        'card face ' +
+        s +
+        (best ? ' best-card' : '') +
+        (gilded ? ' is-gilded-card' : '') +
+        (wild ? ' is-wild-card' : '') +
+        (tagText ? ' is-tagged-card' : '')
+      }
       data-hand-rank={handRank}
       data-hit-rank={made?.rank}
       data-stage={made?.resetting?.includes(card) ? 'plain' : made?.phase}
+      data-gilded={gilded ? 'true' : undefined}
+      data-wild={wild ? 'true' : undefined}
       role="img"
-      aria-label={rank + SUIT_GLYPH[s]}
+      aria-label={
+        (wild ? '鬼牌★' : rank + SUIT_GLYPH[card[1]]) +
+        (gilded ? '（镀金）' : '') +
+        (tagText ? `（${tagText}）` : '')
+      }
       aria-description={best ? '属于获胜牌型' : handRank !== undefined ? '属于你的最佳五张牌' : undefined}
+      {...(tip ? tipEvents(tip) : {})}
     >
       {made && made.phase !== 'static' && (
         <HandHit key={`${made.rank}-${made.owner ?? 'live'}-${index}`} rank={made.rank} index={index} />
       )}
-      <CardPrint rank={rank} suit={s} />
+      <CardPrint rank={rank} suit={wild ? '*' : card[1]} />
+      {gilded && (
+        <span className="card-gild-mark" aria-hidden="true">
+          ★
+        </span>
+      )}
+      {tagText && (
+        <span className="card-tag-mark" aria-hidden="true">
+          {tagText}
+        </span>
+      )}
     </div>
   )
 }
@@ -63,26 +114,31 @@ export function Timer({
 }
 export function Tool({
   title,
+  label,
   icon: Icon,
   action,
   extra = '',
   disabled = false,
   pending = false,
   slow = false,
+  pressed,
 }: {
   title: string
+  label?: string
   icon: LucideIcon
   action: () => void
   extra?: string
   disabled?: boolean
   pending?: boolean
   slow?: boolean
+  pressed?: boolean
 }) {
   return (
     <button
       type="button"
       className={'tool block ' + extra}
-      aria-label={title}
+      aria-label={label ?? title}
+      aria-pressed={pressed}
       title={title}
       disabled={disabled}
       data-pending={pending || undefined}

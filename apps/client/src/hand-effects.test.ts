@@ -2,12 +2,13 @@ import { expect, it } from 'vitest'
 import { HAND_NAMES } from '@deveek/protocol'
 import { handEffects, handRankOf, madeCards } from './hand-effects'
 
-it('assigns the corner star to high card and shares foil only between one pair and two pair', () => {
+it('leaves high card plain, shares foil only between one pair and two pair among standard hands, and maps super hands to gold', () => {
   expect(handEffects).toHaveLength(HAND_NAMES.length)
-  expect(handEffects[0]).toBe('01-silver')
+  expect(handEffects[0]).toBeNull()
   expect(handEffects[1]).toBe('02-foil')
   expect(handEffects[2]).toBe(handEffects[1])
-  expect(new Set(handEffects.filter(Boolean)).size).toBe(HAND_NAMES.length - 1)
+  expect(new Set(handEffects.slice(0, 10).filter(Boolean)).size).toBe(8)
+  expect(handEffects.slice(10)).toEqual(['08-gold', '08-gold', '08-gold', '08-gold'])
 })
 
 it('recognizes a preflop pocket pair immediately', () => {

@@ -1,4 +1,5 @@
 import sharp from 'sharp'
+import './card-backs.mjs'
 import './item-sprites.mjs'
 import './emote-sprites.mjs'
 import { renderDeck } from '../design/jokers/paint.mjs'

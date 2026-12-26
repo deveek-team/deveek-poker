@@ -1,0 +1,656 @@
+/* Floating Effect Trigger Log Panel (all modes; auto-open in Challenge Mode only).
+ * 100% out-of-flow (position: fixed) anchored cleanly under the top-right toolbar
+ * so toggling, scrolling, adding entries, or resizing NEVER shifts `.rail`, trays, or cards.
+ * Chronological bottom-latest feed with auto-scroll & free left/bottom/bottom-left resize.
+ * Strictly uses canonical typography tokens from fonts.css. */
+
+.ef-log-panel {
+  position: fixed;
+  top: calc(var(--bar-top, 6px) + 52px);
+  right: var(--bar-right, 8px);
+  z-index: 15;
+  width: 296px;
+  height: clamp(190px, calc(100dvh - 460px), 336px);
+  min-width: 200px;
+  min-height: 136px;
+  max-width: calc(100vw - var(--bar-right, 8px) - 12px);
+  max-height: calc(100dvh - var(--bar-top, 6px) - 64px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 6px;
+  background: rgba(18, 30, 36, 0.94);
+  border: 2px solid var(--bal-rim);
+  box-shadow: 0 5px 0 rgba(8, 14, 17, 0.58);
+  color: var(--paper);
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.ef-log-panel.is-resizing {
+  border-color: var(--gold);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.ef-log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px 6px 10px;
+  background: rgba(13, 22, 27, 0.96);
+  border-bottom: 2px solid #425d66;
+  flex: none;
+}
+
+.ef-log-head-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--gold);
+}
+
+.ef-log-head-title strong {
+  font-size: var(--fs-ui);
+  line-height: var(--lh-tight);
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.ef-log-hand-now {
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: #3d3113;
+  border: 1px solid var(--gold);
+  color: var(--gold);
+  font-family: var(--amount);
+  font-size: var(--fs-badge);
+  line-height: var(--lh-tight);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ef-log-count {
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #273e47;
+  color: #b7d8db;
+  font-family: var(--amount);
+  font-size: var(--fs-badge);
+  line-height: var(--lh-tight);
+  font-variant-numeric: tabular-nums;
+}
+
+.ef-log-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.ef-log-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border-radius: 4px;
+  background: #324850;
+  border: 1px solid #597680;
+  color: #d9ecec;
+  flex: none;
+}
+
+.ef-log-reset:hover {
+  background: #3d5b66;
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.ef-log-close:hover {
+  background: #c92634;
+  border-color: #ff8e86;
+  color: #ffffff;
+}
+
+.ef-log-body-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ef-log-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 7px 8px 16px 8px;
+  scrollbar-color: #6ca0a8 #132128;
+  scrollbar-width: thin;
+}
+
+.ef-log-body::-webkit-scrollbar {
+  width: 6px;
+}
+
+.ef-log-body::-webkit-scrollbar-track {
+  background: #132128;
+}
+
+.ef-log-body::-webkit-scrollbar-thumb {
+  background: #58828b;
+  border-radius: 3px;
+}
+
+.ef-log-body::-webkit-scrollbar-thumb:hover {
+  background: #7ab0b8;
+}
+
+.ef-log-stream {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ef-log-empty {
+  padding: 18px 8px;
+  text-align: center;
+  font-size: var(--fs-meta);
+  line-height: var(--lh-ui);
+  color: #9bb8be;
+}
+
+/* Flat chronological hand section (no nested card-in-card borders) */
+.ef-log-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ef-log-group.is-older,
+.ef-log-group.is-stage {
+  opacity: 0.78;
+  transition: opacity 0.14s ease;
+}
+
+.ef-log-group.is-older:hover,
+.ef-log-group.is-stage:hover {
+  opacity: 1;
+}
+
+/* Inline horizontal hand timeline separator */
+.ef-log-hand-sep {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 0;
+}
+
+.ef-log-hand-sep::before,
+.ef-log-hand-sep::after {
+  content: '';
+  flex: 1;
+  height: 0;
+  border-top: 1px dashed rgba(114, 148, 158, 0.36);
+}
+
+.ef-log-hand-sep::before {
+  flex: 0 0 10px;
+}
+
+.ef-log-group.is-current .ef-log-hand-sep::before,
+.ef-log-group.is-current .ef-log-hand-sep::after {
+  border-top: 1px solid rgba(255, 218, 84, 0.56);
+}
+
+.ef-log-group.is-prev .ef-log-hand-sep::before,
+.ef-log-group.is-prev .ef-log-hand-sep::after {
+  border-top: 1px dashed rgba(89, 181, 255, 0.48);
+}
+
+.ef-log-hand-sep strong {
+  font-size: var(--fs-meta);
+  line-height: var(--lh-tight);
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.ef-log-group.is-prev .ef-log-hand-sep strong {
+  color: #c7e3f6;
+}
+
+.ef-log-group.is-older .ef-log-hand-sep strong,
+.ef-log-group.is-stage .ef-log-hand-sep strong {
+  color: #9fbcc2;
+}
+
+.ef-log-group-count {
+  font-family: var(--amount);
+  font-size: var(--fs-badge);
+  line-height: var(--lh-tight);
+  font-variant-numeric: tabular-nums;
+  color: #8eb0b8;
+  white-space: nowrap;
+}
+
+.ef-log-hand-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: var(--fs-badge);
+  line-height: var(--lh-tight);
+  white-space: nowrap;
+}
+
+.ef-log-hand-tag.is-current {
+  background: var(--gold);
+  color: #131922;
+}
+
+.ef-log-hand-tag.is-prev {
+  background: #1a4164;
+  color: #9ed5ff;
+  border: 1px solid #4c95cf;
+}
+
+.ef-log-hand-tag.is-older,
+.ef-log-hand-tag.is-stage {
+  background: #233740;
+  color: #98b6bc;
+}
+
+.ef-log-hand-empty {
+  font-size: var(--fs-meta);
+  line-height: var(--lh-ui);
+  color: #8eaeb5;
+  padding: 2px 6px 4px;
+}
+
+/* Chronological log rows (oldest at top, newest at bottom) */
+.ef-log-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ef-log-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 7px;
+  border-radius: 4px;
+  background: rgba(14, 24, 30, 0.56);
+  border: 1px solid rgba(90, 122, 132, 0.2);
+}
+
+.ef-log-group.is-current .ef-log-entry {
+  background: rgba(29, 44, 48, 0.92);
+  border-color: rgba(255, 218, 84, 0.26);
+}
+
+.ef-log-group.is-current .ef-log-entry.is-latest {
+  border-color: rgba(255, 218, 84, 0.52);
+  animation: ef-log-arrive 420ms ease-out;
+}
+
+@keyframes ef-log-arrive {
+  from {
+    background: rgba(84, 68, 22, 0.65);
+  }
+  to {
+    background: rgba(29, 44, 48, 0.92);
+  }
+}
+
+.ef-log-group.is-prev .ef-log-entry {
+  background: rgba(17, 30, 41, 0.7);
+  border-color: rgba(89, 181, 255, 0.18);
+}
+
+.ef-log-entry-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* Crisp pixel square tone marker (replaces thick left stripes) */
+.ef-log-tone-dot {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  background: #678791;
+}
+
+.ef-log-tone-dot.is-good {
+  background: #48c78e;
+}
+
+.ef-log-tone-dot.is-gold {
+  background: var(--gold);
+}
+
+.ef-log-tone-dot.is-bad {
+  background: #ff6b6b;
+}
+
+.ef-log-tone-dot.is-info {
+  background: #59b5ff;
+}
+
+.ef-log-src {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: var(--fs-badge);
+  line-height: var(--lh-tight);
+  white-space: nowrap;
+}
+
+.ef-log-src.is-skill {
+  background: #472875;
+  color: #e4d4ff;
+}
+
+.ef-log-src.is-item {
+  background: #593511;
+  color: #ffd996;
+}
+
+.ef-log-src.is-relic {
+  background: #173a61;
+  color: #8fd2ff;
+}
+
+.ef-log-src.is-boss {
+  background: #611a24;
+  color: #ffb8b5;
+}
+
+.ef-log-src.is-mutator {
+  background: #572d14;
+  color: #ffcf96;
+}
+
+.ef-log-src.is-gilded {
+  background: #573d0b;
+  color: var(--gold);
+}
+
+.ef-log-src.is-rule {
+  background: #1a4745;
+  color: #8df2e4;
+}
+
+.ef-log-src.is-summary {
+  background: #174936;
+  color: #8af2be;
+}
+
+.ef-log-title {
+  font-size: var(--fs-meta);
+  line-height: var(--lh-tight);
+  color: #ffffff;
+}
+
+.ef-log-group.is-prev .ef-log-title {
+  color: #d7e9f5;
+}
+
+.ef-log-group.is-older .ef-log-title,
+.ef-log-group.is-stage .ef-log-title {
+  color: #bdd3d9;
+}
+
+.ef-log-actor {
+  font-size: var(--fs-badge);
+  line-height: var(--lh-tight);
+  color: #a9c7cc;
+}
+
+.ef-log-priv {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: #4c370b;
+  border: 1px solid var(--gold);
+  color: var(--gold);
+  font-size: var(--fs-badge);
+  line-height: var(--lh-tight);
+  white-space: nowrap;
+}
+
+.ef-log-delta {
+  margin-left: auto;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #233842;
+  color: #e6f4f4;
+  font-family: var(--amount);
+  font-size: var(--fs-meta);
+  line-height: var(--lh-tight);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ef-log-delta.is-good {
+  background: #154231;
+  color: #82f0bd;
+}
+
+.ef-log-delta.is-gold {
+  background: #4a350b;
+  color: var(--gold);
+}
+
+.ef-log-delta.is-bad {
+  background: #541c24;
+  color: #ff9c94;
+}
+
+.ef-log-delta.is-info {
+  background: #173a59;
+  color: #9bd4ff;
+}
+
+.ef-log-detail {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: var(--fs-meta);
+  line-height: var(--lh-ui);
+  color: #dff0f0;
+  word-break: break-word;
+}
+
+.ef-log-group.is-prev .ef-log-detail {
+  color: #abc5d6;
+}
+
+.ef-log-group.is-older .ef-log-detail,
+.ef-log-group.is-stage .ef-log-detail {
+  color: #98b5bc;
+}
+
+.ef-log-phase {
+  flex: none;
+  padding: 1px 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #a3c4cb;
+  font-size: var(--fs-badge);
+  line-height: var(--lh-tight);
+}
+
+/* Floating jump-to-bottom pill when user scrolls up to read history */
+.ef-log-jump {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 3px 10px;
+  border-radius: 4px;
+  background: rgba(23, 41, 49, 0.96);
+  border: 1px solid #75a3ad;
+  box-shadow: 0 3px 0 rgba(8, 14, 17, 0.65);
+  color: #e6f6f6;
+  font-size: var(--fs-badge);
+  line-height: var(--lh-tight);
+  white-space: nowrap;
+}
+
+.ef-log-jump:hover {
+  background: #2b4e5c;
+  border-color: var(--bal-rim);
+  color: #ffffff;
+}
+
+.ef-log-jump.has-new {
+  background: var(--gold);
+  border-color: #fff3b0;
+  color: #131922;
+}
+
+.ef-log-jump.has-new:hover {
+  background: #ffe47d;
+  color: #101222;
+}
+
+/* Resize handles along free edges (panel is anchored top-right) */
+.ef-log-resize {
+  position: absolute;
+  z-index: 3;
+  touch-action: none;
+}
+
+.ef-log-resize-w {
+  left: 0;
+  top: 0;
+  bottom: 20px;
+  width: 7px;
+  cursor: ew-resize;
+}
+
+.ef-log-resize-w::after {
+  content: '';
+  position: absolute;
+  left: 1px;
+  top: 12px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background-color 0.12s ease;
+}
+
+.ef-log-resize-w:hover::after {
+  background: rgba(255, 218, 84, 0.55);
+}
+
+.ef-log-resize-s {
+  left: 20px;
+  right: 0;
+  bottom: 0;
+  height: 7px;
+  cursor: ns-resize;
+}
+
+.ef-log-resize-s::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  right: 12px;
+  bottom: 1px;
+  height: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background-color 0.12s ease;
+}
+
+.ef-log-resize-s:hover::after {
+  background: rgba(255, 218, 84, 0.55);
+}
+
+.ef-log-resize-sw {
+  left: 0;
+  bottom: 0;
+  width: 20px;
+  height: 20px;
+  cursor: nesw-resize;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+  padding: 0 0 3px 3px;
+}
+
+.ef-log-resize-sw:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+}
+
+.ef-log-grip {
+  display: block;
+  fill: #92b7bf;
+  pointer-events: none;
+  transition: fill 0.12s ease;
+}
+
+.ef-log-resize-sw:hover .ef-log-grip,
+.ef-log-resize-sw:focus-visible .ef-log-grip,
+.ef-log-panel.is-resizing .ef-log-grip {
+  fill: var(--gold);
+}
+
+/* Responsive landscape default sizing so log panel never blocks action buttons or clips viewport */
+@media (max-width: 960px), (max-height: 560px) {
+  .ef-log-panel {
+    top: calc(var(--bar-top, 6px) + 46px);
+    width: min(256px, 40vw);
+    height: min(215px, calc(100dvh - 116px));
+    max-height: calc(100dvh - var(--bar-top, 6px) - 56px);
+  }
+}
+
+@media (max-width: 760px), (max-height: 440px) {
+  .ef-log-panel {
+    top: calc(var(--bar-top, 6px) + 46px);
+    width: min(226px, 44vw);
+    height: min(172px, calc(100dvh - 108px));
+    min-height: 120px;
+  }
+  .ef-log-head {
+    padding: 4px 6px 4px 8px;
+  }
+  .ef-log-body {
+    padding: 5px 6px 14px 6px;
+  }
+  .ef-log-stream {
+    gap: 6px;
+  }
+  .ef-log-entry {
+    padding: 4px 5px;
+  }
+}
+
+@media (max-width: 640px) {
+  .ef-log-panel {
+    width: min(200px, 46vw);
+    height: min(148px, calc(100dvh - 104px));
+    min-width: 180px;
+  }
+}

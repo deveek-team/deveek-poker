@@ -6,7 +6,7 @@
 .throw-heading {
   display: flex;
   align-items: center;
-  font-size: 16px;
+  font-size: var(--fs-ui);
   margin-top: -8px;
 }
 .throw-heading button {
@@ -26,7 +26,7 @@
 .throw-menu [role='status'] {
   margin-right: auto;
   color: var(--gold);
-  font-size: 16px;
+  font-size: var(--fs-ui);
 }
 .throw-menu .block {
   --face: var(--bal-slate);
@@ -39,7 +39,7 @@
   flex-direction: column;
   padding: 8px 0 10px;
   gap: 5px;
-  font-size: 16px;
+  font-size: var(--fs-ui);
 }
 .throw-strip .block:nth-child(4n + 1) {
   scroll-snap-align: start;
@@ -67,7 +67,8 @@
   image-rendering: pixelated;
 }
 [data-charred] .avatar,
-[data-charred] .joker-heat {
+[data-charred] .joker-heat,
+[data-charred] .foil-track {
   visibility: hidden;
 }
 

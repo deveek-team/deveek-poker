@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Eye, EyeOff, LogIn, Server } from 'lucide-react'
 import {
-  DEFAULT_JOKER, LoginSchema, ProfileSchema, SessionProfileSchema, SessionSchema,
+  DEFAULT_JOKER, LoginSchema, ProfileSchema, SessionProfileSchema, SessionSchema, SessionStatusSchema,
   usernameKey, type JokerId, type Session,
 } from '@deveek/protocol'
 import { account, endpoint, parseEndpoint } from './network'
@@ -59,6 +59,7 @@ export function AccountGate({ children, ...preferences }: PreferenceProps & {
     const saved = SessionSchema.safeParse(read(sessionKey)).data
     async function restore() {
       if (!saved) return
+      let current = saved
       try {
         const response = await request('/session', { ...saved, joker: pendingAvatar(saved.name) })
         if (response.status === 401 || response.status === 400) {
@@ -67,13 +68,17 @@ export function AccountGate({ children, ...preferences }: PreferenceProps & {
           return
         }
         if (response.status === 200) {
-          const profile = ProfileSchema.parse(await response.json())
-          cacheAvatar(saved.name, profile.joker)
+          const status = SessionStatusSchema.parse(await response.json())
+          if (status.joker) cacheAvatar(saved.name, status.joker)
+          if (status.isTest !== undefined && status.isTest !== saved.isTest) {
+            current = { ...saved, isTest: status.isTest }
+            localStorage.setItem(sessionKey, JSON.stringify(current))
+          }
         }
       } catch {
         // Cached practice remains available offline. Online rooms always verify the token.
       }
-      setSession(saved)
+      setSession(current)
     }
     void restore().finally(() => setChecking(false))
     const changed = (event: StorageEvent) => {

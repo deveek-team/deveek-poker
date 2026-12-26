@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import type { ChallengeTableView } from './challenge.ts'
+export * from './challenge.ts'
 
 export const JOKERS = [
   { id: 'lulu', name: '狗尾巴噜噜', color: '#ffb548' },
@@ -72,6 +74,12 @@ export const ProfileSchema = z.object({
 })
 export type Profile = z.infer<typeof ProfileSchema>
 export const usernameKey = (name: string) => name.trim().normalize('NFKC').toLowerCase().replace(/ +/g, ' ')
+export const isTestUser = (name: string) => /^test_[0-9]{4}$/.test(usernameKey(name))
+export const CHALLENGE_ALLOWED_USERS = ['tatakai'] as const
+export const canPlayChallenge = (name: string, isTest?: boolean) => {
+  const key = usernameKey(name)
+  return Boolean(isTest) || isTestUser(key) || (CHALLENGE_ALLOWED_USERS as readonly string[]).includes(key)
+}
 export const LoginSchema = z.object({
   name: ProfileSchema.shape.name,
   joker: joker.optional(),
@@ -82,16 +90,22 @@ export type Login = z.infer<typeof LoginSchema>
 export const SessionSchema = z.object({
   name: ProfileSchema.shape.name,
   token: z.string().regex(/^[a-f0-9]{64}$/),
+  isTest: z.boolean().optional(),
 })
 export type Session = z.infer<typeof SessionSchema>
 export const SessionProfileSchema = SessionSchema.extend({ joker: joker.optional() })
+export const SessionStatusSchema = z.object({
+  name: ProfileSchema.shape.name,
+  joker: joker.optional(),
+  isTest: z.boolean().optional(),
+})
 export const EMPTY_ROOM_MINUTES = 30
 export const MAX_SEATS = 8
 export const NEXT_HAND_SECONDS = [3, 5, 10, 0] as const // 0 keeps manual dealing
 export const SEVEN_TWO_BOUNTIES = [0, 1, 2, 3, 5] as const // 0 disables 7-2 bounty game
 export type SevenTwoBounty = (typeof SEVEN_TWO_BOUNTIES)[number]
 export const TABLE_TIMING_MS = { gap: 1000, flop: 1500, turn: 1500, river: 2000, settlement: 2500 } as const
-export const BOARD_PEEK_MS = 3000
+export const BOARD_PEEK_MS = 1000
 export const BOARD_REVEAL_STYLES = ['dealer', 'slam', 'joker', 'katana', 'arcade'] as const
 export type BoardRevealStyle = (typeof BOARD_REVEAL_STYLES)[number]
 export interface BoardCardPeek {
@@ -103,6 +117,12 @@ export interface BoardCardPeek {
 // Include the pause before each street, never replay cards already on the table.
 export function boardRevealMs(from: number, to: number) {
   const { gap, flop, turn, river } = TABLE_TIMING_MS
+  if (from > 0 && from < 3 && to > from) {
+    let total = gap + turn
+    if (to >= from + 2) total += gap + river
+    if (to > from + 2) total += (to - (from + 2)) * (gap + turn)
+    return total
+  }
   return (from < 3 && to >= 3 ? gap + flop : 0)
     + (from < 4 && to >= 4 ? gap + turn : 0)
     + (from < 5 && to >= 5 ? gap + river : 0)
@@ -132,9 +152,11 @@ export type JoinOptions = z.infer<typeof JoinSchema>
 
 export const RANKS = '23456789TJQKA'
 export const SUITS = 'shdc'
-export const SUIT_GLYPH: Record<string, string> = { s: '♠', h: '♥', c: '♣', d: '♦' }
+export const WILD_CARD = 'W*' as const
+export const isWildCard = (card: Card) => card === WILD_CARD || card[0] === 'W'
+export const SUIT_GLYPH: Record<string, string> = { s: '♠', h: '♥', c: '♣', d: '♦', '*': '★' }
 export type Card = string
-export const rankLabel = (card: Card) => (card[0] === 'T' ? '10' : card[0])
+export const rankLabel = (card: Card) => (card[0] === 'W' ? '鬼' : card[0] === 'T' ? '10' : card[0])
 export const isSevenTwo = (cards: readonly Card[]) =>
   cards.length === 2 && ((cards[0][0] === '7' && cards[1][0] === '2') || (cards[0][0] === '2' && cards[1][0] === '7'))
 export const HAND_NAMES = [
@@ -148,6 +170,10 @@ export const HAND_NAMES = [
   '四条',
   '同花顺',
   '皇家同花顺',
+  '五条',
+  '同花葫芦',
+  '同花四条',
+  '同花五条',
 ]
 export const STREETS = { preflop: '翻牌前', flop: '翻牌圈', turn: '转牌圈', river: '河牌圈' } as const
 export type Street = keyof typeof STREETS
@@ -155,13 +181,18 @@ export type Phase = Street | 'waiting' | 'draft' | 'result'
 const holeIndex = z.union([z.literal(0), z.literal(1)])
 export const MoveSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('fold') }),
-  z.object({ type: z.literal('check'), joker: z.literal(true).optional() }),
+  z.object({
+    type: z.literal('check'),
+    joker: z.literal(true).optional(),
+    jokerId: z.enum(SKILL_JOKERS).optional(),
+  }),
   z.object({ type: z.literal('call'), show: holeIndex.optional() }),
   z.object({
     type: z.literal('raise'),
     to: z.number().int().positive().max(1_000_000),
     show: holeIndex.optional(),
     joker: z.literal(true).optional(),
+    jokerId: z.enum(SKILL_JOKERS).optional(),
   }),
 ])
 export type Move = z.infer<typeof MoveSchema>
@@ -372,7 +403,13 @@ export const CommandSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('revokePeekAlways'), viewerId: key }),
   z.object({ op: z.literal('sideBet'), hand: key, target: key, amount: z.number().int().positive().max(1_000_000) }),
   z.object({ op: z.literal('selectJoker'), turn: key, joker: z.enum(SKILL_JOKERS) }),
-  z.object({ op: z.literal('skill'), hand: key, turn: key, choice: z.string().max(8).optional() }),
+  z.object({
+    op: z.literal('skill'),
+    hand: key,
+    turn: key,
+    choice: z.string().max(8).optional(),
+    jokerId: z.enum(SKILL_JOKERS).optional(),
+  }),
   z.object({ op: z.literal('sync') }),
 ])
 export type Command = z.infer<typeof CommandSchema>
@@ -396,10 +433,11 @@ export interface PlayerView extends Profile {
   online: boolean
   away: boolean
   bot: boolean
+  eliminated?: boolean
   status: 'playing' | 'folded' | 'allin' | 'waiting'
   bet: number
   invested: number
-  heat?: 'burning' | 'allin'
+  heat?: 'allin'
   aura?: PlayerAura
   winStreak?: number
   leader?: boolean
@@ -408,6 +446,7 @@ export interface PlayerView extends Profile {
   emote?: PlayerEmote
   chat?: PlayerChat
   cards: Card[]
+  handRevealed?: boolean
   peeked?: boolean
   peekState?: PeekState
   peekAlwaysGranted?: boolean
@@ -429,6 +468,29 @@ export interface Pot {
   rank: string
 }
 export const HISTORY_LIMIT = 20
+export const EFFECT_LOG_LIMIT = 150
+export type EffectLogSource =
+  | 'skill'
+  | 'item'
+  | 'relic'
+  | 'boss'
+  | 'mutator'
+  | 'gilded'
+  | 'rule'
+  | 'summary'
+export type EffectLogPhase = 'stage' | 'preflop' | 'flop' | 'turn' | 'river' | 'showdown'
+export interface EffectLogEntry {
+  id: number
+  hand: number
+  phase: EffectLogPhase
+  source: EffectLogSource
+  title: string
+  actor?: string
+  detail: string
+  delta?: string
+  tone?: 'good' | 'gold' | 'bad' | 'info'
+  private?: boolean
+}
 export interface Summary {
   hand: number
   amount: number
@@ -480,6 +542,7 @@ export interface Snapshot {
   deadline: number
   pots: Pot[]
   log: string[]
+  effectLog?: EffectLogEntry[]
   history: Summary[]
   chat: ChatMessage[]
   canShowHand?: boolean
@@ -503,6 +566,8 @@ export interface Snapshot {
   itemThrows?: ItemThrow[]
   rebuy?: RebuyRequest
   pendingRebuys?: RebuyRequest[]
+  practiceOutcome?: 'win' | 'loss'
+  challenge?: ChallengeTableView
   draft?: { options: SkillJoker[]; remaining: number }
   skill?: {
     options?: { value: string; label: string }[]

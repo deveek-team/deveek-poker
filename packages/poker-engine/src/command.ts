@@ -72,7 +72,7 @@ export function execute(
       }
       t.move(p.seat, cmd.move)
     }
-    else if (cmd.op === 'skill') t.activateSkill(p, cmd.choice)
+    else if (cmd.op === 'skill') t.activateSkill(p, cmd.choice, cmd.jokerId)
     else t.selectJoker(p, cmd.joker)
     return
   }

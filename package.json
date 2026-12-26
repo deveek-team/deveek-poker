@@ -28,6 +28,7 @@
     "test:census": "tsx tests/hand-census.ts",
     "test:simulation": "tsx tests/simulation.ts",
     "test:playability": "tsx tests/playability.ts",
+    "test:challenge-sim": "tsx tests/challenge-simulation.ts",
     "test:rooms": "tsx tests/rooms-load.ts",
     "test:scale": "pnpm build && pnpm test:census && pnpm test:simulation && pnpm test:rooms",
     "ios": "pnpm native && node scripts/ios.mjs",

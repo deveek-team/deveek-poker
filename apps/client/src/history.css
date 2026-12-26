@@ -1,7 +1,7 @@
 dialog.records {
   width: min(740px, 96%, 100vw - var(--left) - var(--right));
   height: min(630px, 92dvh, 100dvh - var(--top) - var(--bottom));
-  font-size: 18px;
+  font-size: var(--fs-body);
 }
 .records .panel {
   height: 100%;
@@ -20,7 +20,7 @@ dialog.records {
   background: #2d4248;
 }
 .records small {
-  font-size: 0.85em;
+  font-size: var(--fs-ui);
   color: #b9d2d2;
 }
 .leaderboard .records-table tr > :first-child {
@@ -43,6 +43,7 @@ dialog.records {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  -webkit-user-select: text;
   user-select: text;
 }
 .records-empty {
@@ -72,7 +73,7 @@ dialog.records {
   z-index: 1;
   background: #223237;
   color: #c8dfe0;
-  font-size: 0.89em;
+  font-size: var(--fs-ui);
 }
 .records-table .is-me {
   background: #425c62;
@@ -80,7 +81,9 @@ dialog.records {
 }
 .records-table td:last-child {
   background: #1a2a2e70;
-  font-size: 1.1em;
+  font-family: var(--amount);
+  font-size: var(--fs-body);
+  font-variant-numeric: tabular-nums;
 }
 .records-table .bet-identity small {
   white-space: nowrap;
@@ -126,10 +129,10 @@ dialog.records {
 }
 .record-board .ranks span {
   width: 2em;
-  font-size: 1em;
+  font-size: var(--fs-ui);
 }
 .record-pot {
-  font-size: 0.94em;
+  font-size: var(--fs-ui);
   overflow-wrap: anywhere;
 }
 .record-pot svg, .hand-result summary {
@@ -156,15 +159,9 @@ dialog.records {
   background: var(--bal-tray);
 }
 @media (max-height: 600px), (max-width: 700px) {
-  dialog.records {
-    font-size: 16px;
-  }
   .records .panel {
     padding: 9px 12px 13px;
     gap: 7px;
-  }
-  .records .modal-title h2 {
-    font-size: 22px;
   }
   .records .records-tabs button {
     height: 32px;
@@ -193,7 +190,7 @@ dialog.records {
 }
 @media (max-width: 600px) {
   dialog.records {
-    font-size: 14px;
+    font-size: var(--fs-ui);
   }
   .hand-index button {
     grid-template-columns: 1fr;

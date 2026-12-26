@@ -198,6 +198,7 @@ export function EmoteMenu({ v, send, close }: { v: ClientSnapshot; send: Send; c
   const self = v.players.find((p) => p.seat === v.me)
   const cooling = useCooldown(self ? v.localEmoteStarts?.[self.id] : undefined, EMOTE_COOLDOWN_MS)
   const [group, setGroup] = useState<'all' | EmoteGroup>('all')
+  const gridRef = useRef<HTMLDivElement>(null)
   const visible = group === 'all' ? EMOTES : EMOTES.filter((id) => EMOTE_META[id].group === group)
   return (
     <div className="emote-menu" role="group" aria-label="表情与快捷聊天">
@@ -211,14 +212,17 @@ export function EmoteMenu({ v, send, close }: { v: ClientSnapshot; send: Send; c
               role="tab"
               aria-selected={group === g.id}
               aria-pressed={group === g.id}
-              onClick={() => setGroup(g.id)}
+              onClick={() => {
+                setGroup(g.id)
+                if (gridRef.current) gridRef.current.scrollTop = 0
+              }}
             >
               {g.label}
             </button>
           ))}
         </div>
       </div>
-      <div className="emote-grid">
+      <div className="emote-grid" ref={gridRef}>
         {visible.map((emote) => (
           <button
             className="block"

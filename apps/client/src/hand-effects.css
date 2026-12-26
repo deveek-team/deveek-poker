@@ -1,53 +1,53 @@
-.game .face[data-stage='plain'] .hand-hit {
+:is(.game, .rules-stage) .face[data-stage='plain'] .hand-hit {
   visibility: hidden;
 }
-.game .face[data-hit-rank='2'][data-stage='loop'] .hand-hit {
+:is(.game, .rules-stage) .face[data-hit-rank='2'][data-stage='loop'] .hand-hit {
   filter: hue-rotate(24deg) saturate(1.18) brightness(0.95);
 }
-.game .face:is([data-hit-rank='3'], [data-hit-rank='6'], [data-hit-rank='9']):is(.h, .d)[data-stage='loop'] {
+:is(.game, .rules-stage) .face:is([data-hit-rank='3'], [data-hit-rank='6'], [data-hit-rank='9']):is(.h, .d)[data-stage='loop'] {
   color: #9c122a;
 }
-.game .face[data-hit-rank='5'][data-stage='loop'] .card-top {
+:is(.game, .rules-stage) .face[data-hit-rank='5'][data-stage='loop'] .card-top {
   stroke: #181831;
   stroke-width: 2px;
   paint-order: stroke fill;
 }
-.game .card.face[data-hit-rank='5'][data-stage='loop'] {
+:is(.game, .rules-stage) .card.face[data-hit-rank='5'][data-stage='loop'] {
   color: #fff3ff;
 }
-.game .face[data-hit-rank='5']:is(.h, .d)[data-stage='loop'] {
+:is(.game, .rules-stage) .face[data-hit-rank='5']:is(.h, .d)[data-stage='loop'] {
   color: #ff889d;
 }
-.game .face[data-hit-rank='7'][data-stage='loop'] .card-top {
+:is(.game, .rules-stage) .face[data-hit-rank='7'][data-stage='loop'] .card-top {
   stroke: #240c18;
   stroke-width: 2px;
   paint-order: stroke fill;
 }
-.game .face[data-hit-rank='7'][data-stage='loop'] .card-pip {
+:is(.game, .rules-stage) .face[data-hit-rank='7'][data-stage='loop'] .card-pip {
   stroke: #240c18;
   stroke-width: 1.4px;
   paint-order: stroke fill;
 }
-.game .card.face[data-hit-rank='7'][data-stage='loop'] {
+:is(.game, .rules-stage) .card.face[data-hit-rank='7'][data-stage='loop'] {
   color: #fff7e8;
 }
-.game .face[data-hit-rank='7']:is(.h, .d)[data-stage='loop'] {
+:is(.game, .rules-stage) .face[data-hit-rank='7']:is(.h, .d)[data-stage='loop'] {
   color: #ff8a73;
 }
-.game .face[data-hit-rank='8'][data-stage='loop'] .card-top {
+:is(.game, .rules-stage) .face[data-hit-rank='8'][data-stage='loop'] .card-top {
   stroke: #191848;
   stroke-width: 2px;
   paint-order: stroke fill;
 }
-.game .face[data-hit-rank='8'][data-stage='loop'] .card-pip {
+:is(.game, .rules-stage) .face[data-hit-rank='8'][data-stage='loop'] .card-pip {
   stroke: #191848;
   stroke-width: 1.3px;
   paint-order: stroke fill;
 }
-.game .card.face[data-hit-rank='8'][data-stage='loop'] {
+:is(.game, .rules-stage) .card.face[data-hit-rank='8'][data-stage='loop'] {
   color: #f5fbff;
 }
-.game .face[data-hit-rank='8']:is(.h, .d)[data-stage='loop'] {
+:is(.game, .rules-stage) .face[data-hit-rank='8']:is(.h, .d)[data-stage='loop'] {
   color: #ff94b2;
 }
 
