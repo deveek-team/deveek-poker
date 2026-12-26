@@ -12,7 +12,6 @@ import { buildConceptTip } from './tooltip-builders'
 
 export type HomePage = 'create' | 'join' | 'profile'
 type Open = (page: HomePage | 'practice' | 'challenge' | 'leaderboard') => void
-const CHALLENGE_LOCKED_TIP = { title: 'tatakai 专享通道', tone: 'purple' } as const
 export function Fan({ id, motion, edit }: { id: Profile['joker']; motion: boolean; edit?: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -75,13 +74,11 @@ export function Home({
   profile,
   motion,
   net,
-  challengeEnabled,
 }: {
   open: Open
   profile: Profile
   motion: boolean
   net: Network
-  challengeEnabled: boolean
 }) {
   const code = recentRoom(profile.name)
   return (
@@ -110,14 +107,7 @@ export function Home({
             重返房间 {code}
           </button>
         )}
-        <button
-          type="button"
-          className="block practice purple"
-          aria-disabled={!challengeEnabled || undefined}
-          aria-description={challengeEnabled ? undefined : CHALLENGE_LOCKED_TIP.title}
-          onClick={() => challengeEnabled && open('challenge')}
-          {...(!challengeEnabled ? tipEvents(CHALLENGE_LOCKED_TIP, 'bottom') : {})}
-        >
+        <button type="button" className="block practice purple" onClick={() => open('challenge')}>
           <Swords />
           肉鸽爬塔
         </button>

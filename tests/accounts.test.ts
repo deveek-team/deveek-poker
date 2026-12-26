@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { canPlayChallenge, isTestUser } from '@deveek/protocol'
+import { isTestUser } from '@deveek/protocol'
 import { archive } from '../apps/server/src/archive'
 
 it('resolves concurrent registrations by normalized name and issues independent sessions', async () => {
@@ -67,47 +67,29 @@ it('requires the original device key once, persists login across restarts and re
   }
 })
 
-it('restricts challenge access to tatakai and test accounts, including db-flagged test users', async () => {
+it('identifies test accounts by naming pattern and database flag', async () => {
   expect(isTestUser('test_0001')).toBe(true)
   expect(isTestUser('TEST_9999')).toBe(true)
   expect(isTestUser('test_42')).toBe(false)
+  expect(isTestUser('test_abcd')).toBe(false)
 
-  expect(canPlayChallenge('tatakai')).toBe(true)
-  expect(canPlayChallenge('Tatakai')).toBe(true)
-  expect(canPlayChallenge(' ＴＡＴＡＫＡＩ ')).toBe(true)
-  expect(canPlayChallenge('test_0001')).toBe(true)
-  expect(canPlayChallenge('TEST_9101')).toBe(true)
-  expect(canPlayChallenge('普通玩家', true)).toBe(true)
-
-  expect(canPlayChallenge('普通玩家')).toBe(false)
-  expect(canPlayChallenge('alice')).toBe(false)
-  expect(canPlayChallenge('tatakai2')).toBe(false)
-  expect(canPlayChallenge('test_42')).toBe(false)
-  expect(canPlayChallenge('test_abcd')).toBe(false)
-
-  const dir = mkdtempSync(join(tmpdir(), 'poker-challenge-access-'))
+  const dir = mkdtempSync(join(tmpdir(), 'poker-test-accounts-'))
   const file = join(dir, 'db.sqlite')
   const db = await archive('', file)
   try {
     const testSession = await db.login({ name: 'test_0001', password: 'pw' })
-    const tatakaiSession = await db.login({ name: 'tatakai', password: 'pw' })
     const normalSession = await db.login({ name: '普通玩家', password: 'pw' })
-    if (typeof testSession === 'string' || typeof tatakaiSession === 'string' || typeof normalSession === 'string') {
+    if (typeof testSession === 'string' || typeof normalSession === 'string') {
       throw Error('Login failed')
     }
     expect(testSession.isTest).toBe(true)
-    expect(tatakaiSession.isTest).toBe(false)
     expect(normalSession.isTest).toBe(false)
-    expect(canPlayChallenge(testSession.name, testSession.isTest)).toBe(true)
-    expect(canPlayChallenge(tatakaiSession.name, tatakaiSession.isTest)).toBe(true)
-    expect(canPlayChallenge(normalSession.name, normalSession.isTest)).toBe(false)
 
     const raw = new DatabaseSync(file)
     raw.exec("UPDATE poker_users SET is_test=TRUE WHERE username='普通玩家'")
     raw.close()
     const flagged = await db.accountState('普通玩家')
     expect(flagged.isTest).toBe(true)
-    expect(canPlayChallenge('普通玩家', flagged.isTest)).toBe(true)
   } finally {
     await db.close()
     rmSync(dir, { recursive: true, force: true })

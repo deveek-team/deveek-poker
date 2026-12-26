@@ -13,7 +13,7 @@ import {
   TriangleAlert,
   WifiOff,
 } from 'lucide-react'
-import { canPlayChallenge, type Profile, type Session } from '@deveek/protocol'
+import type { Profile, Session } from '@deveek/protocol'
 import './fonts.css'
 import './theme.css'
 import './table.css'
@@ -126,9 +126,8 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
   const [afterSettings, remember]=useState<HomePage>()
   const [readChatId, setReadChatId] = useState(0)
   const [effectLogOpen, setEffectLogOpen] = useState(false)
-  const challengeEnabled = canPlayChallenge(session.name, session.isTest)
   const net = usePoker(notify, session, logout)
-  const ch = useChallenge(profile, notify, challengeEnabled)
+  const ch = useChallenge(profile, notify)
   const isChallengeTable = Boolean(ch.view)
   const inChallengeHub = Boolean(ch.run && !ch.view)
   const v = ch.view ?? net.view
@@ -173,9 +172,6 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
     if (inRoom) setRoom({ playing: !!playing, rank: playing ? feltRank : -1 })
     return () => setRoom(undefined)
   }, [inRoom, playing, feltRank, setRoom])
-  useEffect(() => {
-    if (!challengeEnabled && page === 'challenge') open(undefined)
-  }, [challengeEnabled, page])
   useEffect(() => {
     if (v?.actor === v?.me && v) {
       open((p) => (p === 'history' || p === 'chat' || p === 'rules' || p === 'rebuy' ? undefined : p))
@@ -288,9 +284,7 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
       ) : (
         <Home
           net={net}
-          challengeEnabled={challengeEnabled}
           open={destination=>{
-            if(destination==='challenge'&&!challengeEnabled)return
             if((destination==='create'||destination==='join')&&!endpoint()){
               remember(destination)
               open('settings')
@@ -355,7 +349,7 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
         <HomeDialog profile={profile} page={page} close={close} save={save} net={net} initialCode={invite} />
       )}
       {!v && !inChallengeHub && page === 'practice' && <PracticeDialog close={close} profile={profile} net={net} />}
-      {!v && !inChallengeHub && page === 'challenge' && challengeEnabled && (
+      {!v && !inChallengeHub && page === 'challenge' && (
         <ChallengeEntryDialog
           meta={ch.meta}
           savedRun={ch.savedRun}
@@ -419,7 +413,7 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
           </div>,
           page ? (document.querySelector('dialog[open]') ?? document.body) : document.body,
         )}
-      {debug && <Diagnostics net={net} challengeDebug={challengeEnabled ? ch.debugApi : undefined} />}
+      {debug && <Diagnostics net={net} challengeDebug={ch.debugApi} />}
     </>
   )
 }

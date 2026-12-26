@@ -75,11 +75,6 @@ export const ProfileSchema = z.object({
 export type Profile = z.infer<typeof ProfileSchema>
 export const usernameKey = (name: string) => name.trim().normalize('NFKC').toLowerCase().replace(/ +/g, ' ')
 export const isTestUser = (name: string) => /^test_[0-9]{4}$/.test(usernameKey(name))
-export const CHALLENGE_ALLOWED_USERS = ['tatakai'] as const
-export const canPlayChallenge = (name: string, isTest?: boolean) => {
-  const key = usernameKey(name)
-  return Boolean(isTest) || isTestUser(key) || (CHALLENGE_ALLOWED_USERS as readonly string[]).includes(key)
-}
 export const LoginSchema = z.object({
   name: ProfileSchema.shape.name,
   joker: joker.optional(),

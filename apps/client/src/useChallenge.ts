@@ -89,7 +89,7 @@ export interface ChallengeDebugApi {
   unlockAllAscensions: () => void
 }
 
-export function useChallenge(profile: Profile, notify: (msg: string) => void, enabled = true) {
+export function useChallenge(profile: Profile, notify: (msg: string) => void) {
   const [meta, setMeta] = useState<ChallengeMetaProgress>(() => loadChallengeMeta(profile.name))
   const [savedRun, setSavedRun] = useState<ChallengeRunState | undefined>(() =>
     loadSavedChallengeRun(profile.name),
@@ -112,14 +112,6 @@ export function useChallenge(profile: Profile, notify: (msg: string) => void, en
   }, [])
 
   useEffect(() => () => closeStageSession(), [closeStageSession])
-
-  useEffect(() => {
-    if (!enabled) {
-      closeStageSession()
-      runRef.current = undefined
-      setRun(undefined)
-    }
-  }, [enabled, closeStageSession])
 
   const commitRun = useCallback(
     (next: ChallengeRunState | undefined) => {
@@ -377,17 +369,15 @@ export function useChallenge(profile: Profile, notify: (msg: string) => void, en
 
   const startNewRun = useCallback(
     (ascension: number, joker: ChallengeJokerId, blessing: StartingBlessing['id'], seed: number) => {
-      if (!enabled) return
       closeStageSession()
       const fresh = createChallengeRun(joker, blessing, ascension, seed)
       setMeta(recordRunStart(profile.name))
       commitRun(fresh)
     },
-    [closeStageSession, commitRun, enabled, profile.name],
+    [closeStageSession, commitRun, profile.name],
   )
 
   const resumeSavedRun = useCallback(() => {
-    if (!enabled) return
     const saved = loadSavedChallengeRun(profile.name)
     if (!saved) {
       notify('未找到可恢复的挑战存档')
@@ -395,7 +385,7 @@ export function useChallenge(profile: Profile, notify: (msg: string) => void, en
     }
     closeStageSession()
     commitRun(saved)
-  }, [closeStageSession, commitRun, enabled, notify, profile.name])
+  }, [closeStageSession, commitRun, notify, profile.name])
 
   const abandonSavedRun = useCallback(() => {
     saveChallengeRun(profile.name, undefined)
@@ -416,12 +406,11 @@ export function useChallenge(profile: Profile, notify: (msg: string) => void, en
   }, [closeStageSession, profile.name])
 
   const enterStage = useCallback(() => {
-    if (!enabled) return
     const current = runRef.current
     if (!current) return
     notify('')
     launchStageTable(current)
-  }, [enabled, launchStageTable, notify])
+  }, [launchStageTable, notify])
 
   const chooseRoute = useCallback(
     (idx: number) => {
@@ -700,13 +689,13 @@ export function useChallenge(profile: Profile, notify: (msg: string) => void, en
   )
 
   useEffect(() => {
-    if (!debug || !enabled || !debugApi) return
+    if (!debug || !debugApi) return
     const w = window as unknown as { __challengeDebug?: ChallengeDebugApi }
     w.__challengeDebug = debugApi
     return () => {
       if (w.__challengeDebug === debugApi) delete w.__challengeDebug
     }
-  }, [debugApi, enabled])
+  }, [debugApi])
 
   return {
     meta,

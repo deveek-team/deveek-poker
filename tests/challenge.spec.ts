@@ -8,74 +8,17 @@ const btn = (p: Page, name: string) => p.getByRole('button', { name, exact: true
 const previewDir = resolve(process.cwd(), '.local/previews/challenge')
 
 test.describe('solo roguelike challenge mode', () => {
-  test('restricts access to tatakai and test accounts while graying out the button for other players', async ({ page }) => {
-    mkdirSync(previewDir, { recursive: true })
+  test('opens challenge mode directly for regular players without any account restriction', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/')
     await login(page, '普通玩家')
 
     const challengeBtn = btn(page, '肉鸽爬塔')
     await expect(challengeBtn).toBeVisible()
-    await expect(challengeBtn).toBeDisabled()
-
-    const disabledVisual = await challengeBtn.evaluate((el) => ({
-      faceBg: getComputedStyle(el, '::after').backgroundColor,
-      textColor: getComputedStyle(el).color,
-      cursor: getComputedStyle(el).cursor,
-    }))
-    expect(disabledVisual.faceBg).toBe('rgb(93, 103, 107)')
-    expect(disabledVisual.textColor).toBe('rgb(178, 188, 192)')
-    expect(disabledVisual.cursor).toBe('default')
+    await expect(challengeBtn).toBeEnabled()
+    await expect(challengeBtn).not.toHaveAttribute('aria-disabled', 'true')
 
     const tip = page.getByRole('tooltip')
-    await challengeBtn.hover()
-    await expect(tip).toBeVisible()
-    await expect(tip).toHaveText('tatakai 专享通道')
-    const tipMetrics = await tip.evaluate((el) => {
-      const r = el.getBoundingClientRect()
-      const cs = getComputedStyle(el)
-      return {
-        left: r.left,
-        top: r.top,
-        right: r.right,
-        bottom: r.bottom,
-        opacity: Number(cs.opacity),
-        vw: window.innerWidth,
-        vh: window.innerHeight,
-      }
-    })
-    expect(tipMetrics.opacity).toBeGreaterThan(0.95)
-    expect(tipMetrics.left).toBeGreaterThanOrEqual(0)
-    expect(tipMetrics.top).toBeGreaterThanOrEqual(0)
-    expect(tipMetrics.right).toBeLessThanOrEqual(tipMetrics.vw + 1)
-    expect(tipMetrics.bottom).toBeLessThanOrEqual(tipMetrics.vh + 1)
-
-    await page.screenshot({ path: resolve(previewDir, 'home-disabled-desktop.png') })
-    await page.setViewportSize({ width: 1100, height: 580 })
-    await challengeBtn.hover()
-    await expect(tip).toBeVisible()
-    await expect(tip).toHaveText('tatakai 专享通道')
-    await page.screenshot({ path: resolve(previewDir, 'home-disabled-medium.png') })
-    await page.setViewportSize({ width: 844, height: 390 })
-    await challengeBtn.hover()
-    await expect(tip).toBeVisible()
-    await expect(tip).toHaveText('tatakai 专享通道')
-    await page.screenshot({ path: resolve(previewDir, 'home-disabled-mobile.png') })
-
-    await page.mouse.move(4, 4)
-    await expect(tip).toHaveCount(0)
-
-    await challengeBtn.click({ force: true })
-    await expect(page.getByRole('dialog', { name: '肉鸽爬塔 · 午夜赌局' })).toHaveCount(0)
-
-    // Switch to tatakai (case-insensitive) and verify full access
-    await page.setViewportSize({ width: 1440, height: 900 })
-    await page.getByRole('button', { name: '编辑玩家资料' }).click()
-    await btn(page, '退出登录').click()
-    await login(page, 'Tatakai')
-
-    await expect(challengeBtn).toBeVisible()
-    await expect(challengeBtn).toBeEnabled()
     await challengeBtn.hover()
     await expect(tip).toHaveCount(0)
     const enabledFace = await challengeBtn.evaluate((el) => getComputedStyle(el, '::after').backgroundColor)
