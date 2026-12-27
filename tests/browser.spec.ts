@@ -58,7 +58,12 @@ test('live standings, hand review and home leaderboard agree', async ({ browser,
     await dialog(guest).getByRole('button', { name: /第 1 手/ }).click()
     await expect(dialog(guest)).toContainText('主池 20')
     await guest.getByText('行动回顾').click()
-    await expect(dialog(guest)).toContainText('回看玩家 · 大盲 20')
+    await expect(dialog(guest).locator('.log-move').filter({ hasText: '回看玩家' }).first().locator('span, b'))
+      .toHaveText(['回看玩家', '大盲', '20'])
+    await button(page, '下一手').click()
+    await button(page, '弃牌').click()
+    await expect(dialog(guest).getByRole('button', { name: /第 3 手/ })).toBeVisible()
+    await expect(dialog(guest).getByLabel('第 1 手详情').locator('details')).toHaveAttribute('open', '')
     await button(guest, '关闭').click()
     await button(guest, '离开房间').click()
     await button(guest, '离开').click()
@@ -67,8 +72,116 @@ test('live standings, hand review and home leaderboard agree', async ({ browser,
     await button(guest, '历史盈亏榜').click()
     await expect(dialog(guest)).not.toContainText('test_')
     await expect(own).toContainText('回看玩家')
-    await expect(own.locator('td').last()).toHaveText('+30')
+    await expect(own.locator('td').last()).toHaveText('+40')
     await guest.screenshot({ path: test.info().outputPath('rank.png') })
+  } finally {
+    await guest.close()
+  }
+})
+test('floating tools stay open across turns and standings keep departed players on rejoin', async ({ browser, page }) => {
+  const guest = await browser.newPage({ viewport: { width: 844, height: 390 } })
+  const panel = (p: Page) => p.locator('dialog.tool-panel[open]:not(:modal)')
+  const geometry = () => guest.locator('.rail, .my-profile .avatar, .inhand .card').evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const { x, y, width, height } = node.getBoundingClientRect()
+      return [x, y, width, height]
+    }),
+  )
+  try {
+    for (const p of [page, guest]) await p.emulateMedia({ reducedMotion: 'reduce' })
+    const code = await create(page)
+    await page.getByLabel('下一手间隔').selectOption('0')
+    await join(guest, code, 'test_0738')
+    await expect(guest.locator('.room-settings')).toContainText('手动')
+    await button(page, '开始游戏').click()
+    await expect(guest.locator('.inhand .card')).toHaveCount(2)
+    const initial = await geometry()
+
+    await button(guest, '牌局记录').click()
+    await panel(guest).getByRole('button', { name: '行动记录' }).click()
+    await button(page, '跟注 10').click()
+    await expect(button(guest, '过牌')).toBeVisible()
+    await expect(panel(guest)).toContainText('跟注')
+    expect(await geometry()).toEqual(initial)
+    await button(guest, '过牌').click()
+    await expect(guest.locator('.board .card')).toHaveCount(3)
+
+    await button(page, '聊天记录').click()
+    const draft = panel(page).getByLabel('牌桌聊天输入')
+    await draft.fill('等我看完这一手')
+    await button(guest, '牌型速查').click()
+    const rank = panel(guest).getByRole('button', { name: /皇家同花顺/ })
+    await rank.click()
+    await button(guest, '过牌').click()
+    await expect(button(page, '过牌')).toBeVisible()
+    await expect(draft).toBeFocused()
+    await expect(draft).toHaveValue('等我看完这一手')
+    await button(page, '过牌').click()
+    await expect(button(guest, '弃牌')).toBeVisible()
+    await expect(rank).toHaveAttribute('aria-expanded', 'true')
+    await button(guest, '弃牌').click()
+    await expect(guest.locator('.my-profile.folded .avatar')).toHaveCSS('filter', /grayscale/)
+    await expect(guest.locator('.inhand')).toHaveCSS('filter', 'none')
+    await expect(guest.locator('.inhand')).toHaveCSS('opacity', '1')
+    expect(await geometry()).toEqual(initial)
+
+    await button(page, '牌局记录').click()
+    await panel(page).getByRole('button', { name: '实时盈亏' }).click()
+    const row = panel(page).getByRole('row').filter({ hasText: 'test_0738' })
+    await expect(row.locator('td').last()).toHaveText('-20')
+    await button(guest, '离开房间').click()
+    await button(guest, '离开').click()
+    await expect(row).toContainText('已离桌')
+    await expect(row.locator('td').last()).toHaveText('-20')
+    await button(guest, '重返房间 ' + code).click()
+    await expect(guest.locator('.hero-seat .balance')).toHaveText('980')
+    await expect(row).not.toContainText('已离桌')
+    await expect(row).toHaveCount(1)
+    await expect(row.locator('td').last()).toHaveText('-20')
+  } finally {
+    await guest.close()
+  }
+})
+test('settlement after hand pauses automatic dealing until the host resumes', async ({ browser, page }) => {
+  const guest = await browser.newPage({ viewport: { width: 844, height: 390 } })
+  const settlement = (p: Page) => p.getByRole('dialog', { name: '本局结算', exact: true })
+  const guestName = 'test_0739'
+  try {
+    const code = await create(page)
+    await join(guest, code, guestName)
+    await expect(page.locator('.roster')).toContainText(guestName)
+    await button(page, '开始游戏').click()
+    await expect(guest.locator('.game')).toHaveAttribute('data-hand', '1')
+    await expect(button(guest, '结算')).toHaveCount(0)
+    await button(page, '结算').click()
+    await button(page, '取消结算').click()
+    await button(page, '结算').click()
+    await expect(button(page, '取消结算')).toBeVisible()
+    for (const p of [page, guest]) await expect(settlement(p)).toBeHidden()
+
+    await button(page, '弃牌').click()
+    for (const p of [page, guest]) {
+      const totals = settlement(p).getByRole('table', { name: '总盈亏', exact: true })
+      await expect(totals).toBeVisible()
+      const rows = totals.locator('tbody tr')
+      await expect(rows).toHaveCount(2)
+      await expect(rows.filter({ hasText: guestName }).locator('td').last()).toHaveText('+10')
+      await expect(rows.filter({ hasNotText: guestName }).locator('td').last()).toHaveText('-10')
+      await settlement(p).getByRole('button', { name: '关闭', exact: true }).click()
+      await expect(settlement(p)).toBeHidden()
+      await button(p, '查看结算').click()
+      await expect(totals).toBeVisible()
+    }
+    await expect(button(guest, '继续游戏')).toHaveCount(0)
+    // Hold past the server's default three-second automatic deal interval.
+    await page.waitForTimeout(4200)
+    await expect(page.locator('.game')).toHaveAttribute('data-hand', '1')
+    await settlement(page).getByRole('button', { name: '继续游戏', exact: true }).click()
+    for (const p of [page, guest]) {
+      await expect(settlement(p)).toBeHidden()
+      await expect(p.locator('.game')).toHaveAttribute('data-hand', '2', { timeout: 8000 })
+    }
+    await expect(button(guest, '跟注 10')).toBeVisible()
   } finally {
     await guest.close()
   }

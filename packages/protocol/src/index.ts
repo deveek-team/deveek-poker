@@ -404,6 +404,7 @@ export const CommandSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('addBot') }),
   z.object({ op: z.literal('removeBot'), seat: key }),
   z.object({ op: z.literal('start') }),
+  z.object({ op: z.literal('settleAfterHand'), hand: key, enabled: z.boolean() }),
   z.object({ op: z.literal('setNextHandSeconds'), seconds: nextHandSeconds }),
   z.object({ op: z.literal('setSevenTwoBounty'), bounty: sevenTwoBounty }),
   z.object({ op: z.literal('setSquidGame'), enabled: z.boolean() }),
@@ -453,6 +454,8 @@ export interface PlayerView extends Profile {
   online: boolean
   away: boolean
   bot: boolean
+  /** The player left, but their seat is still settling this hand. */
+  left?: boolean
   eliminated?: boolean
   status: 'playing' | 'folded' | 'allin' | 'waiting'
   bet: number
@@ -482,6 +485,7 @@ export interface PlayerView extends Profile {
   squidDebts?: SquidDebtItem[]
   net: number
 }
+export type DepartedPlayer = Pick<PlayerView, 'id' | 'name' | 'joker' | 'bot' | 'chips' | 'handsPlayed' | 'sessionNet'>
 export interface EliminatedPlayer {
   id: number
   name: string
@@ -591,7 +595,11 @@ export interface Snapshot {
   host: number
   rules: Rules
   players: PlayerView[]
+  /** Former room members no longer occupying a seat, keyed by player ID. */
+  departedPlayers?: DepartedPlayer[]
   eliminatedPlayers?: EliminatedPlayer[]
+  /** Room-wide hold on the next deal, independent of the normal deal interval. */
+  settleAfterHand?: boolean
   phase: Phase
   dealer: number
   small: number

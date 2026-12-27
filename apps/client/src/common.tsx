@@ -149,6 +149,32 @@ export function Tool({
     </button>
   )
 }
+export function ToolPanel({ title, close, className, children }: {
+  title: string
+  close: () => void
+  className: string
+  children: ReactNode
+}) {
+  useEffect(() => {
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented &&
+        !document.querySelector('dialog:modal, .emote-popover')) close()
+    }
+    document.addEventListener('keydown', dismiss)
+    return () => document.removeEventListener('keydown', dismiss)
+  }, [close])
+  return (
+    <dialog open className={'tool-panel ' + className} aria-label={title}>
+      <div className="panel">
+        <div className="modal-title">
+          <h2>{title}</h2>
+          <Tool title="关闭" icon={X} action={close} extra="red" />
+        </div>
+        {children}
+      </div>
+    </dialog>
+  )
+}
 export function Modal({
   title,
   close,

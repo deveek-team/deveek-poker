@@ -18,6 +18,8 @@ export const ROOM_TTL = EMPTY_ROOM_MINUTES * 60_000
 // Never persist the live Player object, including when cards haven't been cleared.
 const departedPlayer = ProfileSchema.extend({
   id: z.int().nonnegative(),
+  // Older rooms saved only former human players.
+  bot: z.boolean().default(false),
   seat: z
     .int()
     .min(0)
@@ -64,20 +66,22 @@ export class RestoredRoom {
     for (const data of departed) {
       const key = usernameKey(data.name)
       if (
-        this.members.has(key) ||
+        (!data.bot && this.members.has(key)) ||
         ids.has(data.id) ||
         data.id >= (table as TableCheckpoint).nextPlayerId ||
         data.seat >= this.table.rules.limit
       )
         throw new Error('Invalid former member')
       ids.add(data.id)
-      this.members.set(key, {
-        ...player(data.seat, data, data.chips, false, data.id),
+      const former = {
+        ...player(data.seat, data, data.chips, data.bot, data.id),
         ...data,
         squidDebts: new Map(data.squidDebts),
         left: true,
         online: false,
-      })
+      }
+      this.table.departedPlayers.set(former.id, former)
+      if (!former.bot) this.members.set(key, former)
     }
     if (!this.members.size) throw new Error('Room without members')
   }
@@ -109,7 +113,7 @@ export class RoomSaver {
     private gameId: string,
   ) {}
 
-  capture(table: Table, owner: number, members: Iterable<Player>, expiresAt: number) {
+  capture(table: Table, owner: number, expiresAt: number) {
     const previous = this.latest
     // In a running hand only membership and explicit transfers survive. Never
     // infer someone's stable balance from a live stack after blinds or side bets.
@@ -120,7 +124,7 @@ export class RoomSaver {
     if (!table.idle && table.phase !== 'draft' && previous) {
       for (const p of previous.table.players) stable.set(p.id, p)
       for (const p of previous.departed) {
-        stable.set(p.id, { ...p, bot: false, away: false, squids: 0, stashedCard: undefined })
+        stable.set(p.id, { ...p, away: false, squids: 0, stashedCard: undefined })
       }
     }
     if (!table.idle) {
@@ -134,8 +138,7 @@ export class RoomSaver {
           return row
         })
     }
-    const departed = Array.from(members)
-      .filter((p) => p.left)
+    const departed = [...table.departedPlayers.values(), ...table.players.filter((p) => p.left)]
       .map((p) => departedPlayer.parse(checkpointPlayer(stable.get(p.id) ?? p, ids)))
     this.latest = { table: saved, owner, departed }
     const changed =

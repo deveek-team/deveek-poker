@@ -114,6 +114,8 @@ describe('live rooms', () => {
       host.room.reconnection.enabled = false
       await host.room.leave(false)
       await until(() => !other.view.players[0].online)
+      expect(other.view.players[0].left).toBeUndefined()
+      expect(other.view.departedPlayers).toBeUndefined()
       host = new Guest(await client().joinById(code, user))
       await until(() => host.view)
       expect(host.view.players).toEqual(before.players)
@@ -158,6 +160,8 @@ describe('live rooms', () => {
       await until(() => other.view.deadline > 0)
       await host.room.leave()
       await until(() => other.view.host === other.view.me)
+      expect(other.view.players[0]).toMatchObject({ left: true, handsPlayed: 1, sessionNet: -10 })
+      expect(other.view.departedPlayers).toBeUndefined()
       host = new Guest(await client().joinById(code, user))
       await until(() => host.view)
       expect(host.view.players[0]).toMatchObject({ id: 0, seat: 0, chips: 990, away: false })
@@ -166,9 +170,13 @@ describe('live rooms', () => {
       await until(() => host.view.phase === 'waiting')
       await host.room.leave()
       await until(() => other.view.players.length === 1)
+      expect(other.view.departedPlayers).toEqual([{
+        id: 0, name: user.profile.name, joker: user.profile.joker, bot: false, chips: 990, handsPlayed: 1, sessionNet: -10,
+      }])
       host = new Guest(await client().joinById(code, user))
       await until(() => host.view)
-      expect(host.view.players[0]).toMatchObject({ chips: 990, cards: [] })
+      expect(host.view.players[0]).toMatchObject({ chips: 990, cards: [], handsPlayed: 1, sessionNet: -10 })
+      expect(host.view.departedPlayers).toBeUndefined()
     } finally {
       await host.room.leave()
       await other.room.leave()

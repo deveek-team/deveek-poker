@@ -174,10 +174,9 @@ form.chat-compose .block {
   box-shadow: 0 2px 0 rgba(8, 14, 17, 0.5);
 }
 
-/* Table chat history modal (shares Balatro .records dialog chrome) */
-dialog.chat-dialog {
-  width: min(560px, 95%, 100vw - var(--left) - var(--right));
-  height: min(560px, 90dvh, 100dvh - var(--top) - var(--bottom));
+dialog.tool-panel.chat-dialog {
+  --panel-width: clamp(280px, 33vw, 380px);
+  --panel-height: 420px;
 }
 .chat-log-scroll {
   flex: 1;

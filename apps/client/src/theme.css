@@ -371,6 +371,10 @@ button.block[data-pending='true'][data-slow='true']:disabled::after {
 .tools {
   right: var(--right);
 }
+.tools .tool[aria-pressed='true']:not(.purple) {
+  --face: var(--bal-orange);
+  --hover: var(--bal-orange-hover);
+}
 .profile,
 .room-tools {
   left: var(--left);
@@ -897,6 +901,53 @@ dialog {
 }
 dialog.small {
   width: min(410px, 93%);
+}
+dialog.tool-panel {
+  --panel-top: calc(var(--bar-top, var(--top)) + 50px);
+  --panel-width: clamp(410px, 33vw, 530px);
+  --panel-height: 560px;
+  --panel-bottom: calc(82px + var(--bottom));
+  position: fixed;
+  z-index: 12;
+  inset: var(--panel-top) var(--bar-right, var(--right)) auto auto;
+  margin: 0;
+  width: min(var(--panel-width), 100vw - var(--left) - var(--right));
+  max-width: max(236px, 42vw);
+  height: min(var(--panel-height), 100dvh - var(--panel-top) - var(--panel-bottom));
+  overflow: hidden;
+  box-shadow: 0 4px var(--bal-rim-lip), 0 9px 18px #040b17a6;
+}
+dialog.tool-panel .panel {
+  height: 100%;
+  padding: 10px;
+  gap: 8px;
+  border-width: 3px;
+}
+dialog.tool-panel .modal-title {
+  flex: none;
+  padding: 0;
+  border: 0;
+}
+dialog.tool-panel .modal-title .tool {
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+}
+@media (max-height: 560px), (max-width: 760px) {
+  dialog.tool-panel {
+    --panel-bottom: calc(64px + var(--bottom));
+    --panel-width: clamp(340px, 40vw, 410px);
+  }
+  dialog.tool-panel .panel {
+    padding: 6px;
+    gap: 4px;
+    border-width: 2px;
+  }
+  dialog.tool-panel .modal-title .tool {
+    width: 34px;
+    height: 30px;
+    min-height: 30px;
+  }
 }
 dialog::backdrop,
 .connecting {

@@ -215,6 +215,12 @@ function describePending(cmd: Command, prev?: WireSnapshot): PendingDescriptor |
           (next.sideBets?.find((b) => b.bettorSeat === next.me)?.amount ?? 0) > prevAmt,
       }
     }
+    case 'settleAfterHand':
+      return {
+        scope: 'room',
+        target: 'settleAfterHand',
+        isResolved: (next) => next.hand !== cmd.hand || Boolean(next.settleAfterHand) === cmd.enabled,
+      }
     case 'start': {
       const prevPhase = prev?.phase
       const prevHand = prev?.hand

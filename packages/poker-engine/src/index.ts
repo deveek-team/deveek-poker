@@ -291,6 +291,9 @@ export class Table {
   readonly noRebuy: boolean
   readonly removeEliminatedBots: boolean
   readonly eliminatedPlayers: EliminatedPlayer[] = []
+  settleAfterHand = false
+  // Keep the room's own player objects so late settlements and rebuys stay in sync.
+  readonly departedPlayers = new Map<number, Player>()
   private readonly challengeHooks?: ChallengeEngineHooks
   private liveBig?: number
   private antePaidTotal = 0
@@ -452,7 +455,7 @@ export class Table {
     return this.phase === 'result' ? this.revealDelayMs + TABLE_TIMING_MS.gap : 0
   }
   nextHandDelay(elapsedMs = 0) {
-    if (this.phase !== 'result' || !this.rules.nextHandSeconds) return 0
+    if (this.phase !== 'result' || this.settleAfterHand || !this.rules.nextHandSeconds) return 0
     const ready = this.players.filter((p) => this.isEligible(p))
     if (ready.length < 2 || !ready.some((p) => !p.bot)) return 0
     return Math.max(0, this.settleDelayMs - elapsedMs) + this.rules.nextHandSeconds * 1000
@@ -954,6 +957,7 @@ export class Table {
       this.players.push(p)
       this.players.sort((a, b) => a.seat - b.seat)
     }
+    this.departedPlayers.delete(p.id)
     p.online = true
     p.left = p.away = false
   }
@@ -1010,7 +1014,9 @@ export class Table {
   }
   private remove(p: Player) {
     const index = this.players.indexOf(p)
-    if (index !== -1) this.players.splice(index, 1)
+    if (index === -1) return
+    this.players.splice(index, 1)
+    if (p.left) this.departedPlayers.set(p.id, p)
   }
   private recordEliminatedBot(p: Player) {
     if (!this.eliminatedPlayers.some((q) => q.id === p.id)) {
@@ -1058,6 +1064,7 @@ export class Table {
   }
   lobby() {
     ensure(this.idle, '本手还未结束')
+    this.settleAfterHand = false
     for (const p of [...this.players]) {
       if (p.left) {
         this.remove(p)
@@ -1111,8 +1118,9 @@ export class Table {
   }
 
   start(deck?: Card[]) {
-    const resolvedDeck = deck ?? this.challengeHooks?.customDeck?.() ?? shuffled()
     ensure(betweenHands(this.phase), '本手还未结束')
+    ensure(!this.settleAfterHand, '请先结束总盈亏结算')
+    const resolvedDeck = deck ?? this.challengeHooks?.customDeck?.() ?? shuffled()
     const participants = this.players.filter((p) => this.isEligible(p))
     ensure(participants.length >= 2, '需要至少两位有筹码的玩家')
     const unassigned = participants.filter((p) => p.joker === DEFAULT_JOKER)
@@ -2390,6 +2398,8 @@ export class Table {
   }
   private settleSideBets() {
     if (!this.sideBets.length) return
+    // Spectators can leave and free their seat before the side pot settles.
+    const bettorById = (id: number) => this.players.find((p) => p.id === id) ?? this.departedPlayers.get(id)
     const totalPool = this.sideBets.reduce((s, b) => s + b.amount, 0)
     const distinctTargets = new Set(this.sideBets.map((b) => b.targetSeat))
     const mainWinners = new Set(this.pots[0]?.winners ?? [])
@@ -2397,7 +2407,7 @@ export class Table {
     if (distinctTargets.size < 2 || winningBets.length === 0) {
       const reason = distinctTargets.size < 2 ? '仅单边押注，筹码退回' : '无人押中赢家，筹码退回'
       const payouts = this.sideBets.map((b) => {
-        const bettor = this.players.find((q) => q.id === b.bettorId)
+        const bettor = bettorById(b.bettorId)
         if (bettor) bettor.chips += b.amount
         return {
           id: b.bettorId,
@@ -2441,7 +2451,7 @@ export class Table {
     const payouts = this.sideBets.map((b) => {
       const won = awarded.get(b.bettorId) ?? 0
       const net = won - b.amount
-      const bettor = this.players.find((q) => q.id === b.bettorId)
+      const bettor = bettorById(b.bettorId)
       if (bettor) {
         bettor.chips += won
         bettor.sideBetNet += net
@@ -3834,6 +3844,7 @@ export class Table {
         bot: p.bot,
         online: p.online,
         away: p.away,
+        ...(p.left ? { left: true } : {}),
         ...(eliminated ? { eliminated: true } : {}),
         status: !p.cards.length ? 'waiting' : p.folded ? 'folded' : !p.chips ? 'allin' : 'playing',
         bet: p.bet,
@@ -3956,7 +3967,19 @@ export class Table {
     return {
       me,
       players,
+      ...(this.departedPlayers.size ? {
+        departedPlayers: Array.from(this.departedPlayers.values(), (p) => ({
+          id: p.id,
+          name: p.name,
+          joker: p.joker,
+          bot: p.bot,
+          chips: p.chips,
+          handsPlayed: p.handsPlayed,
+          sessionNet: p.sessionNet,
+        })),
+      } : {}),
       ...(this.eliminatedPlayers.length ? { eliminatedPlayers: this.eliminatedPlayers.slice() } : {}),
+      ...(this.settleAfterHand ? { settleAfterHand: true } : {}),
       ...(itemThrows ? { itemThrows } : {}),
       phase: this.phase,
       board: [...this.board],

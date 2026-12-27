@@ -104,7 +104,7 @@ export function PracticeOutcome({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
-      if (document.querySelector('dialog[open]')) return
+      if (document.querySelector('dialog:modal')) return
       e.preventDefault()
       onClose()
     }

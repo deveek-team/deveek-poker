@@ -518,8 +518,7 @@
   box-shadow: 0 3px 14px #59dfaa78;
 }
 .player.folded .avatar,
-.player.waiting .avatar,
-.folded .inhand {
+.player.waiting .avatar {
   filter: grayscale(0.98) brightness(0.77);
   opacity: 0.68;
 }
@@ -600,7 +599,7 @@
 .game :is(.board, .inhand, .reveal) .face {
   aspect-ratio: 40 / 51;
 }
-.game.showdown :is(.board, .inhand, .reveal) .face:not(.best-card, [data-hand-rank]) {
+.game.showdown :is(.board, .hero-seat:not(.folded) .inhand, .reveal) .face:not(.best-card, [data-hand-rank]) {
   filter: brightness(0.75) saturate(0.72);
 }
 .game :is(.board, .inhand, .reveal) .best-card {

@@ -11,7 +11,7 @@ import {
   type PlayerEmote,
   type PlayerView,
 } from '@deveek/protocol'
-import { Avatar, Modal } from './common'
+import { Avatar, ToolPanel } from './common'
 import type { ClientSnapshot } from './network'
 import type { Send } from './Seats'
 import { play } from './sound'
@@ -292,12 +292,13 @@ export function EmoteTool({ v, send }: { v: ClientSnapshot; send: Send }) {
   )
 }
 
-export function ChatHistoryTool({ unread, open }: { unread: number; open: () => void }) {
+export function ChatHistoryTool({ unread, open, pressed }: { unread: number; open: () => void; pressed: boolean }) {
   return (
     <button
       type="button"
       className="tool block chat-history-tool"
       aria-label="聊天记录"
+      aria-pressed={pressed}
       title={unread > 0 ? `聊天记录（${unread} 条新消息）` : '聊天记录'}
       aria-haspopup="dialog"
       onClick={open}
@@ -349,15 +350,19 @@ export function ChatHistoryDialog({
   close: () => void
 }) {
   const scrollRef = useRef<HTMLDivElement>(null)
+  const follow = useRef(true)
   const meId = v.players.find((p) => p.seat === v.me)?.id
-  const latestId = v.chat.at(-1)?.id ?? 0
+  const latest = v.chat.at(-1)
   useLayoutEffect(() => {
     const el = scrollRef.current
-    if (el) el.scrollTop = el.scrollHeight
-  }, [latestId])
+    if (el && (follow.current || latest?.playerId === meId)) el.scrollTop = el.scrollHeight
+  }, [latest?.id, latest?.playerId, meId])
   return (
-    <Modal title="牌桌聊天" className="records chat-dialog" close={close}>
-      <div className="records-scroll chat-log-scroll" ref={scrollRef} role="log" aria-label="牌桌历史聊天记录">
+    <ToolPanel title="牌桌聊天" className="records chat-dialog" close={close}>
+      <div className="records-scroll chat-log-scroll" ref={scrollRef} role="log" aria-label="牌桌历史聊天记录"
+        onScroll={({ currentTarget: el }) => {
+          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8
+        }}>
         {v.chat.length ? (
           <ol className="chat-log-list">
             {v.chat.map((msg) => (
@@ -365,11 +370,11 @@ export function ChatHistoryDialog({
             ))}
           </ol>
         ) : (
-          <div className="records-empty">本桌还没有聊天记录，发一句话或表情暖暖场吧</div>
+          <div className="records-empty">本桌暂无消息</div>
         )}
       </div>
       {!v.draft && <ChatCompose v={v} send={send} placeholder="在牌桌说点什么…" label="牌桌聊天输入" />}
-    </Modal>
+    </ToolPanel>
   )
 }
 

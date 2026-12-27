@@ -7,6 +7,7 @@ import {
   HAND_NAMES,
   JOKER_SKILLS,
   SUIT_GLYPH,
+  TABLE_TIMING_MS,
   jokerOf,
   rankLabel,
   type Card,
@@ -24,6 +25,7 @@ import { useCountdownWarning } from './countdown'
 import type { TableMusic } from './music-tracks'
 import { TurnFuse } from './TurnFuse'
 import { Actions } from './Actions'
+import { SessionSummary } from './History'
 import { EffectLogPanel } from './EffectLogPanel'
 import { PracticeOutcome } from './PracticeOutcome'
 import { ChallengeStageOverlay, ChallengeTableHud, ChallengeTableLeftTray } from './ChallengeViews'
@@ -803,7 +805,7 @@ function SuperStateHud({
   )
 }
 
-export function Table({ v, send, pending = emptyPending, motion, openRebuy, leavePractice, restartPractice, coach, challengeOps, challengeDeck, effectLogOpen = false, onCloseEffectLog, onMusicChange, onRankChange }: {
+export function Table({ v, send, pending = emptyPending, motion, openRebuy, leavePractice, restartPractice, coach, challengeOps, challengeDeck, effectLogOpen = false, onCloseEffectLog, onMusicChange, onRankChange, summaryDismissed, onCloseSummary }: {
   v: ClientSnapshot
   send: Send
   pending?: PendingTracker
@@ -816,6 +818,8 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
   challengeDeck?: readonly Card[]
   effectLogOpen?: boolean
   onCloseEffectLog?: () => void
+  summaryDismissed: boolean
+  onCloseSummary: () => void
   onMusicChange: (music?: TableMusic) => void
   onRankChange: (rank: FeltTheme) => void
 }) {
@@ -851,6 +855,13 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
   const pendingRunout = motion ? runout : undefined
   const settling = Boolean(pendingRunout)
   const settled = done && !settling
+  const [paidOut, setPaidOut] = useState(enteredOnResult)
+  useEffect(() => {
+    if (!settled || !motion) return
+    const timer = window.setTimeout(() => setPaidOut(v.hand), TABLE_TIMING_MS.settlement)
+    return () => clearTimeout(timer)
+  }, [settled, motion, v.hand])
+  const showSummary = settled && v.settleAfterHand && !summaryDismissed
   useEffect(() => { preloadHandEffects() }, [])
   if (settling || (motion && beforeReveal)) {
     const seat = settling ? v.history[0].pots[0]?.winners[0] : v.me
@@ -1608,7 +1619,10 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
           onLeave={leavePractice}
         />
       )}
-      {outcomeReady && practiceOutcome && !outcomeDismissed && restartPractice && (
+      {showSummary && (!motion || paidOut === v.hand) && (
+        <SessionSummary v={v} close={onCloseSummary} pending={pending.has('room')} send={send} />
+      )}
+      {outcomeReady && practiceOutcome && !outcomeDismissed && !showSummary && restartPractice && (
         <PracticeOutcome
           v={v}
           self={self}

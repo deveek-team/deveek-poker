@@ -1,53 +1,23 @@
-dialog.rules-dialog {
-  width: min(920px, 95vw, 100vw - var(--left) - var(--right));
-  height: min(620px, 92dvh, 100dvh - var(--top) - var(--bottom));
-}
-
-.rules-dialog .panel {
-  height: 100%;
-  gap: 12px;
-  padding: 16px 20px 18px;
-}
-
-.rules-dialog .modal-title {
-  padding-bottom: 10px;
-}
-
-.rules-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
-  gap: 14px;
-  min-height: 0;
-  flex: 1;
-}
-
-/* ── Left: 10-Tier Power Ladder ── */
-
 .rules-ladder {
   display: flex;
+  flex: 1;
   flex-direction: column;
   min-height: 0;
   background: var(--bal-tray);
-  border: 2px solid #2b3f45;
   border-radius: 5px;
   box-shadow: inset 0 3px 0 rgba(8, 14, 17, 0.48);
-  padding: 8px;
-  gap: 6px;
+  padding: 6px;
+  gap: 5px;
 }
 
 .rules-ladder-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
   padding: 2px 6px 5px;
-  border-bottom: 1px solid #30454b;
-  font-size: var(--fs-meta);
-  color: #9ec0c4;
-}
-
-.ladder-order {
-  letter-spacing: 0.02em;
+  border-bottom: 1px solid #415960;
+  font-size: var(--fs-ui);
+  color: #cce1e1;
 }
 
 .ladder-legend {
@@ -75,34 +45,38 @@ dialog.rules-dialog {
   border: 1px solid #4e6970;
 }
 
-.rules-dialog .ranks {
+.rules-list {
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-height: 0;
-  flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-right: 2px;
+  container-type: inline-size;
 }
 
 .rules-dialog .rank-row {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
+  grid-template-columns: 24px minmax(0, 1fr) 55% 16px;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
-  min-height: 41px;
-  padding: 4px 8px 4px 6px;
+  height: 40px;
+  padding: 0 6px;
   border-radius: 4px;
   border: 2px solid transparent;
-  background: rgba(54, 75, 80, 0.34);
-  color: #e4f0ee;
+  background: #2b4046;
+  color: #f4faf9;
   text-align: left;
-  transition:
-    background-color 140ms ease,
-    border-color 140ms ease,
-    transform 120ms ease;
+}
+
+.rules-dialog .rank-row > svg {
+  color: #bad2d4;
+}
+
+.rules-dialog .rank-row.is-selected > svg {
+  transform: rotate(180deg);
+  color: var(--tier-accent);
 }
 
 .rules-dialog .rank-row:focus-visible {
@@ -129,43 +103,24 @@ dialog.rules-dialog {
 }
 
 .rules-dialog .rank-no {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 24px;
-  min-height: 0;
-  border-radius: 0;
+  display: grid;
+  place-items: center;
+  height: 22px;
   clip-path: var(--px-clip-xs);
   background: var(--tier-accent);
   color: var(--tier-ink);
   font-family: var(--amount);
-  font-size: var(--fs-meta);
-  line-height: 1;
+  font-size: var(--fs-ui);
+  line-height: var(--lh-tight);
   font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
 }
 
 .rules-dialog .rank-name {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  min-width: 0;
-  width: auto;
-  min-height: 0;
-  background: none;
-  color: inherit;
-  border-radius: 0;
-  justify-content: flex-start;
+  gap: 1px 4px;
   font-size: var(--fs-body);
-}
-
-.rules-dialog .rank-name b {
-  margin: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.28);
 }
 
 .rules-dialog .rank-now {
@@ -174,47 +129,29 @@ dialog.rules-dialog {
   gap: 2px;
   font-style: normal;
   font-size: var(--fs-badge);
-  line-height: 1;
-  padding: 3px 5px;
+  line-height: var(--lh-tight);
+  padding: 1px 5px;
   clip-path: var(--px-clip-xs);
   background: var(--gold);
   color: #1f1606;
-  flex-shrink: 0;
 }
 
 .rules-dialog .rank-now svg {
   width: 10px;
   height: 10px;
-  stroke-width: 2.5;
 }
 
 .rules-dialog .rank-cards {
-  display: grid;
-  grid-template-columns: repeat(5, 46px);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 4px;
-  width: auto;
-  min-height: 0;
-  background: none;
-  border-radius: 0;
-  flex-shrink: 0;
 }
 
 .rules-dialog .ranks span.rank-card {
-  width: 46px;
-  min-height: 28px;
-  height: 28px;
+  width: 100%;
+  min-height: 27px;
   font-size: var(--fs-ui);
-  line-height: 1;
-  border-radius: 3px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
+  line-height: var(--lh-tight);
   font-variant-numeric: tabular-nums;
-  transition:
-    transform 140ms ease,
-    box-shadow 140ms ease,
-    opacity 140ms ease;
 }
 
 .rules-dialog .ranks span.rank-card .suit {
@@ -254,106 +191,14 @@ dialog.rules-dialog {
   color: #f0959f;
 }
 
-/* ── Right: Live Felt Showcase + Universal Rules ── */
-
-.rules-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-height: 0;
-}
-
 .rules-stage {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  flex: 1;
-  min-height: 0;
-  padding: 13px 14px 12px;
-  border-radius: 5px;
-  border: 2px solid color-mix(in srgb, var(--tier-accent) 48%, #2a3e45);
+  display: grid;
+  gap: 6px;
+  padding: 7px;
+  border-radius: 4px;
   background:
     radial-gradient(125% 95% at 50% 24%, color-mix(in srgb, var(--stage-light) 36%, transparent), transparent 68%),
     linear-gradient(180deg, var(--stage-mid), var(--stage-deep));
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.1),
-    inset 0 -4px 14px rgba(6, 12, 18, 0.45);
-  transition:
-    border-color 200ms ease,
-    background 220ms ease;
-}
-
-.stage-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.stage-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.stage-rank-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 3px 7px;
-  clip-path: var(--px-clip-xs);
-  background: var(--tier-accent);
-  color: var(--tier-ink);
-  font-family: var(--amount);
-  font-size: var(--fs-ui);
-  line-height: 1;
-  flex-shrink: 0;
-}
-
-.stage-title h3 {
-  margin: 0;
-  font-size: var(--fs-lead);
-  font-weight: 400;
-  color: #ffffff;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.42);
-  white-space: nowrap;
-}
-
-.stage-now-pill {
-  padding: 3px 7px;
-  clip-path: var(--px-clip-xs);
-  background: var(--gold);
-  color: #1f1606;
-  font-size: var(--fs-meta);
-  line-height: 1;
-  flex-shrink: 0;
-}
-
-.stage-odds {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 1px;
-  padding: 4px 8px;
-  border-radius: 4px;
-  background: rgba(14, 23, 28, 0.56);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  flex-shrink: 0;
-}
-
-.stage-odds span {
-  font-size: var(--fs-badge);
-  line-height: var(--lh-tight);
-  color: #bcd4d6;
-}
-
-.stage-odds b {
-  font-family: var(--amount);
-  font-size: var(--fs-ui);
-  line-height: var(--lh-tight);
-  color: var(--tier-accent);
-  font-variant-numeric: tabular-nums;
 }
 
 .stage-felt {
@@ -362,9 +207,8 @@ dialog.rules-dialog {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  flex: 1;
-  min-height: 0;
-  padding: 24px 10px 8px;
+  gap: 8px;
+  padding: 20px 8px 8px;
   border-radius: 5px;
   background:
     repeating-linear-gradient(
@@ -376,17 +220,9 @@ dialog.rules-dialog {
   box-shadow: inset 0 3px 10px rgba(4, 10, 14, 0.62);
 }
 
-.stage-felt-actions {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 34px;
-  margin-top: 6px;
-}
-
 .stage-cards {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 68px));
+  grid-template-columns: repeat(5, minmax(0, 56px));
   gap: 10px 8px;
   width: 100%;
   justify-content: center;
@@ -486,7 +322,7 @@ dialog.rules-dialog {
 
 .stage-alt-btn {
   display: inline-flex;
-  min-height: 28px;
+  min-height: 32px;
   padding: 3px 10px;
   gap: 6px;
   font-size: var(--fs-ui);
@@ -532,7 +368,7 @@ dialog.rules-dialog {
 
 .stage-guide > div {
   display: grid;
-  grid-template-columns: 3.6em minmax(0, 1fr);
+  grid-template-columns: 3em minmax(0, 1fr);
   align-items: baseline;
   gap: 8px;
 }
@@ -580,283 +416,71 @@ dialog.rules-dialog {
   color: #84c5c4;
 }
 
-/* ── Medium-height desktop / tablet ── */
+.stage-guide dd b {
+  font-family: var(--amount);
+  font-variant-numeric: tabular-nums;
+  color: var(--tier-accent);
+}
 
-@media (max-height: 640px), (max-width: 860px) {
-  .rules-dialog .panel {
-    padding: 12px 14px 14px;
-    gap: 9px;
-  }
-
-  .rules-dialog .modal-title {
-    padding-bottom: 7px;
-  }
-
-  .rules-body {
-    gap: 10px;
-  }
-
-  .rules-ladder {
-    padding: 6px;
-    gap: 4px;
-  }
-
-  .rules-dialog .ranks {
-    gap: 3px;
-  }
-
+@container (max-width: 390px) {
   .rules-dialog .rank-row {
-    min-height: 34px;
-    padding: 3px 6px 3px 5px;
-    gap: 6px;
-    grid-template-columns: 24px minmax(0, 1fr) auto;
-  }
-
-  .rules-dialog .rank-no {
-    width: 22px;
-    height: 21px;
-  }
-
-  .rules-dialog .rank-name {
-    font-size: var(--fs-ui);
+    grid-template-columns: 20px minmax(0, 1fr) 54% 16px;
+    padding-inline: 4px;
     gap: 4px;
   }
 
   .rules-dialog .rank-cards {
-    grid-template-columns: repeat(5, 39px);
+    gap: 3px;
+  }
+}
+
+@media (max-height: 560px) {
+  .rules-ladder {
+    padding: 4px;
     gap: 3px;
   }
 
+  .rules-dialog .rank-row {
+    height: 36px;
+  }
+
   .rules-dialog .ranks span.rank-card {
-    width: 39px;
     min-height: 24px;
-    height: 24px;
-    font-size: var(--fs-meta);
   }
 
   .rules-stage {
-    padding: 10px 11px;
-    gap: 8px;
-  }
-
-  .stage-felt {
-    padding: 18px 8px 6px;
-  }
-
-  .stage-felt-actions {
-    min-height: 28px;
-    margin-top: 4px;
-  }
-
-  .stage-cards {
-    grid-template-columns: repeat(5, minmax(0, 58px));
-    gap: 8px 6px;
-  }
-
-  .stage-guide {
-    padding: 7px 9px;
+    padding: 4px;
     gap: 4px;
   }
 
-  .stage-guide dd {
-    line-height: var(--lh-ui);
-  }
-
-  .rules-notes {
-    padding: 7px 10px;
-    gap: 4px;
-    font-size: var(--fs-meta);
-    line-height: var(--lh-ui);
-  }
-}
-
-/* ── Phone landscape (e.g. 844×390, 667×375) ── */
-
-@media (max-height: 460px) {
-  dialog.rules-dialog {
-    width: min(96vw, 100vw - var(--left) - var(--right));
-    height: min(94dvh, 100dvh - var(--top) - var(--bottom));
-  }
-
-  .rules-dialog .panel {
-    padding: 8px 11px 10px;
-    gap: 7px;
-  }
-
-  .rules-dialog .modal-title {
-    padding-bottom: 5px;
-  }
-
-  .rules-dialog .modal-title .tool {
-    width: 34px;
-    height: 34px;
-    min-height: 34px;
-  }
-
-  .rules-body {
-    grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr);
-    gap: 9px;
-  }
-
-  .rules-detail {
-    gap: 6px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding-right: 2px;
-  }
-
-  .rules-ladder-head {
-    padding: 1px 4px 4px;
-  }
-
-  .rules-dialog .rank-row {
-    min-height: 32px;
-    padding: 2px 5px;
-    gap: 5px;
-  }
-
-  .rules-stage {
-    flex: none;
-    padding: 8px 10px;
-    gap: 6px;
-  }
-
-  .stage-rank-pill {
-    padding: 2px 5px;
-  }
-
-  .stage-odds {
-    flex-direction: row;
-    align-items: baseline;
-    gap: 5px;
-    padding: 2px 6px;
-  }
-
   .stage-felt {
-    flex: none;
-    padding: 17px 6px 7px;
-  }
-
-  .stage-felt-actions {
-    min-height: 0;
-    margin-top: 0;
-  }
-
-  .stage-felt-actions:has(.stage-alt-btn) {
-    margin-top: 6px;
-  }
-
-  .stage-cards {
-    grid-template-columns: repeat(5, minmax(0, 48px));
-    gap: 6px 5px;
-  }
-
-  .stage-alt-btn {
-    min-height: 25px;
-    padding: 2px 8px;
-    font-size: var(--fs-meta);
-  }
-
-  .stage-guide {
-    padding: 6px 8px;
-    gap: 3px;
-  }
-
-  .stage-guide > div {
-    grid-template-columns: 3.3em minmax(0, 1fr);
-    gap: 6px;
-  }
-
-  .stage-guide dt,
-  .stage-guide dd {
-    font-size: var(--fs-meta);
-    line-height: var(--lh-ui);
-  }
-
-  .rules-notes {
-    padding: 6px 8px;
-    gap: 3px;
-    line-height: var(--lh-ui);
-  }
-
-  .rules-notes svg {
-    width: 13px;
-    height: 13px;
-    margin-top: 1px;
-  }
-}
-
-/* ── Compact small landscape (e.g. 568×320) ── */
-
-@media (max-width: 640px), (max-height: 350px) {
-  .rules-body {
-    grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.94fr);
-    gap: 7px;
-  }
-
-  .rules-ladder {
-    padding: 5px;
-  }
-
-  .rules-dialog .rank-row {
-    grid-template-columns: 20px minmax(0, 1fr) auto;
-    min-height: 28px;
-    padding: 2px 4px;
-    gap: 4px;
-  }
-
-  .rules-dialog .rank-no {
-    width: 19px;
-    height: 19px;
-  }
-
-  .rules-dialog .rank-name {
-    font-size: var(--fs-meta);
-  }
-
-  .rules-dialog .rank-now {
-    display: none;
-  }
-
-  .rules-dialog .rank-cards {
-    grid-template-columns: repeat(5, 30px);
-    gap: 2px;
-  }
-
-  .rules-dialog .ranks span.rank-card {
-    width: 30px;
-    min-height: 21px;
-    height: 21px;
-    font-size: var(--fs-badge);
-    gap: 1px;
-  }
-
-  .rules-stage {
-    padding: 6px 8px;
-    gap: 5px;
-  }
-
-  .stage-felt {
-    padding: 15px 5px 5px;
+    padding: 15px 6px 5px;
   }
 
   .stage-cards {
     grid-template-columns: repeat(5, minmax(0, 40px));
-    gap: 4px;
-  }
-
-  .stage-card-slot.is-made {
-    transform: translateY(-4px);
+    gap: 5px;
   }
 
   .stage-guide {
     padding: 5px 7px;
-    gap: 2px;
+    gap: 3px;
   }
 
-  .stage-guide dt,
   .stage-guide dd {
-    font-size: var(--fs-meta);
     line-height: var(--lh-ui);
+  }
+}
+
+@container (max-width: 305px) {
+  .rules-dialog .rank-row {
+    grid-template-columns: 20px minmax(0, 1fr) 16px;
+    height: auto;
+    padding-block: 4px;
+  }
+
+  .rules-dialog .rank-cards {
+    grid-column: 1 / -1;
+    grid-row: 2;
   }
 }

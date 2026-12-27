@@ -186,7 +186,9 @@ export function Actions({
             返回房间
           </button>
         )}
-        {v.rules.nextHandSeconds ? (
+        {v.settleAfterHand ? (
+          <span className="next-hand">本局已结算</span>
+        ) : v.rules.nextHandSeconds ? (
           <span className="next-hand">
             {v.deadline > 0 ? (
               <><Timer deadline={v.localDeadline} />后开始下一手</>

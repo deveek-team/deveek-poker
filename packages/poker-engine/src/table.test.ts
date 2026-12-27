@@ -32,6 +32,58 @@ function play(t: Table, ...moves: (Move['type'] | number)[]) {
   for (const move of moves)
     t.move(t.actor, typeof move === 'number' ? { type: 'raise', to: move } : ({ type: move } as Move))
 }
+describe('room settlement after the current hand', () => {
+  const deck = 'Qh As Jh 2c 9d 3s 4h 5h 8c Kd 9h 7s'.split(' ')
+  it('lets only the host toggle this hand without changing the turn, private view or all-in reveal', () => {
+    const t = new Table({ ...DEFAULT_RULES, nextHandSeconds: 3 })
+    const a = t.add({ name: '甲', joker: 'classic' })
+    const b = t.add({ name: '乙', joker: 'classic' })
+    const toggle = (enabled: boolean, actor = a, hand = t.hand) =>
+      execute(t, actor, a.seat, 0, { op: 'settleAfterHand', hand, enabled })
+    expect(() => toggle(true)).toThrow('牌局已更新')
+    t.start(deck)
+    expect(() => toggle(true, b)).toThrow('仅房主')
+    const before = t.view(b.seat)
+    toggle(true)
+    expect(t.view(b.seat)).toEqual({ ...before, settleAfterHand: true })
+    toggle(false)
+    expect(t.view(b.seat)).toEqual(before)
+    play(t, t.choices().maxTo)
+    toggle(true)
+    play(t, 'call')
+    expect(t.phase).toBe('result')
+    expect(t.settleDelayMs).toBe(9000)
+    expect(t.history[0].hand).toBe(1)
+    t.rebuy(b)
+    expect(t.nextHandDelayMs).toBe(0)
+    expect(() => t.start(deck)).toThrow('结算')
+    expect(Table.fromCheckpoint(t.checkpoint()).view(a.seat).settleAfterHand).toBeUndefined()
+    toggle(false)
+    expect(t.nextHandDelay(2000)).toBe(10000)
+    expect(t.nextHandDelay(10000)).toBe(3000)
+    toggle(true)
+    expect(t.nextHandDelayMs).toBe(0)
+    execute(t, a, a.seat, 0, { op: 'lobby' })
+    expect(t.view(a.seat).settleAfterHand).toBeUndefined()
+    t.start(deck)
+    expect(() => toggle(true, a, 1)).toThrow('牌局已更新')
+    expect(t.settleAfterHand).toBe(false)
+  })
+
+  it('also stops manual practice deals until the host resumes', () => {
+    const t = new Table({ ...DEFAULT_RULES, nextHandSeconds: 0 }, { noRebuy: true })
+    const host = t.add({ name: '甲', joker: 'classic' })
+    t.add({ name: '乙', joker: 'gold' }, true)
+    t.start(deck)
+    play(t, 'fold')
+    execute(t, host, host.seat, 0, { op: 'settleAfterHand', hand: 1, enabled: true })
+    expect(() => execute(t, host, host.seat, 0, { op: 'start' })).toThrow('结算')
+    execute(t, host, host.seat, 0, { op: 'settleAfterHand', hand: 1, enabled: false })
+    expect(t.nextHandDelayMs).toBe(0)
+    execute(t, host, host.seat, 0, { op: 'start' })
+    expect(t.hand).toBe(2)
+  })
+})
 describe('rules', () => {
   it.each([[0, 9000, 12000], [3, 6500, 9500], [4, 4000, 7000], [5, 1000, 4000]])(
     'waits for remaining board runout plus the configured interval after %i board cards', (count, settleMs, ms) => {
@@ -490,9 +542,12 @@ describe('rules', () => {
   it('midhand joins wait and players leaving all-in keep their stake', () => {
     const t = table(120, 100, 70)
     play(t, 120)
-    t.leave(t.players[0])
+    const first = t.players[0]
+    t.leave(first)
     const late = t.add({ name: 'late', joker: 'mint' })
     expect(t.view(late.seat).players.every((p) => !p.cards.length)).toBe(true)
+    expect(t.view(late.seat).players[0].left).toBe(true)
+    expect(t.view(late.seat).departedPlayers).toBeUndefined()
     play(t, 'call', 'call')
     expect(t.amount).toBe(270)
     expect(t.phase).toBe('result')
@@ -504,6 +559,54 @@ describe('rules', () => {
     t.start()
     expect(t.players[0].seat).toBe(1)
     expect(late.cards.length).toBe(2)
+    expect(t.view(late.seat).departedPlayers).toEqual([{
+      id: first.id, name: first.name, joker: first.joker, bot: false,
+      chips: first.chips, handsPlayed: 1, sessionNet: first.sessionNet,
+    }])
+  })
+  it('keeps room results beyond the history limit and merges a returning player by ID', () => {
+    const t = new Table({ ...DEFAULT_RULES, sevenTwoBounty: 0, squidGame: false })
+    const a = t.add({ name: '甲', joker: 'classic' })
+    const b = t.add({ name: '乙', joker: 'classic' })
+    const deck = 'Qh As Jh 2c 9d 3s 4h 5h 8c Kd 9h 7s'.split(' ')
+    t.start(deck)
+    play(t, 'fold')
+    t.rebuy(b)
+    t.giftChips(b, a.id, 50)
+    t.leave(b)
+    t.lobby()
+    const replacement = t.add({ name: '丙', joker: 'mint' })
+    expect(replacement.seat).toBe(b.seat)
+    for (let i = 0; i < 21; i++) {
+      t.start(deck)
+      play(t, 'fold')
+    }
+    expect(t.history.some((hand) => hand.hand === 1)).toBe(false)
+    expect(t.view(a.seat).departedPlayers).toEqual([{
+      id: b.id, name: b.name, joker: b.joker, bot: false,
+      chips: 1960, handsPlayed: 1, sessionNet: 10,
+    }])
+    t.restore(b)
+    expect(t.view(a.seat).departedPlayers).toBeUndefined()
+    expect(t.view(a.seat).players[2]).toMatchObject({ id: b.id, seat: 2, handsPlayed: 1, sessionNet: 10 })
+  })
+  it.each([false, true])('settles a departed spectator’s side bet with opposition = %s', (opposed) => {
+    const t = table(1000, 1000)
+    const [small, big] = t.players
+    const spectator = t.add({ name: '甲', joker: 'gold' })
+    t.placeSideBet(spectator, big.id, 60)
+    t.leave(spectator)
+    const replacement = t.add({ name: '乙', joker: 'mint' })
+    expect(replacement.seat).toBe(spectator.seat)
+    if (opposed) t.placeSideBet(replacement, small.id, 40)
+    play(t, 'fold')
+    const net = opposed ? 40 : 0
+    expect(t.view(big.seat).departedPlayers?.[0]).toMatchObject({
+      id: spectator.id, chips: 1000 + net, handsPlayed: 0, sessionNet: net,
+    })
+    expect(replacement.chips).toBe(1000 - net)
+    t.restore(spectator)
+    expect(t.players.reduce((n, p) => n + p.chips, 0)).toBe(4000)
   })
   it('distributes a known odd chip after the button', () => {
     const t = new Table(DEFAULT_RULES)

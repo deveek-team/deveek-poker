@@ -73,7 +73,7 @@ export function roomClass(storage: Archive) {
       for (const action of actions) {
         const handle = setTimeout(() => {
           this.socialTimers.delete(handle)
-          if (applyBotSocialAction(this.table, action)) this.updated(action.kind === 'showHand' ? 'table' : 'social')
+          if (applyBotSocialAction(this.table, action)) this.updated(action.kind === 'showHand' ? 'table' : 'transient')
         }, action.delayMs)
         this.socialTimers.add(handle)
       }
@@ -164,8 +164,8 @@ export function roomClass(storage: Archive) {
             if (prevHeat !== 'allin' && p.heat === 'allin') this.scheduleSocial(planAllInReaction(this.table, p))
             if (cmd.move.type === 'fold') this.scheduleSocial(planBotSideBets(this.table, 'fold'))
           }
-          const social = ['chat', 'emote', 'throwItem', 'requestPeek', 'respondPeek', 'revokePeekAlways'].includes(cmd.op)
-          this.updated(social ? 'social' : 'table', gift && {
+          const transient = ['chat', 'emote', 'throwItem', 'requestPeek', 'respondPeek', 'revokePeekAlways', 'settleAfterHand'].includes(cmd.op)
+          this.updated(transient ? 'transient' : 'table', gift && {
             id: ++this.giftId,
             from: p.id,
             to: gift.recipient.id,
@@ -370,7 +370,7 @@ export function roomClass(storage: Archive) {
       this.sentEffectLogId.set(client.sessionId, latestEffectLogId)
       client.send('snapshot', base as Snapshot)
     }
-    private updated(change: 'table' | 'membership' | 'social' = 'table', chipGift?: ChipGift) {
+    private updated(change: 'table' | 'membership' | 'transient' = 'table', chipGift?: ChipGift) {
       if (this.shuttingDown) return
       const t = this.table
       // Credit before checking next-hand readiness, without changing any live bets.
@@ -442,8 +442,8 @@ export function roomClass(storage: Archive) {
         this.scheduleSocial(planResultReactions(t, t.settleDelayMs))
       }
       try {
-        if (credited || change === 'membership' || (t.idle && change !== 'social')) {
-          this.saver?.capture(t, this.owner, this.members.values(), this.expiresAt)
+        if (credited || change === 'membership' || (t.idle && change !== 'transient')) {
+          this.saver?.capture(t, this.owner, this.expiresAt)
         } else if (chipGift) this.saver?.gift(chipGift, this.expiresAt)
       } catch (error) {
         logFailure('roomSaveFailed', error)

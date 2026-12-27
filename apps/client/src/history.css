@@ -1,9 +1,86 @@
-dialog.records {
+dialog.leaderboard {
   width: min(740px, 96%, 100vw - var(--left) - var(--right));
   height: min(630px, 92dvh, 100dvh - var(--top) - var(--bottom));
   font-size: var(--fs-body);
 }
-.records .panel {
+.room-tools .settlement-tool {
+  --clip: var(--px-clip-sm);
+  --drop: 3px;
+  --by: 3px;
+  --bx: 3px;
+  width: 102px;
+  padding: 0;
+  gap: 5px;
+  font-size: var(--fs-ui);
+}
+.room-tools .settlement-tool:disabled {
+  filter: none;
+  opacity: 1;
+}
+@media (max-width: 860px), (max-height: 560px) {
+  .room-tools .settlement-tool {
+    width: 44px;
+    --bx: 5px;
+    --by: 5px;
+  }
+  .settlement-tool span {
+    display: none;
+  }
+}
+dialog.session-summary {
+  width: min(620px, 94vw);
+}
+.session-summary .panel {
+  max-height: min(92dvh, 100dvh - var(--top) - var(--bottom));
+  gap: 12px;
+}
+.session-score, .session-score span, .session-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.session-score {
+  justify-content: space-between;
+  padding: 12px;
+  background: var(--bal-tray);
+  color: var(--gold);
+  border-radius: 4px;
+}
+.session-score b, .session-summary td:last-child {
+  font-family: var(--amount);
+  font-size: var(--fs-lead);
+  font-variant-numeric: tabular-nums;
+}
+.session-summary .standings {
+  flex: 0 1 auto;
+}
+.session-summary .records-table th:first-child {
+  width: 45%;
+}
+.session-summary .bet-identity {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.session-summary .bet-identity img {
+  display: block;
+}
+.session-controls .block {
+  flex: 1;
+}
+@media (max-height: 560px) {
+  .session-summary .panel {
+    padding: 7px 12px 10px;
+    gap: 6px;
+  }
+  .session-score {
+    padding: 6px 9px;
+  }
+  .session-controls .block {
+    --by: 4px;
+  }
+}
+.leaderboard .panel {
   height: 100%;
   gap: 12px;
   padding: 16px 20px 20px;
@@ -14,6 +91,8 @@ dialog.records {
 }
 .records .records-tabs {
   flex: none;
+  padding: 4px;
+  gap: 2px;
 }
 .records-tabs button:not([aria-pressed='true']):hover,
 .hand-index button:hover {
@@ -87,25 +166,71 @@ dialog.records {
 }
 .records-table .bet-identity small {
   white-space: nowrap;
+  color: #ffc2a5;
+  grid-column: 2;
+}
+.standings .bet-identity {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 6px;
+}
+.standings .bet-identity img {
+  grid-row: 1 / 3;
+}
+.record-self {
+  display: inline-block;
+  margin-left: 4px;
+  font-size: var(--fs-meta);
+  color: #1e2d31;
+  background: var(--gold);
+  border-radius: 2px;
+  padding: 1px 3px;
+  line-height: var(--lh-tight);
+  vertical-align: middle;
+}
+.tool-panel .records-table .is-me {
+  box-shadow: inset 3px 0 var(--gold);
+}
+.tool-panel .records-table :is(td,th) {
+  padding: 7px 5px;
+}
+.tool-panel .records-table td,
+.hand-index b, .log-move b, .log-heading b {
+  font-family: var(--amount);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-body);
+}
+.tool-panel .records-table tbody tr:not(.is-me):nth-child(even),
+.log-move:nth-child(even) {
+  background: #2a3f44;
+}
+.tool-panel .records-table td:last-child {
+  background: #121e2373;
+}
+.tool-panel .records-scroll {
+  background: #203338;
+  border-radius: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: #799197 #1a2a2e;
+}
+.standings, .live-actions {
+  flex: 1;
 }
 .hand-browser {
   display: grid;
-  grid-template-columns: 28% 1fr;
+  grid-template-columns: 25% minmax(0, 1fr);
   min-height: 0;
-  gap: 16px;
-}
-.hand-index {
-  background: var(--bal-tray);
-  border-radius: 5px;
+  flex: 1;
+  gap: 7px;
 }
 .hand-index button {
   width: 100%;
   display: grid;
-  grid-template-columns: 1fr auto;
+  justify-items: start;
   text-align: left;
-  padding: 12px;
-  gap: 6px;
-  border-bottom: 1px solid #354c53;
+  padding: 9px 10px;
+  gap: 4px;
+  border-bottom: 1px solid #475e64;
   outline-offset: -3px;
 }
 .hand-index button[aria-pressed='true'] {
@@ -113,37 +238,49 @@ dialog.records {
   color: var(--gold);
   box-shadow: inset 4px 0 var(--bal-orange);
 }
-.hand-index small:last-child {
-  grid-column: 1 / -1;
+.hand-index b {
+  font-size: var(--fs-lead);
 }
 .record-board, .record-pot {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
+  gap: 6px;
+  padding: 8px;
+  flex-wrap: wrap;
 }
 .record-board {
   color: var(--gold);
   justify-content: space-between;
-  min-height: 32px;
+  background: #152529;
+}
+.record-board .ranks > div {
+  gap: 4px;
+  flex-wrap: wrap;
 }
 .record-board .ranks span {
-  width: 2em;
-  font-size: var(--fs-ui);
+  width: 2.25em;
+  box-shadow: 0 2px #ccb998;
 }
 .record-pot {
-  font-size: var(--fs-ui);
+  background: #284b44;
+  color: #d9fff1;
   overflow-wrap: anywhere;
+  border-bottom: 1px solid #4d6c66;
 }
 .record-pot svg, .hand-result summary {
   color: var(--gold);
 }
 .record-pot span:first-of-type {
-  flex: none;
+  color: var(--gold);
+}
+.record-pot span:last-child {
+  flex: 1 1 110px;
+  text-align: right;
 }
 .hand-result summary {
-  padding: 12px 4px;
+  padding: 12px 8px;
   outline-offset: -3px;
+  cursor: pointer;
 }
 .records-log {
   padding: 0;
@@ -151,15 +288,55 @@ dialog.records {
   list-style: none;
 }
 .records-log li {
-  padding: 7px 10px;
-  border-bottom: 1px solid #4e686f;
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+  line-height: var(--lh-ui);
 }
 .records-log .street-label {
   color: var(--gold);
-  background: var(--bal-tray);
+  background: #13262b;
+  border-left: 4px solid var(--gold);
+  font-size: var(--fs-ui);
 }
-@media (max-height: 600px), (max-width: 700px) {
-  .records .panel {
+.log-heading, .log-move {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 4px;
+}
+.log-heading {
+  color: #d2e7e8;
+  padding: 2px 10px;
+}
+.log-heading button, .log-heading b {
+  color: var(--gold);
+}
+.log-heading span:last-child, .log-move b {
+  text-align: right;
+}
+.log-move span:nth-child(2) {
+  color: #a6dfff;
+}
+.log-move:is([data-move='全下'], [data-move='加注至'], [data-move='下注']) span:nth-child(2) {
+  color: #ffac86;
+}
+.log-move:is([data-move='赢得'], [data-move='过牌']) span:nth-child(2),
+.log-move[data-move='赢得'] b {
+  color: #78f6c4;
+}
+.log-move[data-move='弃牌'] span:nth-child(2) {
+  color: #cad7db;
+}
+.log-move small {
+  grid-column: 1 / -1;
+  text-align: right;
+}
+.log-note {
+  color: #ffe4a4;
+  background: #373f3e;
+}
+@media (max-height: 600px), (max-width: 760px) {
+  .leaderboard .panel {
     padding: 9px 12px 13px;
     gap: 7px;
   }
@@ -167,7 +344,7 @@ dialog.records {
     height: 32px;
     gap: 5px;
   }
-  .records .modal-title .tool {
+  .leaderboard .modal-title .tool {
     min-height: 32px;
     height: 32px;
     width: 36px;
@@ -179,26 +356,60 @@ dialog.records {
     width: 17px;
   }
   .hand-browser {
-    gap: 10px;
+    gap: 4px;
   }
   .hand-index button {
-    padding: 8px 10px;
+    padding: 6px 8px;
+    gap: 2px;
   }
   .record-board, .record-pot {
-    margin-bottom: 5px;
+    padding: 6px;
+  }
+  .tool-panel .records-table :is(td,th) {
+    padding: 5px 3px;
+  }
+  .records-log li {
+    padding: 5px 8px;
+  }
+  .records .records-tabs {
+    padding: 2px;
+  }
+  .records .records-tabs button {
+    padding: 0;
+  }
+  .record-board .ranks span {
+    width: 2em;
+    min-height: 24px;
   }
 }
-@media (max-width: 600px) {
-  dialog.records {
-    font-size: var(--fs-ui);
+@media (max-width: 800px) {
+  .records .records-tabs svg, .records .bet-identity img, .record-self {
+    display: none;
+  }
+  .standings .bet-identity {
+    display: flex;
+    align-items: start;
+    flex-direction: column;
+  }
+  .tool-panel .records-table :is(td, th) {
+    padding-inline: 3px;
+  }
+  .tool-panel .records-table thead th {
+    white-space: normal;
+    min-width: 2.5em;
+  }
+  .tool-panel .records-table th:first-child {
+    width: auto;
+    min-width: 4em;
+  }
+  .records-tabs button {
+    white-space: nowrap;
   }
   .hand-index button {
-    grid-template-columns: 1fr;
+    padding: 6px 4px 6px 7px;
+    overflow-wrap: anywhere;
   }
   .record-board .ranks > div {
-    gap: 3px;
-  }
-  .records-table :is(th, td) {
-    padding-inline: 3px;
+    gap: 2px;
   }
 }

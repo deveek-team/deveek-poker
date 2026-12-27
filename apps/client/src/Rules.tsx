@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
-import { ArrowLeftRight, Clock, Layers, Sparkles } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { ArrowLeftRight, ChevronDown, Clock, Layers, Sparkles } from 'lucide-react'
 import { HAND_NAMES, rankLabel, type Card } from '@deveek/protocol'
-import { Face, Modal, Suit } from './common'
+import { Face, Suit, ToolPanel } from './common'
 import { handEffects, madeCards, preloadHandEffects, type MadeHand } from './hand-effects'
 import { playHandCue } from './sound'
 import './rules.css'
@@ -175,8 +175,6 @@ const HAND_GUIDE: readonly HandGuideEntry[] = [
   },
 ]
 
-const guideByRank = new Map(HAND_GUIDE.map((entry) => [entry.rank, entry]))
-
 function themeVars(theme: HandGuideEntry['theme']): CSSProperties {
   return {
     '--tier-accent': theme.accent,
@@ -196,192 +194,90 @@ export function Rules({
   motion?: boolean
   currentRank?: number
 }) {
-  const validCurrent = currentRank >= 0 && currentRank <= 9 ? currentRank : -1
-  const [selected, setSelected] = useState<number>(() => (validCurrent >= 0 ? validCurrent : 9))
-  const [useAlt, setUseAlt] = useState(false)
-  const [replay, setReplay] = useState(0)
+  const [selected, setSelected] = useState(() => currentRank)
   const rowRefs = useRef<Record<number, HTMLButtonElement | null>>({})
 
   useEffect(() => {
     preloadHandEffects()
   }, [])
 
-  const active = guideByRank.get(selected) ?? HAND_GUIDE[0]
-  const altActive = Boolean(active.alt && useAlt)
-  const stageCards = altActive ? active.alt!.cards : active.cards
-  const stageGroups = altActive ? active.alt!.groups : active.groups
-  const stageMade = madeCards(active.rank, stageCards)
-  const stageHit: MadeHand | undefined = handEffects[active.rank]
-    ? {
-        rank: active.rank,
-        cards: stageMade,
-        owner: replay,
-        phase: motion ? 'loop' : 'static',
-      }
-    : undefined
+  // Follow a manual selection once, never a rank change on the live table.
+  useLayoutEffect(() => {
+    const entry = rowRefs.current[selected]?.parentElement
+    if (!entry || !entry.parentElement) return
+    entry.scrollIntoView({ block: entry.offsetHeight > entry.parentElement.clientHeight ? 'start' : 'nearest' })
+  }, [selected])
 
   function pick(rank: number) {
-    if (rank !== selected) {
-      setSelected(rank)
-      setUseAlt(false)
-    }
-    setReplay((n) => n + 1)
-    playHandCue(rank)
+    setSelected(rank)
+    if (rank >= 0) playHandCue(rank)
   }
 
-  function handleLadderKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    const idx = HAND_GUIDE.findIndex((entry) => entry.rank === selected)
-    let nextIdx = -1
-    if (event.key === 'ArrowDown') nextIdx = Math.min(HAND_GUIDE.length - 1, idx + 1)
-    else if (event.key === 'ArrowUp') nextIdx = Math.max(0, idx - 1)
-    else if (event.key === 'Home') nextIdx = 0
-    else if (event.key === 'End') nextIdx = HAND_GUIDE.length - 1
-    if (nextIdx < 0 || nextIdx === idx) return
+  function handleLadderKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    let next = index
+    if (event.key === 'ArrowDown') next = Math.min(HAND_GUIDE.length - 1, index + 1)
+    else if (event.key === 'ArrowUp') next = Math.max(0, index - 1)
+    else if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = HAND_GUIDE.length - 1
+    else return
     event.preventDefault()
-    const nextRank = HAND_GUIDE[nextIdx].rank
-    pick(nextRank)
-    const button = rowRefs.current[nextRank]
-    button?.focus()
-    button?.scrollIntoView({ block: 'nearest' })
+    const rank = HAND_GUIDE[next].rank
+    rowRefs.current[rank]?.focus({ preventScroll: true })
+    pick(rank)
   }
 
   return (
-    <Modal title="牌型速查" close={close} className="rules-dialog">
-      <div className="rules-body">
-        <section className="rules-ladder" aria-label="牌力阶梯">
-          <div className="rules-ladder-head">
-            <span className="ladder-order">最强 → 最弱</span>
-            <span className="ladder-legend" aria-hidden="true">
-              <i className="legend-dot made" />成牌
-              <i className="legend-dot kicker" />踢脚
-            </span>
-          </div>
-          <div className="ranks" onKeyDown={handleLadderKeyDown}>
-            {HAND_GUIDE.map((entry) => {
-              const isSelected = entry.rank === selected
-              const isCurrent = entry.rank === validCurrent
-              const madeSet = new Set(madeCards(entry.rank, entry.cards))
-              const name = HAND_NAMES[entry.rank]
-              return (
+    <ToolPanel title="牌型速查" close={close} className="rules-dialog">
+      <section className="rules-ladder" aria-label="牌力阶梯">
+        <div className="rules-ladder-head">
+          <span>最强 → 最弱</span>
+          <span className="ladder-legend" aria-hidden="true">
+            <i className="legend-dot made" />成牌
+            <i className="legend-dot kicker" />踢脚
+          </span>
+        </div>
+        <div className="rules-list">
+          {HAND_GUIDE.map((entry, index) => {
+            const isSelected = entry.rank === selected
+            const isCurrent = entry.rank === currentRank
+            const madeSet = new Set(madeCards(entry.rank, entry.cards))
+            const name = HAND_NAMES[entry.rank]
+            return (
+              <div key={entry.rank} style={themeVars(entry.theme)}>
                 <button
-                  key={entry.rank}
                   ref={(node) => {
                     rowRefs.current[entry.rank] = node
                   }}
                   type="button"
-                  className={['rank-row', isSelected && 'is-selected', isCurrent && 'is-current']
-                    .filter(Boolean)
-                    .join(' ')}
-                  style={themeVars(entry.theme)}
-                  aria-pressed={isSelected}
+                  className={['rank-row', isSelected && 'is-selected', isCurrent && 'is-current'].filter(Boolean).join(' ')}
+                  aria-expanded={isSelected}
                   aria-label={`第 ${entry.order} 强 ${name}${isCurrent ? '，当前牌型' : ''}`}
                   data-sound="none"
-                  onClick={() => pick(entry.rank)}
+                  onClick={() => pick(isSelected ? -1 : entry.rank)}
+                  onKeyDown={(event) => handleLadderKeyDown(event, index)}
                 >
-                  <span className="rank-no" aria-hidden="true">
-                    {entry.order}
-                  </span>
+                  <span className="rank-no" aria-hidden="true">{entry.order}</span>
                   <span className="rank-name">
                     <b>{name}</b>
-                    {isCurrent && (
-                      <em className="rank-now">
-                        <Sparkles aria-hidden="true" />
-                        当前
-                      </em>
-                    )}
+                    {isCurrent && <em className="rank-now"><Sparkles aria-hidden="true" />当前</em>}
                   </span>
-                  <span className="rank-cards" aria-hidden="true">
-                    {entry.cards.map((card) => {
-                      const suit = card[1]
-                      const made = madeSet.has(card)
-                      return (
-                        <span
-                          key={card}
-                          className={`rank-card ${suit} ${made ? 'is-made' : 'is-kicker'}`}
-                        >
-                          {rankLabel(card)}
-                          <Suit s={suit} />
-                        </span>
-                      )
-                    })}
+                  <span className="rank-cards ranks" aria-hidden="true">
+                    {entry.cards.map((card) => (
+                      <span
+                        key={card}
+                        className={`rank-card ${card[1]} ${madeSet.has(card) ? 'is-made' : 'is-kicker'}`}
+                      >
+                        {rankLabel(card)}
+                        <Suit s={card[1]} />
+                      </span>
+                    ))}
                   </span>
+                  <ChevronDown aria-hidden="true" size={16} />
                 </button>
-              )
-            })}
-          </div>
-        </section>
-
-        <div className="rules-detail">
-          <section
-            className="rules-stage"
-            style={themeVars(active.theme)}
-            aria-label={`${HAND_NAMES[active.rank]}详情`}
-          >
-            <div className="stage-head">
-              <div className="stage-title">
-                <span className="stage-rank-pill">#{active.order}</span>
-                <h3>{HAND_NAMES[active.rank]}</h3>
-                {active.rank === validCurrent && <span className="stage-now-pill">当前牌型</span>}
+                {isSelected && <HandExample active={entry} motion={motion} />}
               </div>
-              <div className="stage-odds" title="7 张牌凑出该牌型的理论概率">
-                <span>7张成牌率</span>
-                <b>{active.odds}</b>
-              </div>
-            </div>
-
-            <div className="stage-felt">
-              <div className="stage-cards" key={`${active.rank}-${altActive ? 'alt' : 'base'}-${replay}`}>
-                {stageCards.map((card, index) => {
-                  const isMade = stageMade.includes(card)
-                  return (
-                    <div
-                      key={card}
-                      className={`stage-card-slot ${isMade ? 'is-made' : 'is-kicker'}`}
-                      style={{ '--card-i': index } as CSSProperties}
-                    >
-                      <Face card={card} hit={isMade ? stageHit : undefined} />
-                    </div>
-                  )
-                })}
-                {stageGroups.map((group) => (
-                  <div
-                    key={`${group.start}-${group.label}`}
-                    className={`stage-group ${group.made ? 'is-made' : 'is-kicker'}`}
-                    style={{ gridColumn: `${group.start} / span ${group.span}` }}
-                  >
-                    <span>{group.label}</span>
-                  </div>
-                ))}
-              </div>
-              <div className="stage-felt-actions">
-                {active.alt && (
-                  <button
-                    type="button"
-                    className="stage-alt-btn"
-                    aria-pressed={altActive}
-                    onClick={() => {
-                      setUseAlt((prev) => !prev)
-                      setReplay((n) => n + 1)
-                    }}
-                  >
-                    <ArrowLeftRight aria-hidden="true" />
-                    {altActive ? active.alt.defaultLabel : active.alt.label}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <dl className="stage-guide">
-              <div>
-                <dt>构成</dt>
-                <dd>{altActive ? active.alt!.note : active.rule}</dd>
-              </div>
-              <div>
-                <dt>比大小</dt>
-                <dd>{active.tiebreak}</dd>
-              </div>
-            </dl>
-          </section>
+            )
+          })}
 
           <div className="rules-notes" role="note" aria-label="德州通用规则">
             <div>
@@ -394,7 +290,79 @@ export function Rules({
             </div>
           </div>
         </div>
+      </section>
+    </ToolPanel>
+  )
+}
+
+function HandExample({ active, motion }: { active: HandGuideEntry; motion: boolean }) {
+  const [useAlt, setUseAlt] = useState(false)
+  const altActive = Boolean(active.alt && useAlt)
+  const stageCards = altActive ? active.alt!.cards : active.cards
+  const stageGroups = altActive ? active.alt!.groups : active.groups
+  const stageMade = madeCards(active.rank, stageCards)
+  const stageHit: MadeHand | undefined = handEffects[active.rank]
+    ? {
+        rank: active.rank,
+        cards: stageMade,
+        owner: Number(altActive),
+        phase: motion ? 'loop' : 'static',
+      }
+    : undefined
+
+  return (
+    <section className="rules-stage" aria-label={`${HAND_NAMES[active.rank]}详情`}>
+      <div className="stage-felt">
+        <div className="stage-cards" key={altActive ? 'alt' : 'base'}>
+          {stageCards.map((card, index) => {
+            const isMade = stageMade.includes(card)
+            return (
+              <div
+                key={card}
+                className={`stage-card-slot ${isMade ? 'is-made' : 'is-kicker'}`}
+                style={{ '--card-i': index } as CSSProperties}
+              >
+                <Face card={card} hit={isMade ? stageHit : undefined} />
+              </div>
+            )
+          })}
+          {stageGroups.map((group) => (
+            <div
+              key={`${group.start}-${group.label}`}
+              className={`stage-group ${group.made ? 'is-made' : 'is-kicker'}`}
+              style={{ gridColumn: `${group.start} / span ${group.span}` }}
+            >
+              <span>{group.label}</span>
+            </div>
+          ))}
+        </div>
+        {active.alt && (
+          <button
+            type="button"
+            className="stage-alt-btn"
+            aria-pressed={altActive}
+            onClick={() => setUseAlt((prev) => !prev)}
+          >
+            <ArrowLeftRight aria-hidden="true" />
+            {altActive ? active.alt.defaultLabel : active.alt.label}
+          </button>
+        )}
       </div>
-    </Modal>
+
+      <dl className="stage-guide">
+        <div>
+          <dt>成牌率</dt>
+          <dd><b>{active.odds}</b>（7 张牌）</dd>
+        </div>
+        <div>
+          <dt>构成</dt>
+          <dd>{altActive ? active.alt!.note : active.rule}</dd>
+        </div>
+        <div>
+          <dt>比大小</dt>
+          <dd>{active.tiebreak}</dd>
+        </div>
+      </dl>
+    </section>
   )
 }

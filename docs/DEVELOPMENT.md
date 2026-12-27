@@ -40,6 +40,10 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 6. [下注显示](../apps/client/src/Wagers.tsx)用 `bet` 表示本轮投入，`invested` 表示整手投入，`chips` 表示余额。`last` 只显示动作。[加注](../apps/client/src/Actions.tsx)传本轮目标总额。
 7. 登录和恢复会话时可通过可选的 `joker` 字段读写 `poker_users.joker`。离线修改的头像缓存在本机，下一次登录或恢复会话时同步。普通模式入座和重返时采用玩家头像；陪练在单人练习、普通模式和超级模式均从 24 张非默认小丑中随机分配对应角色，普通模式仅无技能，超级模式（含联机与单人练习）由真人三选一选牌、陪练直接沿用自身小丑与技能。
 
+8. [实时盈亏](../apps/client/src/History.tsx)合并在座玩家、单人已淘汰陪练和 `Snapshot.departedPlayers`。离开后仍在本手结算的座位以 `PlayerView.left` 标记，移出座位后仅下发 ID、昵称、头像、陪练标识、筹码、参局手数和累计盈亏。房间快照的 `departed` 保留离桌成员（包括移除的陪练，旧快照仅存真人）。同一账号重返使用原玩家 ID 并从离桌列表移除。离桌旁观者的外围押注按 ID 退款或分账。
+
+9. 房主命令 `settleAfterHand` 以 `hand` 校验当前手，`enabled` 开关通过 `Snapshot.settleAfterHand` 广播。开启时保持本手原计时，阻止自动和手动发下一手。关闭、返回等候室或服务重启后解除，累计盈亏不清零。单人练习复用同一命令。总表使用实时盈亏同源数据，不受最近 20 手限制。
+
 日志不记票据和私牌。排查联机、结算、状态复现与模拟对局入口见[调试入口与模拟对局](#调试入口与模拟对局)。
 
 客户端确认入房后掉线，服务端为其保留 90 秒的重连机会。如果在确认前掉线，Colyseus 可能拒绝保留座位。[房间](../apps/server/src/room.ts)立即处理该拒绝，由框架回调 `onLeave` 清理单个座位。正常重连超时和同账号替换旧连接无需报错。
@@ -68,6 +72,8 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 | 陪练与博弈性模拟 | `pnpm test:playability`、[bot-simulation.ts](../tests/bot-simulation.ts)、[skill-simulation.ts](../tests/skill-simulation.ts)、[super-play-cli.ts](../scripts/super-play-cli.ts) | 支持 `MODE`、`SEATS`、`HANDS`、`SKILL_HANDS`、`SEED`、`STYLE`、`STACK`、`FAST`、`WILD`、`NO_REBUY`、`WORKERS`、`JSON=1`；覆盖普通模式、极端打法反制与 24 小丑超级模式（含每 3 手牌桌异象、单人淘汰制 `NO_REBUY=1` 与交互式实玩 CLI，支持 `Table.setForcedSuperEvent` 定点复现全部 8 种异象），详见[博弈性指标与测试](#博弈性指标与测试) |
 | 多房联机模拟 | `ROOMS=24 ROUNDS=5 pnpm test:rooms`（[rooms-load.ts](../tests/rooms-load.ts)）、[test-token.ts](../tests/test-token.ts) | 启动隔离服务端与多路 Colyseus 客户端模拟并发开房、多手对局、断线重连与战绩归档。测试桌关闭自动开局，等所有桌完成后由脚本统一开始下一手。 |
 | 浏览器 E2E 与视觉预览 | `pnpm test:e2e`（[fixtures.ts](../tests/fixtures.ts)）、`node scripts/preview.mjs`、`node design/card-effects/capture.mjs` | 全程静音驱动真实浏览器模拟单人/多人联机对局，或批量输出多尺寸牌桌与牌型特效预览到 `.local/previews/` |
+| 牌桌悬浮框与离桌盈亏 | `pnpm exec playwright test -g "floating tools|live standings"`（[browser.spec.ts](../tests/browser.spec.ts)） | 隔离服务双人桌手动发牌，复现轮次切换、跨手复盘、聊天草稿、本人弃牌、离桌再重返 |
+| 本局结算 | `pnpm exec playwright test -g "settlement after hand"`（[browser.spec.ts](../tests/browser.spec.ts)） | 双人自动发牌桌，预约、撤销、弃牌结束本手、全桌查看与继续 |
 
 ## 验收
 
@@ -79,6 +85,8 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 | 调试与模拟入口 | 凡新增或改动玩法、规则、技能、模式、结算或稀有 UI 状态，按[调试入口与模拟对局](#调试入口与模拟对局)核对是否已留出可复现的调试与模拟对局入口并登记到文档；确认 `pnpm build` 产出的生产版本不暴露调试面板或测试注入能力，且使用该入口完成端到端或模拟实测 |
 | 横屏限制 | 构建后运行 `pnpm exec playwright test -g "landscape only"`。手机竖屏打开默认自动旋转为横屏，不显示竖屏提示；旋转状态下点击输入框弹出与系统键盘同向的原生输入栏并实时同步；横竖屏反复旋转后牌桌和牌面完整保留 |
 | 引擎、协议、账号或网络 | `pnpm test`，仅引擎可用 `pnpm exec vitest run packages/poker-engine` |
+| 本手后结算 | `pnpm exec vitest run packages/poker-engine/src/table.test.ts -t "room settlement"`，构建后跑 `pnpm exec playwright test -g "settlement after hand"`，检查房主权限、过期命令、最后一手计入总表、暂停及恢复发牌 |
+| 右上角工具与房间盈亏 | 构建后跑 `pnpm exec playwright test -g "floating tools|live standings|home and hand guide|avatar throws"`，核对悬浮框和操作区并存、换手不打断回看、弃牌手牌原色、已离桌记录和重返去重 |
 | 断线与进程异常 | `pnpm exec vitest run apps/server/src tests/network.test.ts` 验证入房确认前断线、正常重连、座位替换和隔离子进程的崩溃日志。生产服不注入故障。 |
 | 房间快照与重启 | `pnpm exec vitest run tests/room-recovery.test.ts apps/server/src packages/poker-engine/src/checkpoint.test.ts` 使用本机随机端口、独立进程与临时 SQLite 验证强制退出、正常关服、原房号恢复、身份校验、筹码守恒、跨手状态、过期和战绩幂等。 |
 | 页面或素材 | `pnpm build` 后运行相关 `pnpm exec playwright test -g "用例名"`。增删静态资源时检查 `apps/client/dist/art/` 并跑 `-g "cached practice"`；凡改动影响牌桌可见画面，必须在最终构建后按[更新实机图](../DESIGN.md#更新实机图)重拍并替换 `docs/screenshots/table.png`，同时更新受影响的文档 |

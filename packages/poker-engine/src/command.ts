@@ -40,6 +40,12 @@ export function execute(
     t.showHand(p)
     return
   }
+  if (cmd.op === 'settleAfterHand') {
+    ensure(owner === p.seat && p.online && !p.left && t.players.includes(p), '仅房主可以操作')
+    ensure(cmd.hand === t.hand && t.phase !== 'waiting' && t.phase !== 'draft', '牌局已更新')
+    t.settleAfterHand = cmd.enabled
+    return
+  }
   if (cmd.op === 'peekBoard') {
     ensure(cmd.hand === t.hand, '牌局已更新')
     t.peekBoard(p, cmd.slot)

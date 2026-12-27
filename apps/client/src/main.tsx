@@ -8,6 +8,7 @@ import {
   LogOut,
   Armchair,
   Coffee,
+  Flag,
   Signal,
   ScrollText,
   TriangleAlert,
@@ -126,6 +127,7 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
   const [afterSettings, remember]=useState<HomePage>()
   const [readChatId, setReadChatId] = useState(0)
   const [effectLogOpen, setEffectLogOpen] = useState(false)
+  const [summaryDismissed, dismissSummary] = useState(false)
   const net = usePoker(notify, session, logout, profile)
   const ch = useChallenge(profile, notify)
   const isChallengeTable = Boolean(ch.view)
@@ -136,8 +138,17 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
   const activePending = isChallengeTable ? emptyPending : net.pending
   const self = v?.players.find((p) => p.seat === v.me)
   const close = () => open(undefined)
+  const toolOpen = page === 'history' || page === 'chat' || page === 'rules'
+  const showEffects = effectLogOpen && !toolOpen
+  const toggleTool = (tool: 'history' | 'chat' | 'rules') => open(page === tool ? undefined : tool)
   const openRebuy = () => open('rebuy')
   const playing = v && v.phase !== 'waiting' && v.phase !== 'draft'
+  const finalHand = !!v?.settleAfterHand
+  const summary = finalHand && v?.phase === 'result'
+  const settleLabel = summary ? '查看结算' : finalHand ? '取消结算' : '结算'
+  useEffect(() => {
+    if (!summary) dismissSummary(false)
+  }, [summary, v?.code, v?.sessionKey])
   const latestChatId = v?.chat.at(-1)?.id ?? 0
   const unreadChat = v && page !== 'chat'
     ? v.chat.filter((m) => m.id > readChatId && m.playerId !== self?.id).length
@@ -175,7 +186,7 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
   }, [inRoom, playing, feltRank, setRoom])
   useEffect(() => {
     if (v?.actor === v?.me && v) {
-      open((p) => (p === 'history' || p === 'chat' || p === 'rules' || p === 'rebuy' ? undefined : p))
+      open((p) => (p === 'rebuy' ? undefined : p))
     }
   }, [v?.actor, v?.turn])
   return (
@@ -204,8 +215,10 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
               coach={isChallengeTable ? undefined : net.coach}
               challengeOps={isChallengeTable ? ch.ops : undefined}
               challengeDeck={isChallengeTable ? ch.run?.deck : undefined}
-              effectLogOpen={effectLogOpen}
+              effectLogOpen={showEffects}
               onCloseEffectLog={() => setEffectLogOpen(false)}
+              summaryDismissed={summaryDismissed}
+              onCloseSummary={() => dismissSummary(true)}
               onMusicChange={setHandMusic}
               onRankChange={setFeltRank}
             />
@@ -228,6 +241,21 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
                   if (!self?.away && self?.status === 'playing' && v.phase !== 'result') open('away')
                   else activeSend({ op: 'sitOut', away: !self?.away })
                 }} />
+            )}
+            {playing && !isChallengeTable && (v.host === v.me || finalHand) && (
+              <button type="button"
+                className={'block settlement-tool ' + (finalHand ? 'orange' : 'slate')}
+                aria-label={v.host !== v.me && !summary ? '本手后结算' : settleLabel}
+                title={summary ? '查看结算' : finalHand ? (v.host === v.me ? '取消结算' : '本手后结算') : '本手结束后结算'}
+                disabled={!summary && (v.host !== v.me || activePending.has('room'))}
+                data-pending={activePending.is('room', 'settleAfterHand') || undefined}
+                onClick={() => {
+                  if (summary) dismissSummary(false)
+                  else activeSend({ op: 'settleAfterHand', hand: v.hand, enabled: !finalHand })
+                }}>
+                <Flag aria-hidden="true" />
+                <span>{v.host !== v.me && !summary ? '本手后结算' : settleLabel}</span>
+              </button>
             )}
             {playing && <Code code={v.code} challenge={isChallengeTable} superMode={isSuperTable} />}
           </div>
@@ -306,17 +334,20 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
         {playing && (
           <Tool
             label="触发日志"
-            title={effectLogOpen ? '收起技能与道具触发日志' : '展开技能与道具触发日志'}
+            title={showEffects ? '收起技能与道具触发日志' : '展开技能与道具触发日志'}
             icon={ClipboardList}
-            extra={effectLogOpen ? 'purple' : ''}
-            pressed={effectLogOpen}
-            action={() => setEffectLogOpen((wasOpen) => !wasOpen)}
+            extra={showEffects ? 'purple' : ''}
+            pressed={showEffects}
+            action={() => {
+              if (toolOpen) close()
+              setEffectLogOpen(!showEffects)
+            }}
           />
         )}
         {v && !v.draft && <EmoteTool v={v} send={activeSend} />}
-        {v && <ChatHistoryTool unread={unreadChat} open={() => { setReadChatId(latestChatId); open('chat') }} />}
-        {v && <Tool title="牌局记录" icon={LogIcon} action={() => open('history')} />}
-        <Tool title="牌型速查" icon={BookOpen} action={() => open('rules')} />
+        {v && <ChatHistoryTool unread={unreadChat} pressed={page === 'chat'} open={() => toggleTool('chat')} />}
+        {v && <Tool title="牌局记录" icon={LogIcon} pressed={page === 'history'} action={() => toggleTool('history')} />}
+        <Tool title="牌型速查" icon={BookOpen} pressed={page === 'rules'} action={() => toggleTool('rules')} />
         <SettingsTools prefs={prefs} change={change} open={() => open('settings')} />
       </nav>
       {!v && !inChallengeHub && (
@@ -429,7 +460,7 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
           <div className={'toast' + (playing && !page ? ' at-table' : '')} role="alert">
             {notice}
           </div>,
-          page ? (document.querySelector('dialog[open]') ?? document.body) : document.body,
+          document.querySelector('dialog:modal') ?? document.body,
         )}
       {debug && <Diagnostics net={net} challengeDebug={ch.debugApi} />}
     </>
