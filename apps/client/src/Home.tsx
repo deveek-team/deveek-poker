@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { Check, ChevronDown, ChevronRight, LogOut, DoorOpen, Pencil, Plus, Minus, ArrowRight, Swords, Trophy, Undo2, RefreshCw, Wrench } from 'lucide-react'
 import { gsap } from 'gsap'
 import { DEFAULT_RULES, MAX_SEATS, NEXT_HAND_SECONDS, SEVEN_TWO_BOUNTIES, ProfileSchema, type Rules, type Profile } from '@deveek/protocol'
@@ -197,6 +197,7 @@ function SeatCount({
 }
 
 type RoomType = 'solo' | 'online'
+const SOLO_SEATS = 4
 
 function Choices<K extends number | string>({
   label,
@@ -255,40 +256,18 @@ export function HomeDialog({
   openServerSettings?: () => void
 }) {
   const hasServer = Boolean(endpoint())
-  const initialRoomType: RoomType = !hasServer || net.offline ? 'solo' : 'online'
   const [me, setMe] = useState(profile)
-  const [roomType, setRoomType] = useState<RoomType>(initialRoomType)
-  const [touchedRoomType, setTouchedRoomType] = useState(false)
+  const [roomType, setRoomType] = useState<RoomType>('solo')
   const [touchedLimit, setTouchedLimit] = useState(false)
-  const [touchedStack, setTouchedStack] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
-  const [rules, setRules] = useState<Rules>(() => ({
-    ...DEFAULT_RULES,
-    limit: initialRoomType === 'solo' ? 4 : DEFAULT_RULES.limit,
-    stack: initialRoomType === 'solo' ? 2000 : DEFAULT_RULES.stack,
-  }))
+  const [rules, setRules] = useState<Rules>(() => ({ ...DEFAULT_RULES, limit: SOLO_SEATS }))
   const [code, setCode] = useState(initialCode)
 
-  useEffect(() => {
-    if (page !== 'create' || touchedRoomType) return
-    if (net.offline && roomType === 'online') {
-      setRoomType('solo')
-      setRules((prev) => ({
-        ...prev,
-        limit: touchedLimit ? prev.limit : 4,
-        stack: touchedStack ? prev.stack : 2000,
-      }))
-    }
-  }, [page, net.offline, roomType, touchedRoomType, touchedLimit, touchedStack])
-
   function selectRoomType(next: RoomType) {
-    setTouchedRoomType(true)
     setRoomType(next)
-    setRules((prev) => ({
-      ...prev,
-      limit: touchedLimit ? prev.limit : next === 'solo' ? 4 : DEFAULT_RULES.limit,
-      stack: touchedStack ? prev.stack : next === 'solo' ? 2000 : DEFAULT_RULES.stack,
-    }))
+    if (!touchedLimit) {
+      setRules((prev) => ({ ...prev, limit: next === 'solo' ? SOLO_SEATS : DEFAULT_RULES.limit }))
+    }
   }
 
   const valid = ProfileSchema.safeParse(me)
@@ -407,10 +386,7 @@ export function HomeDialog({
                   label="起始筹码"
                   value={rules.stack}
                   options={[1000, 2000, 5000, 10000]}
-                  onSelect={(stack) => {
-                    setTouchedStack(true)
-                    setRules({ ...rules, stack })
-                  }}
+                  onSelect={(stack) => setRules({ ...rules, stack })}
                   format={fmt}
                 />
                 <Choices

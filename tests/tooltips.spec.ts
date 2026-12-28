@@ -271,6 +271,7 @@ test.describe('instant hover tooltips and concept cards in Challenge Mode and Sk
 
     // 1. Create Room dialog -> hover "超级模式" shows super mode concept tooltip
     await btn(page, '创建房间').click()
+    await btn(page, '联机模式').click()
     await btn(page, '超级模式').hover()
     await assertTooltipInsideViewport(tip)
     await expect(tip).toContainText('超级模式（24 小丑 + 牌桌异象）')

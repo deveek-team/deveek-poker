@@ -73,7 +73,7 @@ export function openPractice(
 ) {
   const mode: NonNullable<Rules['mode']> = options.mode === 'skills' ? 'skills' : 'classic'
   const wildEvents = options.wildEvents ?? DEFAULT_RULES.wildEvents
-  const stack = options.stack ?? 2000
+  const stack = options.stack ?? DEFAULT_RULES.stack
   const big = options.big ?? DEFAULT_RULES.big
   const seconds = options.seconds ?? DEFAULT_RULES.seconds
   const sevenTwoBounty = options.sevenTwoBounty ?? DEFAULT_RULES.sevenTwoBounty

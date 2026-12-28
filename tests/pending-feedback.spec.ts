@@ -9,6 +9,7 @@ async function createRoom(page: Page) {
   await page.goto('/')
   await login(page)
   await button(page, '创建房间').click()
+  await button(page, '联机模式').click()
   await dialog(page).getByRole('button', { name: '创建房间' }).click()
   await expect(button(page, '添加陪练')).toBeVisible()
   return await page.locator('.room-heading b').innerText()

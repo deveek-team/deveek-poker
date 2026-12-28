@@ -30,6 +30,7 @@ try {
   await page.setViewportSize({ width: 1280, height: 800 })
   await button('创建房间').click()
   await snap('create', 1280, 800)
+  await button('联机模式').click()
   await page.locator('dialog').getByRole('button', { name: '创建房间' }).click()
   await button('添加陪练').waitFor()
   for (let i = 0; i < 7; i++) await button('添加陪练').click()

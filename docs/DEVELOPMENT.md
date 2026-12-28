@@ -34,7 +34,7 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 
 1. [客户端](../apps/client/src/network.ts)提交手数、轮次和动作。[协议](../packages/protocol/src/index.ts)定义命令、规则、技能与快照。
 2. [联机房间](../apps/server/src/room.ts)从连接识别玩家，管理计时、重连、补码审批与[陪练主动社交](../packages/poker-engine/src/bot-social.ts)调度（道具反击、全下/结算/河杀/7-2 领赏、看牌回应与淘汰陪练外围对赌）。每手结算和补领 7-2 赏金时通过 `saveRoom` 同步更新战绩与[房间快照](#房间快照)。
-3. [牌桌引擎](../packages/poker-engine/src/index.ts)推进牌局（含联机鱿鱼游戏跨手堆叠/落单结算/补码优先还债、淘汰外围彩池分账，以及单人练习 `noRebuy` 禁补码淘汰与跨手自动移出淘汰陪练座位并归档至 `eliminatedPlayers`、同步写入 `Table.logEffect()` 触发日志的规则），[牌力计算](../packages/poker-engine/src/cards.ts)参与结算，[胜率与高光](../packages/poker-engine/src/equity.ts)在全下跑马和摊牌时计算逐街胜率、转牌逆转张数以及河杀/冤家牌判定。[陪练](../packages/poker-engine/src/bots.ts)按自己的视角结合[求解器](../packages/poker-engine/src/bot-strategy.ts)、[翻前 GTO](../packages/poker-engine/src/gto-preflop.ts)、鱿鱼危险态意识和[24 小丑风格](../packages/poker-engine/src/bot-styles.ts)决策。[本地练习](../apps/client/src/practice.ts)以 `noRebuy: true` 复用引擎、命令与[陪练主动社交](../packages/poker-engine/src/bot-social.ts)，由统一的「创建房间 → 单人模式」入口启动（离线或未配服务时自动默认单人模式），支持自定义起始筹码、盲注、行动时间与发牌间隔、普通模式与超级模式（含开局三选一小丑 30 秒倒计时与超时自动选牌、每 3 手牌桌异象与全部 24 项技能），判定清台胜利与筹码归零失败并支持按当前模式、筹码、盲注与初始人数一键重新随机抽陪练重开；普通模式下通过独立 Web Worker 调用[GTO 建议](../packages/poker-engine/src/gto.ts)（仅读取玩家可见状态，查看时暂停本地倒计时），超级模式关闭 GTO 建议。
+3. [牌桌引擎](../packages/poker-engine/src/index.ts)推进牌局（含联机鱿鱼游戏跨手堆叠/落单结算/补码优先还债、淘汰外围彩池分账，以及单人练习 `noRebuy` 禁补码淘汰与跨手自动移出淘汰陪练座位并归档至 `eliminatedPlayers`、同步写入 `Table.logEffect()` 触发日志的规则），[牌力计算](../packages/poker-engine/src/cards.ts)参与结算，[胜率与高光](../packages/poker-engine/src/equity.ts)在全下跑马和摊牌时计算逐街胜率、转牌逆转张数以及河杀/冤家牌判定。[陪练](../packages/poker-engine/src/bots.ts)按自己的视角结合[求解器](../packages/poker-engine/src/bot-strategy.ts)、[翻前 GTO](../packages/poker-engine/src/gto-preflop.ts)、鱿鱼危险态意识和[24 小丑风格](../packages/poker-engine/src/bot-styles.ts)决策。[本地练习](../apps/client/src/practice.ts)以 `noRebuy: true` 复用引擎、命令与[陪练主动社交](../packages/poker-engine/src/bot-social.ts)，由「创建房间」默认选中的「单人模式」启动，与联机模式共用 `DEFAULT_RULES.stack`（1,000），支持自定义起始筹码、盲注、行动时间与发牌间隔、普通模式与超级模式（含开局三选一小丑 30 秒倒计时与超时自动选牌、每 3 手牌桌异象与全部 24 项技能），判定清台胜利与筹码归零失败并支持按当前模式、筹码、盲注与初始人数一键重新随机抽陪练重开；普通模式下通过独立 Web Worker 调用[GTO 建议](../packages/poker-engine/src/gto.ts)（仅读取玩家可见状态，查看时暂停本地倒计时），超级模式关闭 GTO 建议。
 4. 按座位分别调用 `Table.view(seat)`。每手由引擎随机选定一种原位开牌风格 `revealStyle` 下发全桌。对手牌桌牌位仅在标准德州完整两张亮牌场景下翻开（主动「亮牌」、摊牌，以及淘汰出局后直接点击对手暗牌获对方「同意」或免审批触发「总是」翻开的私密观牌）；点看桌上未开公共牌（`peekBoard`）按真实切牌顺序仅向本人私密下发 1 秒（若 1 秒内恰好自动翻牌则保持正面转正）。引擎严格强制单手看牌（他人手牌或未开公共牌）与外围对赌双向互斥；牌堆、私密提示、他人看牌请求与未获授权的底牌或未开公共牌不得泄露给其他座位。
 5. **统一特殊效果日志流（`Table.logEffect` → `Snapshot.effectLog`）**。现阶段一刀切：全模式所有特殊效果暂不做额外牌桌动画、底部 `.joker-feedback` 横幅或技能翻亮对手单张牌/透视翻牌支持，所有新开发或改动的特殊效果（小丑主被动技能、老千道具、秘技护符与规则篡改、Boss 机制、环境词条、镀金牌结算、倍率汇总、7-2 赏金、鱿鱼币/结算/还债、外围对赌、河杀/冤家高光等）**必须全部经由 `Table.logEffect()` 写入统一日志板**（联机压缩快照通过 `effectLogDelta` 增量下发），且仅记录特殊效果，不记录常规下注流水。涉及私密窥牌/换牌的条目必须使用 `bySeat` 写入按座位私密内容，由 `Table.view(seat)` 自动投影，确保超级模式中每位玩家只能看到自己有权看到的那部分日志内容。客户端由[触发日志板](../apps/client/src/EffectLogPanel.tsx)以顺时滚动流渲染（最新条目追加在最底部并默认自动置底，上翻时浮出「回到底部 / 新日志」提示，支持拖动左/底边及左下角自由缩放与恢复默认），全模式牌桌右上角均可点「触发日志」开关，默认**在肉鸽爬塔与超级模式自动点开，其余模式默认收起**。
 6. [下注显示](../apps/client/src/Wagers.tsx)用 `bet` 表示本轮投入，`invested` 表示整手投入，`chips` 表示余额。`last` 只显示动作。[加注](../apps/client/src/Actions.tsx)传本轮目标总额。
@@ -104,7 +104,7 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 
 #### 指标定义与目标区间
 
-**1. 普通模式常规博弈**（覆盖 4 / 6 / 8 人桌；每 50 手换桌，桌内保留筹码与公开行动记忆；同时测单人练习默认 `100 BB`「1 名内置 GTO 玩家 + 陪练」与联机默认 `50 BB`「全陪练」）
+**1. 普通模式常规博弈**（覆盖 4 / 6 / 8 人桌；每 50 手换桌，桌内保留筹码与公开行动记忆；对照 `100 BB`「1 名内置 GTO 玩家 + 陪练」与 `50 BB`「全陪练」，单人和联机开房均默认 `50 BB`）
 
 | 维度 | 指标 | 统计口径 | 目标区间 | 异常信号（FAIL） |
 | --- | --- | --- | --- | --- |
@@ -170,6 +170,8 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 ## 发布
 
 ### 发布前检查
+
+对 Agent 说「准备发版」或调用 [`$prepare-release`](../.agents/skills/prepare-release/SKILL.md)，默认递增补丁号，也可说「准备发版到 1.1.0」指定目标版本。Agent 会先提交当前分支的工作区改动，确认干净后升版并撰写日志，验证通过后单独提交发版并直接推送当前分支。
 
 日常开发、修复和本地构建默认不改版本号，也不改更新日志。**每次上线前，必须同时递增游戏版本号并编写对应的更新日志。**
 

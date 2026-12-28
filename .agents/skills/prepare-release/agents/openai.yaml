@@ -1,0 +1,4 @@
+interface:
+  display_name: "Lulu Poker 准备发版"
+  short_description: "提交当前分支改动，同步版本并编写更新日志，验证后单独提交发版并推送"
+  default_prompt: "使用 $prepare-release 准备发版，提交当前分支全部改动，升版并编写更新日志，验证通过后单独提交发版并推送当前分支。"

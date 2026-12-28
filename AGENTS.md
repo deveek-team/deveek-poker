@@ -10,6 +10,7 @@
 | 协议、牌局、联机或存储 | [开发指南 · 数据流](docs/DEVELOPMENT.md#数据流) |
 | 本地部署、测试或重启服务 | [开发指南 · 固定端口与重新部署](docs/DEVELOPMENT.md#固定端口与重新部署) |
 | 调试入口、状态复现或模拟对局 | [开发指南 · 调试入口与模拟对局](docs/DEVELOPMENT.md#调试入口与模拟对局) |
+| 用户要求「准备发版」「发个新版本」等实际发版操作 | 加载并执行 [prepare-release](.agents/skills/prepare-release/SKILL.md)，默认包含推送当前分支。仅咨询、预览或维护技能时不执行发版 |
 | 构建、部署或打包 | [开发指南 · 发布](docs/DEVELOPMENT.md#发布) |
 
 ## 每次改动都要遵守

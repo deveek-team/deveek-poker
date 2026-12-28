@@ -11,7 +11,11 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 const dialog = (page: Page) => page.getByRole('dialog')
 async function openSoloDialog(page: Page) {
   await button(page, '创建房间').click()
-  await dialog(page).getByRole('button', { name: '单人模式', exact: true }).click()
+  await expect(button(page, '单人模式')).toHaveAttribute('aria-pressed', 'true')
+}
+async function openOnlineDialog(page: Page) {
+  await button(page, '创建房间').click()
+  await button(page, '联机模式').click()
 }
 async function startPractice(page: Page) {
   await openSoloDialog(page)
@@ -20,7 +24,7 @@ async function startPractice(page: Page) {
 async function create(page: Page, stack?: string) {
   await page.goto('/')
   await login(page)
-  await button(page, '创建房间').click()
+  await openOnlineDialog(page)
   if (stack) await button(page, stack).click()
   await dialog(page).getByRole('button', { name: '创建房间' }).click()
   await expect(button(page, '添加陪练')).toBeVisible()
@@ -384,7 +388,6 @@ test('landscape only on mobile web rotates portrait by default, supports upright
     await expect(game.getByLabel('房间号')).toHaveValue('123456')
     await tapRotated(game.getByRole('button', { name: '关闭', exact: true }))
     await tapRotated(game.getByRole('button', { name: '创建房间', exact: true }))
-    await tapRotated(game.getByRole('button', { name: '单人模式', exact: true }))
     await tapRotated(game.getByRole('button', { name: '开始游戏', exact: true }))
     await expect(game.locator('.game')).toBeVisible()
     await expect(game.locator('.inhand .face')).toHaveCount(2)
@@ -848,14 +851,14 @@ test('practice mode disallows rebuy, removes busted bots from seats on next hand
 
   // Practice mode has NO rebuy button on player's balance.
   await expect(button(page, '补充筹码')).toHaveCount(0)
-  await expect(page.locator('.my-profile .balance')).toHaveText('2,000')
+  await expect(page.locator('.my-profile .balance')).toHaveText('1,000')
   await expect(page.locator('.seat')).toHaveCount(2)
   await expect(page.locator('.seat .opp-backs')).toHaveCount(2)
 
   // Hand 1: Hero shoves all-in with AA -> Bot1 (KK) calls and busts; Bot2 (72o) folds.
   await button(page, '加注').click()
   await button(page, '全下').click()
-  await button(page, '全下 2,000').click()
+  await button(page, '全下 1,000').click()
 
   await expect(page.locator('.table-callout[data-kind="eliminated"]')).toContainText('淘汰出局', { timeout: 8000 })
   await expect(page.locator('.table-callout[data-kind="eliminated"]')).toContainText('离桌 · 剩余 1 位陪练')
@@ -905,7 +908,7 @@ test('8-player practice removes busted bot to shrink 8->7 seats and 3-player ful
   await expect(button(page, '加注')).toBeEnabled({ timeout: 15000 })
   await button(page, '加注').click()
   await button(page, '全下').click()
-  await button(page, '全下 2,000').click()
+  await button(page, '全下 1,000').click()
 
   await expect(page.locator('.table-callout[data-kind="eliminated"]')).toContainText('离桌 · 剩余 6 位陪练', { timeout: 10000 })
   await expect(page.locator('.seat.eliminated')).toHaveCount(1)
@@ -973,7 +976,7 @@ test('8-player practice removes busted bot to shrink 8->7 seats and 3-player ful
   // Hand 1: shove AA, Bot1 busts, Bot2 survives.
   await button(page, '加注').click()
   await button(page, '全下').click()
-  await button(page, '全下 2,000').click()
+  await button(page, '全下 1,000').click()
   await expect(page.locator('.table-callout[data-kind="eliminated"]')).toContainText('剩余 1 位陪练', { timeout: 8000 })
 
   // Hand 2: Bot1 has left the table -> only 1 opponent seat (heads-up)!
@@ -998,7 +1001,7 @@ test('8-player practice removes busted bot to shrink 8->7 seats and 3-player ful
   await expect(overlay).toBeVisible({ timeout: 14000 })
   await expect(overlay).toContainText('清台胜利！')
   await expect(overlay).toContainText('你赢光了全部 2 位陪练的筹码')
-  await expect(overlay).toContainText('6,000')
+  await expect(overlay).toContainText('3,000')
   await expect(overlay).toContainText('2 位')
   await expect(overlay.locator('.outcome-defeated .outcome-rival')).toHaveCount(2)
 
@@ -1011,7 +1014,7 @@ test('8-player practice removes busted bot to shrink 8->7 seats and 3-player ful
 
 test('practice victory celebration triggers after winning all bots chips and restarts with fresh random bots', async ({ page }) => {
   // 2-player practice: order from dealer (hero seat 0) is [bot, hero].
-  // Bot gets Ks Kd, Hero gets As Ah -> Hero shoves all-in, Bot calls and loses all 2,000 chips -> Victory!
+  // Bot gets Ks Kd, Hero gets As Ah -> Hero shoves all-in, Bot calls and loses all 1,000 chips -> Victory!
   await setPracticeDeck(page, ['Ks', 'As', 'Kd', 'Ah', '5c', '2d', '8c', '9h', '6c', '4s', '3c', 'Td'])
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -1027,7 +1030,7 @@ test('practice victory celebration triggers after winning all bots chips and res
 
   await button(page, '加注').click()
   await button(page, '全下').click()
-  await button(page, '全下 2,000').click()
+  await button(page, '全下 1,000').click()
 
   // During all-in runout, victory overlay and restart button must NOT spoil the result early!
   await page.locator('.game[data-settling]').waitFor({ state: 'visible' })
@@ -1039,7 +1042,7 @@ test('practice victory celebration triggers after winning all bots chips and res
   await expect(overlay).toBeVisible({ timeout: 14000 })
   await expect(page.locator('.felt')).toHaveAttribute('data-rank', '9')
   await expect(overlay).toContainText('清台胜利！')
-  await expect(overlay).toContainText('4,000')
+  await expect(overlay).toContainText('2,000')
   await expect(overlay).toContainText('1 位')
 
   // Verify the victory card fits cleanly inside desktop and compact phone landscape viewports.
@@ -1070,8 +1073,8 @@ test('practice victory celebration triggers after winning all bots chips and res
   await button(page, '重开一局').click()
   await expect(page.locator('.game')).toHaveAttribute('data-hand', '1')
   await expect(page.locator('.seat .player-name')).toHaveText('薄荷汽水')
-  await expect(page.locator('.my-profile .balance')).toHaveText('1,990')
-  await expect(page.locator('.seat .balance')).toHaveText('1,980')
+  await expect(page.locator('.my-profile .balance')).toHaveText('990')
+  await expect(page.locator('.seat .balance')).toHaveText('980')
 })
 
 test('practice defeat shows loss overlay without rebuy, returns home with manual rejoin, and supports random restart', async ({ page }) => {
@@ -1086,7 +1089,7 @@ test('practice defeat shows loss overlay without rebuy, returns home with manual
   await button(page, '开始游戏').click()
   await button(page, '加注').click()
   await button(page, '全下').click()
-  await button(page, '全下 2,000').click()
+  await button(page, '全下 1,000').click()
 
   // Defeat overlay appears with no rebuy option.
   const defeat = page.locator('.practice-outcome.is-defeat')
@@ -1142,7 +1145,7 @@ test('busted all-in hides defeat overlay during runout and restarts cleanly on �
   await button(page, '开始游戏').click()
   await button(page, '加注').click()
   await button(page, '全下').click()
-  await button(page, '全下 2,000').click()
+  await button(page, '全下 1,000').click()
   await page.locator('.game[data-settling]').waitFor({ state: 'visible' })
   await expect(page.locator('.actions.waiting')).toHaveText('已全下')
   await expect(page.locator('.practice-outcome')).toHaveCount(0)
@@ -1156,7 +1159,7 @@ test('busted all-in hides defeat overlay during runout and restarts cleanly on �
   await expect(defeat).toHaveCount(0)
   await expect(page.locator('.game')).toHaveAttribute('data-hand', '1')
   await expect(page.locator('.seat .player-name')).toHaveText('薄荷汽水')
-  await expect(page.locator('.my-profile .balance')).toHaveText('1,990')
+  await expect(page.locator('.my-profile .balance')).toHaveText('990')
 })
 
 test('practice session, settings and keyboard dismissal', async ({ page }) => {
@@ -1746,8 +1749,8 @@ test('cached practice starts offline, settles and accepts a second hand',async({
   if(browserName==='chromium')await context.setOffline(true)
   try{
     await page.reload({waitUntil:'domcontentloaded'})
-    await button(page, '创建房间').click()
-    await expect(dialog(page).getByRole('button', { name: '单人模式', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await openSoloDialog(page)
+    await expect(button(page, '1,000')).toHaveAttribute('aria-pressed', 'true')
     await dialog(page).getByRole('button', { name: '开始游戏', exact: true }).click()
     await expect(page.locator('.inhand .card')).toHaveCount(2)
     await button(page,'弃牌').click()
@@ -1800,7 +1803,7 @@ test('a separately hosted client can use the server configured in settings', asy
   await Promise.all([page.waitForEvent('load'), button(page, '保存地址').click()])
   await login(page)
   await expect(page.getByText('已连接', { exact: true })).toBeVisible()
-  await button(page, '创建房间').click()
+  await openOnlineDialog(page)
   await dialog(page).getByRole('button', { name: '创建房间' }).click()
   await expect(page.locator('.room-heading b')).toHaveText(/^\d{6}$/)
 })
@@ -1879,7 +1882,7 @@ test('skill room drafts private choices before dealing and keeps selections for 
     await button(page, '红蓝戏法').click()
     await login(page, 'test_8924')
     await expect(page.locator('.profile img')).toHaveAttribute('src', '/art/scarlet.png')
-    await button(page, '创建房间').click()
+    await openOnlineDialog(page)
     await button(page, '超级模式').click()
     await button(page, '高级功能').click()
     await expect(button(page, '3 秒')).toHaveAttribute('aria-pressed', 'true')
@@ -2369,7 +2372,7 @@ test('practice GTO advisor shows preflop and postflop advice, pauses timer, and 
   await page.setViewportSize({ width: 1440, height: 900 })
   await button(page, '离开房间').click()
   await button(page, '离开').click()
-  await button(page, '创建房间').click()
+  await openOnlineDialog(page)
   await dialog(page).getByRole('button', { name: '创建房间' }).click()
   await button(page, '添加陪练').click()
   await button(page, '开始游戏').click()
@@ -2408,7 +2411,7 @@ test('direct board-card peek, 7-2 bounty claim, and cross-hand auras render clea
   // Hero holds 7s 2d -> raise huge to force bot fold with 83o.
   await button(page, '加注').click()
   await button(page, '全下').click()
-  await button(page, '全下 2,000').click()
+  await button(page, '全下 1,000').click()
 
   // Wait for fold settlement -> 亮 7-2 领赏 visible, old 偷看余牌 button gone, unrevealed cards directly clickable!
   const claimBtn = page.getByRole('button', { name: '亮 7-2 领赏' })
@@ -2668,7 +2671,7 @@ test('all-in river kill shows live equity updates, dramatic banner, and tilt/cro
 
   await button(page, '加注').click()
   await button(page, '全下').click()
-  await button(page, '全下 2,000').click()
+  await button(page, '全下 1,000').click()
 
   // Bot holds AA and calls all-in -> settling runout starts with live equity badges!
   await page.locator('.game[data-settling]').waitFor({ state: 'visible', timeout: 8000 })
@@ -3118,7 +3121,7 @@ test('practice super mode victory overlay distinguishes mode and restart re-draf
   // Hero shoves preflop with AA; bot calls with KK and busts!
   await button(page, '加注').click()
   await button(page, '全下').click()
-  await button(page, '全下 2,000').click()
+  await button(page, '全下 1,000').click()
 
   const overlay = page.locator('.practice-outcome.is-victory')
   await expect(overlay).toBeVisible({ timeout: 20000 })
@@ -3142,15 +3145,14 @@ test('unified create room dialog toggles solo vs online defaults, collapses adva
   await expect(button(page, '创建房间')).toBeVisible()
   await expect(button(page, '单人练习')).toHaveCount(0)
 
-  // Online default: 联机模式, 8 seats, 1,000 stack, advanced settings collapsed.
-  await button(page, '创建房间').click()
+  // Even when connected, the dialog opens in solo mode.
+  await openSoloDialog(page)
   const dlg = dialog(page)
-  await expect(dlg.getByRole('button', { name: '联机模式', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expect(dlg.getByRole('button', { name: '单人模式', exact: true })).toHaveAttribute('aria-pressed', 'false')
-  await expect(dlg).toContainText('人数上限')
-  await expect(dlg).toContainText('8 人')
-  await expect(dlg.getByRole('button', { name: '1,000', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expect(dlg.getByRole('button', { name: '创建房间', exact: true })).toBeVisible()
+  await expect(button(page, '联机模式')).toHaveAttribute('aria-pressed', 'false')
+  await expect(dlg).toContainText('桌上人数')
+  await expect(dlg).toContainText('4 人')
+  await expect(button(page, '1,000')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(page, '开始游戏')).toBeVisible()
 
   // Advanced settings are collapsed by default with concise summary.
   const advToggle = dlg.getByRole('button', { name: '高级功能', exact: true })
@@ -3159,12 +3161,14 @@ test('unified create room dialog toggles solo vs online defaults, collapses adva
   await expect(dlg.getByRole('button', { name: '60 秒', exact: true })).toHaveCount(0)
   await expect(dlg.getByRole('button', { name: '5 BB', exact: true })).toHaveCount(0)
 
-  // Switching to 单人模式 adopts solo defaults (4 seats, 2,000 stack, 开始游戏).
-  await dlg.getByRole('button', { name: '单人模式', exact: true }).click()
-  await expect(dlg).toContainText('桌上人数')
-  await expect(dlg).toContainText('4 人')
-  await expect(dlg.getByRole('button', { name: '2,000', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expect(dlg.getByRole('button', { name: '开始游戏', exact: true })).toBeVisible()
+  // Both room types start with the same stack.
+  await button(page, '联机模式').click()
+  await expect(dlg).toContainText('人数上限')
+  await expect(dlg).toContainText('8 人')
+  await expect(button(page, '1,000')).toHaveAttribute('aria-pressed', 'true')
+  await expect(dlg.getByRole('button', { name: '创建房间', exact: true })).toBeVisible()
+  await button(page, '单人模式').click()
+  await expect(button(page, '1,000')).toHaveAttribute('aria-pressed', 'true')
 
   // Manual stack choice is preserved when toggling room type back and forth.
   await dlg.getByRole('button', { name: '5,000', exact: true }).click()
