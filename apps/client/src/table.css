@@ -343,9 +343,9 @@
 .player {
   --size: min(8.6cqw, calc(16.5cqh - 34px), 96px);
   --reveal-card: clamp(22px, 2.5cqw, 36px);
-  --cards-tilt-pad: 3px;
-  --reveal-slot: calc(var(--reveal-card) * 2 + var(--cards-tilt-pad) * 2);
-  --cards-gap: 5px;
+  --opp-card-gap: clamp(2px, 0.3cqw, 4px);
+  --reveal-slot: calc(var(--reveal-card) * 2 + var(--opp-card-gap));
+  --cards-gap: 6px;
   position: relative;
   flex-direction: column;
   gap: 11px;
@@ -398,7 +398,6 @@
   justify-content: flex-start;
   flex: 0 0 var(--reveal-slot);
   width: var(--reveal-slot);
-  padding-inline: var(--cards-tilt-pad);
   min-width: 0;
 }
 .east .seat-cards-slot {
@@ -563,7 +562,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 0;
+  gap: var(--opp-card-gap);
   padding: 0;
   min-width: 0;
   flex-shrink: 0;
@@ -579,13 +578,18 @@
   min-width: 0;
   flex-shrink: 0;
 }
-.reveal > :first-child,
-.opp-backs > .opp-mini-back:first-child {
-  rotate: -6deg;
+.seat-cards-slot:is([data-count='3'], [data-count='4'], [data-count='5'], [data-count='6']) :is(.reveal, .opp-backs) {
+  gap: 0;
 }
-.reveal > :nth-child(2),
-.opp-backs > .opp-mini-back:nth-child(2) {
-  rotate: 7deg;
+.seat-cards-slot[data-count='3'] :is(.reveal > .card + .card, .opp-backs > .opp-mini-back + .opp-mini-back) {
+  margin-left: calc(-0.26 * var(--reveal-card));
+}
+.seat-cards-slot:is([data-count='4'], [data-count='5'], [data-count='6']) :is(.reveal > .card + .card, .opp-backs > .opp-mini-back + .opp-mini-back) {
+  margin-left: calc(-0.42 * var(--reveal-card));
+}
+.seat-cards-slot:is([data-count='3'], [data-count='4'], [data-count='5'], [data-count='6'])
+  :is(.reveal > .card + .card .card-paper, .opp-backs > .opp-mini-back + .opp-mini-back .card-back-art) {
+  filter: drop-shadow(-2px 3px 0 rgba(7, 13, 24, 0.44));
 }
 .opp-backs .opp-mini-back {
   border: 0;
@@ -600,12 +604,16 @@
 .game.showdown :is(.board, .hero-seat:not(.folded) .inhand, .reveal) .face:not(.best-card, [data-hand-rank]) {
   filter: brightness(0.75) saturate(0.72);
 }
-/* Expanded hands must keep their left-to-right stacking order through showdown. */
-.game :is(.board, .inhand[data-count='2'], .reveal) .best-card {
+/* Stacked hands must keep their left-to-right stacking order through showdown. */
+.game :is(.board, .inhand:is([data-count='1'], [data-count='2'], [data-count='3']), .reveal:is([data-count='1'], [data-count='2'])) .best-card {
   z-index: 1;
 }
 .game :is(.board, .inhand, .reveal) .best-card .card-paper {
   filter: drop-shadow(0 6px 0 rgba(4, 18, 22, 0.56));
+}
+.game :is(.inhand:has(> :nth-child(4)), .seat-cards-slot:is([data-count='3'], [data-count='4'], [data-count='5'], [data-count='6']) .reveal)
+  > .card + .card.best-card .card-paper {
+  filter: drop-shadow(-2px 6px 0 rgba(4, 18, 22, 0.56));
 }
 .dealer-seal {
   position: absolute;
@@ -1053,19 +1061,29 @@
 }
 .inhand {
   --hand-width: min(23cqh, 25cqw, 176px);
-  gap: 0;
+  gap: calc(var(--hand-width) * 0.04);
   width: var(--hand-width);
   aspect-ratio: 1.54;
   text-shadow: none;
 }
 .inhand .card {
   width: 51%;
-  rotate: -6deg;
   animation: deal 0.475s ease-out;
 }
 .inhand .card + .card {
-  rotate: 7deg;
   animation-duration: 0.625s;
+}
+.inhand:has(> :nth-child(4)) {
+  gap: 0;
+}
+.inhand[data-count='4'] > .card + .card {
+  margin-left: calc(var(--hand-width) * -0.0714);
+}
+.inhand:has(> :nth-child(5)) > .card + .card {
+  margin-left: calc(var(--hand-width) * -0.0918);
+}
+.inhand:has(> :nth-child(4)) > .card + .card .card-paper {
+  filter: drop-shadow(-2px 3px 0 rgba(7, 13, 24, 0.42));
 }
 @keyframes deal {
   from {
@@ -1881,9 +1899,9 @@
   .player,
   .my-profile {
     --size: min(6cqw, 14cqh, 46px);
-    --cards-tilt-pad: 2px;
+    --opp-card-gap: 2px;
     --reveal-card: clamp(14px, calc((var(--size) * 95 / 71 - 19px) / 1.35), 25px);
-    --reveal-slot: calc(var(--reveal-card) * 2 + var(--cards-tilt-pad) * 2);
+    --reveal-slot: calc(var(--reveal-card) * 2 + var(--opp-card-gap));
     flex-direction: column;
     width: min(100%, 122px);
     gap: 4px;
@@ -1919,7 +1937,6 @@
     align-items: flex-start;
     justify-content: center;
     padding-top: 2px;
-    padding-inline: var(--cards-tilt-pad);
   }
   .seat .player-data {
     width: 100%;

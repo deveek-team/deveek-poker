@@ -1099,26 +1099,20 @@ dialog.challenge-build-dialog {
 .game:is([data-mode='challenge'], [data-mode='skills']) .inhand {
   margin-inline: calc(var(--hand-width) * 0.61);
 }
-.game:is([data-mode='challenge'], [data-mode='skills']) .inhand > .card {
-  rotate: none;
-}
-.inhand:has(> :nth-child(3)) > .card + .card {
-  margin-left: -7%;
-}
-.inhand:has(> :nth-child(3)) .card-gild-mark {
-  left: 43%;
+.inhand:has(> :nth-child(4)) .card-gild-mark {
+  left: 41%;
   right: auto;
   top: 0;
   translate: -50% -85%;
 }
-.inhand:has(> :nth-child(3)) .card-tag-mark {
-  left: 43%;
+.inhand:has(> :nth-child(4)) .card-tag-mark {
+  left: 41%;
   bottom: 0;
   translate: -50% 75%;
   white-space: nowrap;
 }
 @container (max-width: 58px) {
-  .inhand:has(> :nth-child(3)) .card-tag-mark {
+  .inhand:has(> :nth-child(4)) .card-tag-mark {
     padding: 0;
     border-width: 1px;
   }
@@ -1136,17 +1130,6 @@ dialog.challenge-build-dialog {
 }
 .board[data-count='7'] > .board-slot {
   width: 13.5%;
-}
-
-/* Boss 3–4 Hole Cards Reveal Fan */
-.reveal[data-count='3'] .card + .card,
-.reveal[data-count='4'] .card + .card {
-  margin-left: -28%;
-}
-.reveal[data-count='3'] > :nth-child(3),
-.reveal[data-count='4'] > :nth-child(3),
-.reveal[data-count='4'] > :nth-child(4) {
-  rotate: 9deg;
 }
 
 .joker-pending-card {

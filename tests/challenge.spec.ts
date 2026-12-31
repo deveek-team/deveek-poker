@@ -268,9 +268,11 @@ test.describe('solo roguelike challenge mode', () => {
           const box = face.getBoundingClientRect()
           const pip = face.querySelector('.card-pip')!.getBoundingClientRect()
           const overlap = i ? faces[i - 1].getBoundingClientRect().right - box.left : 0
-          const top = document.elementFromPoint(box.left + overlap / 2, box.top + box.height / 2)
+          const probeX = overlap > 0 ? box.left + overlap / 2 : box.left + box.width / 2
+          const top = document.elementFromPoint(probeX, box.top + box.height / 2)
           return {
             top: box.top, bottom: box.bottom, width: box.width, overlap,
+            rotate: getComputedStyle(face).rotate,
             rightOnTop: top?.closest('.card') === face,
             pipCenter: pip.left + pip.width / 2 - box.left,
             scale: getComputedStyle(face.querySelector('.card-pip')!).scale,
@@ -279,11 +281,16 @@ test.describe('solo roguelike challenge mode', () => {
         row.forEach((card, i) => {
           expect(card.top).toBe(row[0].top)
           expect(card.bottom).toBe(row[0].bottom)
+          expect(card.rotate).toBe('none')
           expect(card.pipCenter).toBeCloseTo(card.width / 2, 1)
           expect(card.scale).toBe(row[0].scale)
           if (i === 0) return
           expect(card.rightOnTop).toBe(true)
-          expect(card.overlap).toBeGreaterThan(0)
+          if (count <= 3) {
+            expect(card.overlap).toBeLessThan(-1)
+          } else {
+            expect(card.overlap).toBeGreaterThan(0)
+          }
           expect(card.overlap).toBeCloseTo(row[1].overlap, 1)
         })
         // A glyph can have its full bounding box even when painted behind the next card.

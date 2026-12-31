@@ -389,22 +389,13 @@
   to { clip-path: inset(0 0 100% 0); filter: sepia(1) brightness(0.22); }
 }
 
-/* ===== Opponent Hidden Card Fan Cue ===== */
+/* ===== Opponent Hidden Card Row Cue ===== */
 .back-cue {
   position: absolute;
   width: var(--reveal-card);
   aspect-ratio: 40 / 51;
   z-index: 5;
   overflow: visible;
-}
-.seat-cards-slot[data-count='3'] .opp-mini-back + .opp-mini-back {
-  margin-left: calc(-0.5 * var(--reveal-card));
-}
-.seat-cards-slot[data-count='4'] .opp-mini-back + .opp-mini-back {
-  margin-left: calc(-0.67 * var(--reveal-card));
-}
-.seat-cards-slot:is([data-count='3'], [data-count='4']) .opp-mini-back:nth-child(n + 3) {
-  rotate: 10deg;
 }
 
 /* ===== Reduced Motion (.still): Clean Crisp Peak Pixel Frame, Zero Motion ===== */

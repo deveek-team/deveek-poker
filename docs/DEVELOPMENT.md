@@ -117,7 +117,7 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 | 断线与进程异常 | `pnpm exec vitest run apps/server/src tests/network.test.ts` 验证入房确认前断线、正常重连、座位替换和隔离子进程的崩溃日志。生产服不注入故障。 |
 | 房间快照与重启 | `pnpm exec vitest run tests/room-recovery.test.ts apps/server/src packages/poker-engine/src/checkpoint.test.ts` 使用本机随机端口、独立进程与临时 SQLite 验证强制退出、正常关服、原房号恢复、身份校验、筹码守恒、跨手状态、过期和战绩幂等。 |
 | 页面或素材 | `pnpm build` 后运行相关 `pnpm exec playwright test -g "用例名"`。核对是否复用既有公共组件/窗口/特效管线并符合[公共能力抽象与复用](../DESIGN.md#公共能力抽象与复用)与[美术与特效红线](../DESIGN.md#美术与特效红线)；增删静态资源时检查 `apps/client/dist/art/` 并跑 `-g "cached practice"`；凡改动影响牌桌可见画面，必须在最终构建后按[更新实机图](../DESIGN.md#更新实机图)重拍并替换 `docs/screenshots/table.png`，同时更新受影响的文档 |
-| 多底牌显示 | 构建后运行[多底牌用例](#现有调试与模拟入口)，在桌面、中等窗口和手机横屏关闭动效，检查 3～5 张底牌上下边缘对齐，右牌等距压左牌，花色保持居中，点数和花色均未被邻牌或标记遮挡。 |
+| 多底牌显示 | 构建后运行[多底牌用例](#现有调试与模拟入口)，在桌面、中等窗口和手机横屏关闭动效，检查 3 张底牌端正平铺留缝不堆叠、4～5 张底牌端正横向堆叠且上下边缘对齐，花色保持居中，点数和花色均未被邻牌或标记遮挡。 |
 | 布局稳定 | 涉及牌桌布局、样式、状态显示或动效时，按[布局稳定与尺寸锁定](../DESIGN.md#布局稳定与尺寸锁定)在桌面（如 `1440×900`、`1280×720`）、中等窗口（如 `1100×580`、`900×620`）和手机横屏（如 `844×390`、`568×320`）核对关键状态切换（开局、行动、弃牌、亮牌/摊牌、多池结算、技能提示、鱿鱼变化、结算与下一手），确认主牌桌高度、各座位小丑牌及公共牌/手牌的位置与尺寸均无非预期跳变 |
 | 全量构建、单测和 Chrome | `pnpm verify`。单独检查类型用 `pnpm typecheck` |
 | 其他浏览器 | 构建后用 `pnpm exec playwright install chromium`、`PW_BUNDLED=1 pnpm test:e2e`，或安装 `webkit` 后运行 `pnpm test:webkit` |

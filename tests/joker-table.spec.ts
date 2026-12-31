@@ -648,21 +648,24 @@ test('table layout, Jokers and cards stay locked across fold, reveal, side-pot, 
     await expect(page.locator('.pot-results .pot-result')).toHaveCount(2)
     const showdownGeo = await captureAllSizes()
     assertLocked('flop -> multi-pot showdown', preflopGeo, showdownGeo)
-    // Verify opponents' hole cards keep identical position, size, and tilted fan angle before & after flip.
+    // Verify opponents' hole cards stay upright, unstacked (gap > 0), and keep identical position & size before & after flip.
     const oppCardDiffs: string[] = []
     for (const [vp, pre] of preflopGeo) {
       const show = showdownGeo.get(vp)!
-      expect(pre.inhandRotates, vp + ' hero fan rotates').toEqual(['-6deg', '7deg'])
+      expect(pre.inhandRotates, vp + ' hero cards upright').toEqual(['none', 'none'])
       let checkedSeats = 0
       for (const [seatId, backCards] of Object.entries(pre.seatCards)) {
         const faceCards = show.seatCards[seatId] ?? []
         if (backCards.length !== 2 || faceCards.length !== 2) continue
         checkedSeats++
+        if (backCards[0].rect && backCards[1].rect && backCards[1].rect.x <= backCards[0].rect.x + backCards[0].rect.w) {
+          oppCardDiffs.push(`${vp} seat${seatId} back gap <= 0`)
+        }
         for (const idx of [0, 1] as const) {
-          if (backCards[idx].rotate !== pre.inhandRotates[idx]) {
+          if (backCards[idx].rotate !== 'none') {
             oppCardDiffs.push(`${vp} seat${seatId} back[${idx}].rotate: ${backCards[idx].rotate}`)
           }
-          if (faceCards[idx].rotate !== pre.inhandRotates[idx]) {
+          if (faceCards[idx].rotate !== 'none') {
             oppCardDiffs.push(`${vp} seat${seatId} face[${idx}].rotate: ${faceCards[idx].rotate}`)
           }
           const a = backCards[idx].rect
