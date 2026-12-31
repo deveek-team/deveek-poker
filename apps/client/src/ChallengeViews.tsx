@@ -1593,7 +1593,7 @@ export function ChallengeShopScreen({
                   {...tipEvents(() =>
                     buildConceptTip('wild_card', {
                       title: `塞入万能鬼牌 W★（${shop.wildPrice} 金）`,
-                      subtitle: `当前 ${wildCount}/${MAX_WILD_CARDS} 张 · 每店限 1 张`,
+                      subtitle: `仅你能抽到 · 当前 ${wildCount}/${MAX_WILD_CARDS} 张 · 每店限 1 张`,
                     }),
                   )}
                 >
@@ -1625,7 +1625,7 @@ export function ChallengeShopScreen({
                   {...tipEvents(() =>
                     buildConceptTip('print_card', {
                       title: `点牌印牌（当前 ${printPrice} 金）`,
-                      subtitle: '永久复印 1 张进牌库（保留贴标），每次 +15 金',
+                      subtitle: '仅你能抽到副本，保留贴标，每次 +15 金',
                     }),
                   )}
                 >
@@ -1682,7 +1682,7 @@ export function ChallengeShopScreen({
                     {...tipEvents(() =>
                       buildConceptTip('suit_purge', {
                         title: `${SUIT_GLYPH[s]} 花色提纯（${suitPrice} 金）`,
-                        body: `随机献祭 3 张非 ${SUIT_GLYPH[s]} 牌（牌库下限 ${MIN_DECK_SIZE} 张），显著拉高 ${SUIT_GLYPH[s]} 浓度与同花概率。`,
+                        body: `从你的牌库随机删除至多 3 张非 ${SUIT_GLYPH[s]} 牌（下限 ${MIN_DECK_SIZE} 张）。对手和公共牌不受影响。`,
                       }),
                     )}
                   >

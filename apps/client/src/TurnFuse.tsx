@@ -1,9 +1,10 @@
-import { useEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { COUNTDOWN_WARNING_MS } from './countdown'
 
-export function TurnFuse({ deadline, duration, paused = false }: {
+export function TurnFuse({ deadline, duration, motion, paused = false }: {
   deadline: number
   duration?: number
+  motion: boolean
   paused?: boolean
 }) {
   const initialRef = useRef<number | undefined>(undefined)
@@ -16,11 +17,22 @@ export function TurnFuse({ deadline, duration, paused = false }: {
   const initialPercent = Math.min(100, (initialRef.current / total) * 100)
   const initialUrgent = Boolean(duration && initialRef.current <= COUNTDOWN_WARNING_MS)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = rootRef.current
     const fill = fillRef.current
     const tip = tipRef.current
-    if (!root || !fill || !tip || paused) return
+    if (!root || !fill || !tip) return
+
+    // Both tracks run on the document timeline. Account for any pre-action
+    // reveal delay and seek straight to the deadline on resume/reconnect.
+    const remaining = deadline - performance.now()
+    const tracks = motion && !paused && remaining > 0 && typeof fill.animate === 'function'
+      ? [fill, tip].map(node => node.animate([
+          { transform: 'translate3d(0%,0,0)' },
+          { transform: 'translate3d(-100%,0,0)' },
+        ], { duration: total, delay: remaining - total, fill: 'both' }))
+      : []
+    let timer = 0
 
     let lastNow = -1
     let lastSeconds = -1
@@ -30,9 +42,11 @@ export function TurnFuse({ deadline, duration, paused = false }: {
     const update = () => {
       const left = Math.max(0, deadline - performance.now())
       const pct = Math.min(100, (left / total) * 100)
-      const shift = `${pct - 100}%`
-      fill.style.transform = `translate3d(${shift},0,0)`
-      tip.style.transform = `translate3d(${shift},0,0)`
+      if (!tracks.length) {
+        const transform = `translate3d(${pct - 100}%,0,0)`
+        fill.style.transform = transform
+        tip.style.transform = transform
+      }
 
       const empty = pct === 0
       if (empty !== lastEmpty) {
@@ -59,13 +73,16 @@ export function TurnFuse({ deadline, duration, paused = false }: {
         root.setAttribute('aria-valuetext', `${secs} 秒`)
       }
 
-      if (left === 0) clearInterval(tick)
+      // JS only maintains the accessible values, warning and final hide.
+      if (!paused && left > 0) timer = window.setTimeout(update, Math.min(250, left - (secs - 1) * 1000))
     }
 
-    const tick = window.setInterval(update, 64)
     update()
-    return () => clearInterval(tick)
-  }, [deadline, duration, total, paused])
+    return () => {
+      clearTimeout(timer)
+      for (const track of tracks) track.cancel()
+    }
+  }, [deadline, duration, total, motion, paused])
 
   const initialShift = `translate3d(${initialPercent - 100}%,0,0)`
   return (

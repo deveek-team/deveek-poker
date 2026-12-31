@@ -5,6 +5,7 @@ import { DEFAULT_RULES, MAX_SEATS, JOKERS, HAND_NAMES, type Move, type Rules } f
 import { category, pack, strength } from './oracle'
 const hands = Number(process.env.HANDS ?? 100_000)
 const seed = Number(process.env.SEED ?? 241222)
+const allowBoardPeek = process.env.BOARD_PEEK === '1'
 assert(Number.isSafeInteger(hands) && hands > 0 && Number.isSafeInteger(seed))
 let state = seed
 function roll(bound: number) {
@@ -23,6 +24,8 @@ const started = Date.now()
 const summary = {
   seed,
   hands,
+  allowBoardPeek,
+  boardPeeks: 0,
   actions: 0,
   bySize: Array(MAX_SEATS - 1).fill(0),
   showdowns: 0,
@@ -93,7 +96,7 @@ function checkResult(t: Table, opening: number[]) {
 for (let h = 0; h < hands; h++) {
   const rng = state
   const count = 2 + (h % (MAX_SEATS - 1))
-  const rules: Rules = { ...DEFAULT_RULES, big: ([10, 20, 50, 100] as const)[roll(4)] }
+  const rules: Rules = { ...DEFAULT_RULES, allowBoardPeek, big: ([10, 20, 50, 100] as const)[roll(4)] }
   const t = new Table(rules)
   try {
     const group = h % 4
@@ -137,6 +140,16 @@ for (let h = 0; h < hands; h++) {
         t.move(p.seat, move)
       }
       assert(t.turn > step)
+      if (p.folded && p.online && !p.left && t.board.length < 5) {
+        assert.equal(Boolean(t.view(p.seat).canPeekBoard), allowBoardPeek)
+        if (allowBoardPeek) {
+          const card = t.peekBoard(p, 4)
+          assert.equal(t.view(p.seat).boardPeeks?.[0]?.card, card)
+          const other = t.players.find((q) => q.seat !== p.seat && !q.folded)!
+          assert.equal(t.view(other.seat).boardPeeks, undefined)
+          summary.boardPeeks++
+        }
+      }
       if (p.chips === 0) summary.allInActions++
       summary.actions++
     }

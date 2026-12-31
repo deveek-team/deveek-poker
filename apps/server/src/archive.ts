@@ -1,10 +1,10 @@
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
-import { accounts, isTestUser } from './accounts'
+import { accounts } from './accounts'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import pg from 'pg'
-import { usernameKey, type Ranking, type Summary } from '@deveek/protocol'
-import { BOT_PROFILES } from '@deveek/poker-engine/command'
+import type { Ranking, Summary } from '@deveek/protocol'
+import { leaderboard } from './leaderboard'
 
 export interface RoomCheckpoint {
   roomId: string
@@ -54,63 +54,14 @@ function postgres(sql: string) {
   return sql.replaceAll('?', () => '$' + ++index)
 }
 
-// Rebuild once from persisted results, then apply only committed changes.
-function leaderboard() {
-  type Result = Pick<Summary['players'][number], 'bot' | 'name' | 'net'>
-  const legacyBots = new Set(BOT_PROFILES.map((p) => p.name))
-  const totals = new Map<string, Omit<Ranking, 'rank'>>()
-  const counted = new Map<string, Result[]>()
-  let sortedCache: { key: string; row: Omit<Ranking, 'rank'> }[] | undefined
-  function apply(players: Result[], sign: 1 | -1) {
-    if (players.some(({ bot, name }) => bot ?? legacyBots.has(name))) return
-    for (const { name, net } of players) {
-      const key = usernameKey(name)
-      const total = totals.get(key) ?? { name, net: 0, hands: 0 }
-      total.hands += sign
-      total.net += sign * net
-      if (total.hands <= 0) totals.delete(key)
-      else totals.set(key, total)
-    }
-    sortedCache = undefined
-  }
-  function count(hand: Summary, gameId?: string) {
-    // A late bounty can mutate the original summary in place.
-    const players = hand.players.map(({ bot, name, net }) => ({ bot, name, net }))
-    apply(players, 1)
-    if (gameId !== undefined) counted.set(`${gameId}:${hand.hand}`, players)
-  }
-  function replace(gameId: string, hand: Summary) {
-    const key = `${gameId}:${hand.hand}`
-    const previous = counted.get(key)
-    if (previous) apply(previous, -1)
-    count(hand, gameId)
-  }
-  function rankings(testUsers: Set<string>) {
-    if (!sortedCache) {
-      sortedCache = [...totals.entries()]
-        .filter(([key]) => !isTestUser(key))
-        .map(([key, row]) => ({ key, row }))
-        .sort((a, b) => b.row.net - a.row.net || a.row.name.localeCompare(b.row.name, 'zh'))
-    }
-    const result: Ranking[] = []
-    let rank = 0
-    for (let i = 0; i < sortedCache.length; i++) {
-      const { key, row } = sortedCache[i]
-      if (testUsers.has(key)) continue
-      if (!result.length || row.net !== result[result.length - 1].net) rank = result.length + 1
-      result.push({ ...row, rank })
-    }
-    return result
-  }
-  return { count, replace, rankings }
-}
+const readProfiles = 'SELECT username, joker, is_test FROM poker_users WHERE is_test OR joker IS NOT NULL'
 
 // Only the engine's between-hand state belongs in room_snapshots, never an active table or a client ticket.
 export async function archive(
   url = process.env.DATABASE_URL,
   path = process.env.POKER_DB || 'data/poker.sqlite',
 ): Promise<Archive> {
-  const { count, replace, rankings } = leaderboard()
+  const { record, rankings } = leaderboard()
   const ddl =
     'CREATE TABLE IF NOT EXISTS hands (game_id TEXT, hand_no INTEGER, ended_at TEXT NOT NULL, summary TEXT NOT NULL, PRIMARY KEY(game_id, hand_no));' +
     'CREATE TABLE IF NOT EXISTS room_snapshots (room_id TEXT PRIMARY KEY, game_id TEXT NOT NULL, expires_at BIGINT NOT NULL, state TEXT NOT NULL);' +
@@ -130,14 +81,13 @@ export async function archive(
         'SELECT game_id, hand_no, summary FROM hands WHERE (game_id, hand_no) > ($1,$2) ORDER BY game_id, hand_no LIMIT 500',
         after,
       )
-      for (const row of rows) count(JSON.parse(row.summary), String(row.game_id))
+      for (const row of rows) record(String(row.game_id), JSON.parse(row.summary))
       if (rows.length < 500) break
       after = [rows.at(-1).game_id, rows.at(-1).hand_no]
     }
     return {
       async rankings() {
-        const { rows } = await pool.query('SELECT username FROM poker_users WHERE is_test')
-        return rankings(new Set(rows.map(row => row.username)))
+        return rankings((await pool.query(readProfiles)).rows)
       },
       ...accounts(async (sql, ...args) => (await pool.query(postgres(sql), args)).rows[0]),
       async saveRoom(snapshot, hand) {
@@ -154,7 +104,7 @@ export async function archive(
         } finally {
           client.release()
         }
-        if (hand) replace(snapshot.gameId, hand)
+        if (hand) record(snapshot.gameId, hand)
       },
       async loadRooms(now) {
         await pool.query(postgres(expireCheckpoints), [now])
@@ -165,11 +115,11 @@ export async function archive(
       },
       async write(id, h) {
         await pool.query('INSERT INTO hands VALUES ($1,$2,$3,$4)', [...row(id, h)])
-        count(h, id)
+        record(id, h)
       },
       async update(id, h) {
-        await pool.query('UPDATE hands SET summary=$1 WHERE game_id=$2 AND hand_no=$3', [JSON.stringify(h), id, h.hand])
-        replace(id, h)
+        const updated = await pool.query('UPDATE hands SET summary=$1 WHERE game_id=$2 AND hand_no=$3', [JSON.stringify(h), id, h.hand])
+        if (updated.rowCount) record(id, h)
       },
       close: () => pool.end(),
     }
@@ -185,9 +135,9 @@ export async function archive(
   if (!db.prepare('PRAGMA table_info(poker_users)').all().some(row => row.name === 'joker'))
     db.exec('ALTER TABLE poker_users ADD COLUMN joker TEXT')
   db.exec("UPDATE poker_users SET is_test=TRUE WHERE NOT is_test AND username GLOB 'test_[0-9][0-9][0-9][0-9]'")
-  const tests = db.prepare('SELECT username FROM poker_users WHERE is_test')
+  const profiles = db.prepare(readProfiles)
   for (const { game_id, summary } of db.prepare('SELECT game_id, summary FROM hands').iterate()) {
-    count(JSON.parse(String(summary)), String(game_id))
+    record(String(game_id), JSON.parse(String(summary)))
   }
   const insert = db.prepare('INSERT INTO hands VALUES (?,?,?,?)')
   const updateHand = db.prepare('UPDATE hands SET summary=? WHERE game_id=? AND hand_no=?')
@@ -204,7 +154,7 @@ export async function archive(
   }
   return {
     async rankings() {
-      return rankings(new Set(tests.all().map(row => String(row.username))))
+      return rankings(profiles.all())
     },
     ...accounts(async (sql, ...args) => getStmt(sql).get(...args)),
     async saveRoom(snapshot, hand) {
@@ -217,7 +167,7 @@ export async function archive(
         if (db.isTransaction) db.exec('ROLLBACK')
         throw error
       }
-      if (hand) replace(snapshot.gameId, hand)
+      if (hand) record(snapshot.gameId, hand)
     },
     async loadRooms(now) {
       getStmt(expireCheckpoints).run(now)
@@ -228,11 +178,10 @@ export async function archive(
     },
     async write(id, h) {
       insert.run(...row(id, h))
-      count(h, id)
+      record(id, h)
     },
     async update(id, h) {
-      updateHand.run(JSON.stringify(h), id, h.hand)
-      replace(id, h)
+      if (updateHand.run(JSON.stringify(h), id, h.hand).changes) record(id, h)
     },
     async close() {
       db.close()

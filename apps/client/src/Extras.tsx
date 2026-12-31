@@ -1,4 +1,5 @@
 import { Activity, LogOut, WifiOff } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { EMPTY_ROOM_MINUTES, SUPER_TABLE_EVENTS } from '@deveek/protocol'
 import { Modal } from './common'
 import type { Network } from './network'
@@ -27,6 +28,43 @@ export function Leave({ close, leave, away, practice, challenge }: {
   )
 }
 
+function FrameMeter() {
+  const [reading, setReading] = useState('rAF …')
+  useEffect(() => {
+    let frame = 0
+    let start = 0
+    let last = 0
+    let count = 0
+    let longest = 0
+    const sample = (now: number) => {
+      if (!last) start = now
+      else {
+        longest = Math.max(longest, now - last)
+        count++
+        if (now - start >= 2000) {
+          setReading(`rAF ${Math.round(count * 1000 / (now - start))} Hz · 最长 ${Math.round(longest)} ms`)
+          start = now
+          count = longest = 0
+        }
+      }
+      last = now
+      frame = requestAnimationFrame(sample)
+    }
+    const reset = () => {
+      cancelAnimationFrame(frame)
+      last = count = longest = 0
+      if (!document.hidden) frame = requestAnimationFrame(sample)
+    }
+    reset()
+    document.addEventListener('visibilitychange', reset)
+    return () => {
+      cancelAnimationFrame(frame)
+      document.removeEventListener('visibilitychange', reset)
+    }
+  }, [])
+  return <span>{reading}</span>
+}
+
 export function Diagnostics({ net, challengeDebug }: { net: Network; challengeDebug?: ChallengeDebugApi }) {
   const { view: v, send, drop, practiceDebug } = net
   const chRun = challengeDebug?.getRun()
@@ -35,7 +73,7 @@ export function Diagnostics({ net, challengeDebug }: { net: Network; challengeDe
   return (
     <details className="debug">
       <summary>
-        <Activity /> DEBUG
+        <Activity /> DEBUG {import.meta.env.DEV && <FrameMeter />}
       </summary>
       <pre>
         {JSON.stringify(

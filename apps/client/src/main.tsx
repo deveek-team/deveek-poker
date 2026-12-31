@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createPortal } from 'react-dom'
 import {
@@ -8,7 +8,9 @@ import {
   LogOut,
   Armchair,
   Coffee,
+  Ellipsis,
   Flag,
+  Settings as Gear,
   Signal,
   ScrollText,
   TriangleAlert,
@@ -27,7 +29,7 @@ import { ChatHistoryDialog, ChatHistoryTool, EmoteTool } from './Emotes'
 import { Felt, type FeltTheme } from './Felt'
 import { Settings, SettingsTools, Leave, Rules, Diagnostics, type Preferences } from './Extras'
 import { handRankOf } from './hand-effects'
-import { History, Leaderboard } from './History'
+import { History, Leaderboard, previewLeaderboard } from './History'
 import { Tool, Suit } from './common'
 import { AccountGate, cachedAvatar, saveAvatar } from './Login'
 import { debug, emptyPending, endpoint, usePoker } from './network'
@@ -62,6 +64,30 @@ function useSaved<T>(key: string, initial: T): [T, (value: T) => void] {
 type Page = HomePage | 'challenge' | 'settings' | 'history' | 'chat' | 'leaderboard' | 'rules' | 'leave' | 'rebuy' | 'away' | 'changelog'
 type RoomScene = { playing: boolean; rank: FeltTheme }
 const invite = new URLSearchParams(location.search).get('room') || ''
+const compactHeight = matchMedia('(max-height: 560px)')
+
+function TableMore({ away, finalHand, children }: {
+  away?: boolean
+  finalHand: boolean
+  children: ReactNode
+}) {
+  const Icon = finalHand ? Flag : away ? Coffee : Ellipsis
+  return (
+    <>
+      <button type="button" popoverTarget="table-more" aria-label="更多" title="更多"
+        className={'block tool more-trigger ' + (finalHand ? 'orange' : away ? 'green' : '')}>
+        <Icon aria-hidden="true" />
+      </button>
+      <div id="table-more" className="table-more" popover="auto" role="group" aria-label="牌桌工具"
+        onClick={event => {
+          if ((event.target as Element).closest('button:enabled')) event.currentTarget.hidePopover()
+        }}>
+        {children}
+      </div>
+    </>
+  )
+}
+
 function Root() {
   const [prefs, change] = useSaved<Preferences>('poker-prefs', {
     motion: !matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -121,7 +147,7 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
     setJoker(p.joker)
     void saveAvatar(session, p.joker).catch(() => notify('头像已保存在本机，下次登录时同步'))
   }
-  const [page, open] = useState<Page | undefined>(/^\d{6}$/.test(invite) ? 'join' : undefined)
+  const [page, open] = useState<Page | undefined>(/^\d{6}$/.test(invite) ? 'join' : previewLeaderboard ? 'leaderboard' : undefined)
   const [notice, notify] = useState('')
   const [feltRank, setFeltRank] = useState<FeltTheme>(-1)
   const [afterSettings, remember]=useState<HomePage>()
@@ -143,6 +169,13 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
   const toggleTool = (tool: 'history' | 'chat' | 'rules') => open(page === tool ? undefined : tool)
   const openRebuy = () => open('rebuy')
   const playing = v && v.phase !== 'waiting' && v.phase !== 'draft'
+  const [compact, setCompact] = useState(compactHeight.matches)
+  useLayoutEffect(() => {
+    const sync = () => setCompact(compactHeight.matches)
+    compactHeight.addEventListener('change', sync)
+    return () => compactHeight.removeEventListener('change', sync)
+  }, [])
+  const compactTable = playing && compact
   const finalHand = !!v?.settleAfterHand
   const summary = finalHand && v?.phase === 'result'
   const settleLabel = summary ? '查看结算' : finalHand ? '取消结算' : '结算'
@@ -189,6 +222,37 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
       open((p) => (p === 'rebuy' ? undefined : p))
     }
   }, [v?.actor, v?.turn])
+  const seatTools = v && !isChallengeTable && (
+    <>
+      <Tool title={self?.away ? '回到座位' : '暂时离开座位'}
+        caption={compactTable ? (self?.away ? '回到座位' : '暂离') : undefined}
+        icon={self?.away ? Armchair : Coffee} extra={self?.away ? 'green' : ''}
+        disabled={activePending.has('sitOut') || Boolean(v.practiceOutcome)}
+        pending={activePending.has('sitOut')}
+        slow={activePending.slow('sitOut')}
+        action={() => {
+          if (!self?.away && self?.status === 'playing' && v.phase !== 'result') open('away')
+          else activeSend({ op: 'sitOut', away: !self?.away })
+        }} />
+      {playing && (v.host === v.me || finalHand) && (
+        <button type="button"
+          className={'block settlement-tool ' + (finalHand ? 'orange' : 'slate')}
+          aria-label={v.host !== v.me && !summary ? '本手后结算' : settleLabel}
+          title={summary ? '查看结算' : finalHand ? (v.host === v.me ? '取消结算' : '本手后结算') : '本手结束后结算'}
+          disabled={!summary && (v.host !== v.me || activePending.has('room'))}
+          data-pending={activePending.is('room', 'settleAfterHand') || undefined}
+          onClick={() => {
+            if (summary) dismissSummary(false)
+            else activeSend({ op: 'settleAfterHand', hand: v.hand, enabled: !finalHand })
+          }}>
+          <Flag aria-hidden="true" />
+          <span>{v.host !== v.me && !summary ? '本手后结算' : settleLabel}</span>
+        </button>
+      )}
+    </>
+  )
+  const rulesTool = <Tool title="牌型速查" caption={compactTable ? '牌型速查' : undefined}
+    icon={BookOpen} pressed={page === 'rules'} action={() => toggleTool('rules')} />
   return (
     <>
       {v ? (
@@ -231,32 +295,13 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
           })}
           <div className="room-tools">
             <Tool title="离开房间" icon={LogOut} action={() => open('leave')} />
-            {!isChallengeTable && (
-              <Tool title={self?.away ? '回到座位' : '暂时离开座位'}
-                icon={self?.away ? Armchair : Coffee} extra={self?.away ? 'green' : ''}
-                disabled={activePending.has('sitOut') || Boolean(v.practiceOutcome)}
-                pending={activePending.has('sitOut')}
-                slow={activePending.slow('sitOut')}
-                action={() => {
-                  if (!self?.away && self?.status === 'playing' && v.phase !== 'result') open('away')
-                  else activeSend({ op: 'sitOut', away: !self?.away })
-                }} />
-            )}
-            {playing && !isChallengeTable && (v.host === v.me || finalHand) && (
-              <button type="button"
-                className={'block settlement-tool ' + (finalHand ? 'orange' : 'slate')}
-                aria-label={v.host !== v.me && !summary ? '本手后结算' : settleLabel}
-                title={summary ? '查看结算' : finalHand ? (v.host === v.me ? '取消结算' : '本手后结算') : '本手结束后结算'}
-                disabled={!summary && (v.host !== v.me || activePending.has('room'))}
-                data-pending={activePending.is('room', 'settleAfterHand') || undefined}
-                onClick={() => {
-                  if (summary) dismissSummary(false)
-                  else activeSend({ op: 'settleAfterHand', hand: v.hand, enabled: !finalHand })
-                }}>
-                <Flag aria-hidden="true" />
-                <span>{v.host !== v.me && !summary ? '本手后结算' : settleLabel}</span>
-              </button>
-            )}
+            {compactTable ? (
+              <TableMore away={self?.away} finalHand={finalHand}>
+                {rulesTool}
+                <Tool title="游戏设置" caption="游戏设置" icon={Gear} action={() => open('settings')} />
+                {seatTools}
+              </TableMore>
+            ) : seatTools}
             {playing && <Code code={v.code} challenge={isChallengeTable} superMode={isSuperTable} />}
           </div>
           {v.code && (
@@ -347,8 +392,8 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
         {v && !v.draft && <EmoteTool v={v} send={activeSend} />}
         {v && <ChatHistoryTool unread={unreadChat} pressed={page === 'chat'} open={() => toggleTool('chat')} />}
         {v && <Tool title="牌局记录" icon={LogIcon} pressed={page === 'history'} action={() => toggleTool('history')} />}
-        <Tool title="牌型速查" icon={BookOpen} pressed={page === 'rules'} action={() => toggleTool('rules')} />
-        <SettingsTools prefs={prefs} change={change} open={() => open('settings')} />
+        {!compactTable && rulesTool}
+        <SettingsTools prefs={prefs} change={change} open={compactTable ? undefined : () => open('settings')} />
       </nav>
       {!v && !inChallengeHub && (
         <footer>

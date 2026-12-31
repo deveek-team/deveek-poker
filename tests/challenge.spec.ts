@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import { test, expect, login } from './fixtures'
-import { createChallengeRun, generateShop } from '@deveek/poker-engine/challenge'
+import { createChallengeRun, generateShop, shuffleWith } from '@deveek/poker-engine/challenge'
 
 const btn = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 const previewDir = resolve(process.cwd(), '.local/previews/challenge')
@@ -18,11 +18,11 @@ test.describe('solo roguelike challenge mode', () => {
     await expect(challengeBtn).toBeEnabled()
     await expect(challengeBtn).not.toHaveAttribute('aria-disabled', 'true')
 
+    const enabledFace = await challengeBtn.evaluate((el) => getComputedStyle(el, '::after').backgroundColor)
+    expect(enabledFace).toBe('rgb(139, 104, 200)')
     const tip = page.getByRole('tooltip')
     await challengeBtn.hover()
     await expect(tip).toHaveCount(0)
-    const enabledFace = await challengeBtn.evaluate((el) => getComputedStyle(el, '::after').backgroundColor)
-    expect(enabledFace).toBe('rgb(139, 104, 200)')
 
     await challengeBtn.click()
     await expect(page.getByRole('dialog', { name: '肉鸽爬塔 · 午夜赌局' })).toBeVisible()
@@ -135,6 +135,10 @@ test.describe('solo roguelike challenge mode', () => {
       expect(Math.abs(box!.width / box!.height - 40 / 51)).toBeLessThan(0.05)
     }
     await swapDialog.locator('.joker-hole-options button').first().click()
+    await expect(page.locator('.inhand > .card:first-child .card-cue[data-cue="redraw"]')).toBeVisible()
+    await expect(page.locator('.cue-caption')).toContainText('换牌手套')
+    await page.waitForTimeout(260)
+    await page.screenshot({ path: resolve(previewDir, 'redraw.png') })
     await expect(page.locator('.joker-feedback')).toHaveCount(0)
     await expect(page.locator('.ef-log-group[data-hand-relation="current"]')).toContainText('换牌手套')
 
@@ -232,6 +236,76 @@ test.describe('solo roguelike challenge mode', () => {
     await expect(page.locator('.ch-topbar')).toContainText('牌库 53')
   })
 
+  test('expanded hole cards keep every rank and suit visible', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.goto('/')
+    await login(page, 'test_9134')
+    await expect(btn(page, '肉鸽爬塔')).toBeVisible()
+
+    for (const count of [3, 4, 5]) {
+      // Reproduce 3♣ 4♣ K♠, then put the widest index (10) inside the denser fans.
+      const run = createChallengeRun('ch_third_hand', 'gadget_kit', 1, count === 3 ? 177749 : 270487)
+      // Trim the first six draws from the personal deck without advancing the run's RNG.
+      run.deck = shuffleWith({ ...run }, run.deck).slice(6)
+      if (count >= 4) run.relics.push('extra_hole_charm')
+      if (count === 5) {
+        run.squad[0].level = 2
+        run.gildedCards = ['Tc']
+        run.cardTags.Tc = ['dual_suit', 'float_rank']
+      }
+      await page.evaluate((state) => localStorage.setItem('poker-challenge-run:test_9134', JSON.stringify(state)), run)
+      await page.reload()
+      await btn(page, '肉鸽爬塔').click()
+      await btn(page, '继续挑战').click()
+      await page.getByRole('button', { name: /入座开战/ }).click()
+      const cards = page.locator('.inhand .card')
+      await expect(cards).toHaveCount(count)
+      await expect(cards.nth(1)).toHaveAccessibleName(count === 3 ? '4♣' : /^10♣/)
+
+      for (const [width, height] of [[1440, 900], [1100, 580], [844, 390], [568, 320]]) {
+        await page.setViewportSize({ width, height })
+        const row = await cards.evaluateAll((faces) => faces.map((face, i) => {
+          const box = face.getBoundingClientRect()
+          const pip = face.querySelector('.card-pip')!.getBoundingClientRect()
+          const overlap = i ? faces[i - 1].getBoundingClientRect().right - box.left : 0
+          const top = document.elementFromPoint(box.left + overlap / 2, box.top + box.height / 2)
+          return {
+            top: box.top, bottom: box.bottom, width: box.width, overlap,
+            rightOnTop: top?.closest('.card') === face,
+            pipCenter: pip.left + pip.width / 2 - box.left,
+            scale: getComputedStyle(face.querySelector('.card-pip')!).scale,
+          }
+        }))
+        row.forEach((card, i) => {
+          expect(card.top).toBe(row[0].top)
+          expect(card.bottom).toBe(row[0].bottom)
+          expect(card.pipCenter).toBeCloseTo(card.width / 2, 1)
+          expect(card.scale).toBe(row[0].scale)
+          if (i === 0) return
+          expect(card.rightOnTop).toBe(true)
+          expect(card.overlap).toBeGreaterThan(0)
+          expect(card.overlap).toBeCloseTo(row[1].overlap, 1)
+        })
+        // A glyph can have its full bounding box even when painted behind the next card.
+        const hidden = await cards.evaluateAll((faces) => faces.flatMap((face) => {
+          const glyphs = Array.from(face.querySelectorAll('.card-top, .card-pip'))
+          const marks = Array.from(face.querySelectorAll('.card-gild-mark, .card-tag-mark'))
+          return glyphs.filter((glyph) => {
+            const box = glyph.getBoundingClientRect()
+            if (marks.some((mark) => {
+              const rect = mark.getBoundingClientRect()
+              return rect.left < box.right && rect.right > box.left && rect.top < box.bottom && rect.bottom > box.top
+            })) return true
+            const y = box.top + box.height / 2
+            return [box.left + 0.5, box.right - 0.5].some((x) =>
+              document.elementFromPoint(x, y)?.closest('.card') !== face)
+          }).map((glyph) => [face.getAttribute('aria-label'), glyph.getAttribute('class')])
+        }))
+        expect(hidden, `${count} cards at ${width}×${height}`).toEqual([])
+      }
+    }
+  })
+
   test('midnight shop, workshop (ban/print/wild/tag/trim/gild), blank joker rendering, multi-hole cards, route fork, mystery event, and compact mobile landscape layout', async ({ page }) => {
     mkdirSync(previewDir, { recursive: true })
     await page.setViewportSize({ width: 1280, height: 720 })
@@ -276,6 +350,7 @@ test.describe('solo roguelike challenge mode', () => {
     await expect(page.locator('.ch-ban-suits .ch-suit-btn.is-banned')).toHaveCount(1)
     await page.getByRole('button', { name: /\+1 鬼牌/ }).click()
     await expect(page.locator('.ch-shoe-pills')).toContainText('鬼牌 ×1')
+    await expect(page.getByText('已塞入 1 张仅你能抽到的万能鬼牌 W★！')).toBeVisible()
 
     const beforeDeck = Number(
       (await page.locator('.ch-topbar').innerText()).match(/牌库\s*(\d+)/)?.[1] ?? '53',
@@ -285,6 +360,7 @@ test.describe('solo roguelike challenge mode', () => {
     await page.locator('.ch-mini-card:not(.is-missing)').first().click()
     await expect(page.locator('.ch-topbar')).toContainText(`牌库 ${beforeDeck + 1}`)
     await expect(page.locator('.ch-mini-count').first()).toContainText('×2')
+    await expect(page.getByText('印牌成功，副本仅你能抽到！')).toBeVisible()
 
     // Tag dual_suit
     await page.getByRole('button', { name: /贴双花/ }).click()
@@ -441,6 +517,10 @@ test.describe('solo roguelike challenge mode', () => {
     // Auto-scrolled to bottom showing the newest entry (染花油墨)
     expect(orderInfo.scrollHeight - orderInfo.scrollTop - orderInfo.clientHeight).toBeLessThanOrEqual(2)
     expect(orderInfo.lastTitle).toContain('染花油墨')
+    const handHeader = panel.locator('.ef-log-group.is-current .ef-log-hand-sep')
+    await expect(handHeader).toBeInViewport({ ratio: 0.99 })
+    await expect(handHeader).toContainText('第 1 手')
+    await expect(panel.locator('.ef-log-entry.is-latest .ef-log-delta')).toBeInViewport()
     await page.screenshot({ path: resolve(previewDir, 'table-log-scroll-bottom-desktop.png') })
 
     // Scroll up to top -> floating "回到底部" pill appears
@@ -471,6 +551,7 @@ test.describe('solo roguelike challenge mode', () => {
     })
     expect(afterJump.dist).toBeLessThanOrEqual(2)
     expect(afterJump.lastTitle).toContain('镜面克隆')
+    await panel.screenshot({ path: resolve(previewDir, 'effect-log-detail.png'), animations: 'disabled' })
 
     // Close and reopen log panel -> must open automatically scrolled to the bottom
     const logToggleBtn = btn(page, '触发日志')
@@ -527,6 +608,8 @@ test.describe('solo roguelike challenge mode', () => {
       .poll(() => body.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight), { timeout: 2000 })
       .toBeLessThanOrEqual(2)
     await expect(jumpBtn).toHaveCount(0)
+    await expect(handHeader).toBeInViewport({ ratio: 0.99 })
+    expect(await body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
     await page.screenshot({ path: resolve(previewDir, 'table-log-scroll-mobile-844.png') })
   })
 
@@ -585,6 +668,11 @@ test.describe('solo roguelike challenge mode', () => {
     const beforeCard = await page.locator('.inhand .card').first().boundingBox()
 
     // 1st burn with 焚牌魔术师 Lv.2: 3 -> 2 revealed cards
+    const slotBoxes = () => page.locator('.board-slot').evaluateAll(nodes => nodes.map(el => {
+      const { x, y, width, height } = el.getBoundingClientRect()
+      return [x, y, width, height]
+    }))
+    const beforeBurn = await slotBoxes()
     await pyroTrayBtn.click()
     const pyroDialog = page.getByRole('dialog', { name: '焚毁公牌' })
     await expect(pyroDialog).toBeVisible()
@@ -592,6 +680,10 @@ test.describe('solo roguelike challenge mode', () => {
     await pyroDialog.locator('.joker-hole-options button').first().click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(revealedBoard).toHaveCount(2)
+    await expect(page.locator('.board-slot:first-child .cue-fire')).toBeVisible()
+    await page.waitForTimeout(320)
+    await page.screenshot({ path: resolve(previewDir, 'burn.png') })
+    expect(await slotBoxes()).toEqual(beforeBurn)
     const currentLog = page.locator('.ef-log-group[data-hand-relation="current"]')
     await expect(currentLog).toContainText('彻底烧毁公牌')
     await expect(currentLog).not.toContainText('不补牌')
@@ -604,6 +696,7 @@ test.describe('solo roguelike challenge mode', () => {
     await pyroDialog.locator('.joker-hole-options button').first().click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(revealedBoard).toHaveCount(1)
+    await expect(page.locator('.burned-slot')).toHaveCount(2)
     await expect(pyroTrayBtn).not.toHaveClass(/is-ready/)
 
     // 3rd burn with 焚牌火柴: burn the final board card 1 -> 0!
@@ -617,6 +710,8 @@ test.describe('solo roguelike challenge mode', () => {
     await matchDialog.locator('.joker-hole-options button').first().click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(revealedBoard).toHaveCount(0)
+    await expect(page.locator('.burned-slot')).toHaveCount(3)
+    expect(await slotBoxes()).toEqual(beforeBurn)
     await expect(currentLog).toContainText('焚牌火柴')
 
     // With 0 board cards left, the second 焚牌火柴 shows '桌面已无公牌'
@@ -643,6 +738,8 @@ test.describe('solo roguelike challenge mode', () => {
     }
     await expect(revealedBoard).toHaveCount(1, { timeout: 15000 })
     await expect(page.locator('.board-card[data-state="revealed"] .face').first()).toBeVisible()
+    await expect(page.locator('.board-slot:nth-child(4) .board-card')).toHaveAttribute('data-state', 'revealed')
+    await expect(page.locator('.cue-fire')).toHaveCount(0)
     await page.screenshot({ path: resolve(previewDir, 'pyro-burn-only-desktop.png') })
   })
 })

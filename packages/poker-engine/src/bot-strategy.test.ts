@@ -22,6 +22,13 @@ function legal(move: Move, choices: Choices) {
 }
 
 describe('bot betting solver', () => {
+  it('keeps the required call when a hook prevents folding a weak hand to a shove', () => {
+    const table = start(2)
+    table.move(table.actor, { type: 'raise', to: table.choices().maxTo })
+    const position = { ...table.botPosition(), cards: ['7c', '2h'] }
+    expect(solveStrategy({ ...position, hooked: true }, 4302)).toEqual([{ move: { type: 'call' }, probability: 1 }])
+  })
+
   it('opens premium hands with normal sizing instead of deep first-action shoves', () => {
     const table = start(4)
     const position = table.botPosition()

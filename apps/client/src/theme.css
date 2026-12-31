@@ -11,7 +11,6 @@
   --paper: #fff7df;
   --gold: #ffda54;
   --ink: #101222;
-  --px: 2px;
   --px-clip-xs: polygon(
     var(--px) 0,
     calc(100% - var(--px)) 0,
@@ -48,28 +47,6 @@
     var(--px) var(--px),
     calc(var(--px) * 2) var(--px)
   );
-  --px-clip: polygon(
-    calc(var(--px) * 3) 0,
-    calc(100% - var(--px) * 3) 0,
-    calc(100% - var(--px) * 3) var(--px),
-    calc(100% - var(--px)) var(--px),
-    calc(100% - var(--px)) calc(var(--px) * 3),
-    100% calc(var(--px) * 3),
-    100% calc(100% - var(--px) * 3),
-    calc(100% - var(--px)) calc(100% - var(--px) * 3),
-    calc(100% - var(--px)) calc(100% - var(--px)),
-    calc(100% - var(--px) * 3) calc(100% - var(--px)),
-    calc(100% - var(--px) * 3) 100%,
-    calc(var(--px) * 3) 100%,
-    calc(var(--px) * 3) calc(100% - var(--px)),
-    var(--px) calc(100% - var(--px)),
-    var(--px) calc(100% - var(--px) * 3),
-    0 calc(100% - var(--px) * 3),
-    0 calc(var(--px) * 3),
-    var(--px) calc(var(--px) * 3),
-    var(--px) var(--px),
-    calc(var(--px) * 3) var(--px)
-  );
   --bal-red: #ff4c40;
   --bal-red-hover: #ff675d;
   --bal-blue: #0093ff;
@@ -83,13 +60,7 @@
   --bal-grey: #6a7e82;
   --bal-grey-hover: #7c9398;
   --bal-slate: #44595e;
-  --bal-slate-hover: #546d73;
   --bal-disabled: #5d676b;
-  --bal-panel: #364b50;
-  --bal-tray: #1e2d31;
-  --bal-rim: #dce3e8;
-  --bal-rim-lip: #89969e;
-  --bal-shadow: rgba(8, 14, 17, 0.5);
   --edge: 24px;
   --top: max(var(--edge), env(safe-area-inset-top));
   --bottom: max(var(--edge), env(safe-area-inset-bottom));
@@ -696,12 +667,12 @@ footer .suits {
 .card-back-art {
   object-fit: fill;
   image-rendering: pixelated;
-  filter: drop-shadow(0 2px 1px #06102170);
+  filter: drop-shadow(0 3px 0 rgba(7, 13, 24, 0.48));
 }
 .card-paper {
   z-index: -2;
   overflow: visible;
-  filter: drop-shadow(0 2px 1px #06102170);
+  filter: drop-shadow(0 3px 0 rgba(7, 13, 24, 0.48));
 }
 .leaf1 .card-top,
 .leaf3 .card-top {
@@ -892,10 +863,7 @@ dialog {
   max-height: min(92dvh, 100dvh - var(--top) - var(--bottom));
   overscroll-behavior: contain;
   outline: none;
-  border-radius: 6px;
-  box-shadow:
-    0 5px 0 var(--bal-rim-lip),
-    0 10px 0 rgba(8, 14, 17, 0.45);
+  overflow: visible;
   -webkit-user-select: none;
   user-select: none;
 }
@@ -914,14 +882,12 @@ dialog.tool-panel {
   width: min(var(--panel-width), 100vw - var(--left) - var(--right));
   max-width: max(236px, 42vw);
   height: min(var(--panel-height), 100dvh - var(--panel-top) - var(--panel-bottom));
-  overflow: hidden;
-  box-shadow: 0 4px var(--bal-rim-lip), 0 9px 18px #040b17a6;
 }
 dialog.tool-panel .panel {
   height: 100%;
-  padding: 10px;
+  padding: 12px;
   gap: 8px;
-  border-width: 3px;
+  overflow: hidden;
 }
 dialog.tool-panel .modal-title {
   flex: none;
@@ -939,9 +905,8 @@ dialog.tool-panel .modal-title .tool {
     --panel-width: clamp(340px, 40vw, 410px);
   }
   dialog.tool-panel .panel {
-    padding: 6px;
+    padding: 8px;
     gap: 4px;
-    border-width: 2px;
   }
   dialog.tool-panel .modal-title .tool {
     width: 34px;
@@ -957,9 +922,9 @@ dialog::backdrop,
   display: flex;
   flex-direction: column;
   gap: 16px;
-  background: var(--bal-panel);
-  border: 4px solid var(--bal-rim);
-  border-radius: 6px;
+  max-height: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 18px 22px 22px;
 }
 .modal-title,
@@ -974,10 +939,19 @@ dialog::backdrop,
   padding-bottom: 12px;
 }
 .modal-title h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: var(--fs-title);
   line-height: var(--lh-tight);
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.38);
   color: #ffffff;
+}
+.modal-title h2 > svg {
+  width: 1em;
+  height: 1em;
+  color: var(--gold);
+  filter: drop-shadow(0 2px var(--bal-shadow));
 }
 .modal-title .tool {
   --bx: 2px;
@@ -1113,6 +1087,9 @@ dialog.create-room form {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-right: 2px;
+}
+.create-body .field-row > span {
+  min-width: 5em;
 }
 .create-grid {
   display: flex;
@@ -1595,7 +1572,6 @@ form:has(.picker) {
   .panel {
     padding: 14px 16px 18px;
     gap: 12px;
-    border-width: 3px;
   }
   form {
     gap: 12px;

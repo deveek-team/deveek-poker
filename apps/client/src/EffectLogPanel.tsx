@@ -8,8 +8,9 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
-import { ArrowDown, ClipboardList, RotateCcw, X } from 'lucide-react'
+import { ArrowDown, ClipboardList, LockKeyhole, RotateCcw, X } from 'lucide-react'
 import type { EffectLogEntry, EffectLogPhase, EffectLogSource } from '@deveek/protocol'
+import { Tool } from './common'
 import './effect-log.css'
 
 const SIZE_STORAGE_KEY = 'poker-effect-log-size'
@@ -105,6 +106,46 @@ function computeResizeBounds(panel: HTMLElement) {
   const maxW = Math.max(minW, Math.min(MAX_PANEL_WIDTH, Math.floor(rect.right - 12)))
   const maxH = Math.max(minH, Math.floor(window.innerHeight - rect.top - 12))
   return { rect, minW, maxW, minH, maxH }
+}
+
+function LogEntry({ item, latest }: { item: EffectLogEntry; latest: boolean }) {
+  // Some rule titles already name the outcome (e.g. 超级异象 · 双河决战).
+  const result =
+    item.delta && item.delta !== item.title && !item.title.endsWith(` · ${item.delta}`)
+      ? item.delta
+      : null
+  return (
+    <li
+      className={'ef-log-entry' + (latest ? ' is-latest' : '')}
+      data-log-id={item.id}
+      data-log-source={item.source}
+      data-log-phase={item.phase}
+      data-private={item.private || undefined}
+    >
+      <div className="ef-log-context">
+        <span className={`ef-log-src is-${item.source}`}>{SOURCE_LABEL[item.source]}</span>
+        {item.phase !== 'stage' && <span>{PHASE_LABEL[item.phase]}</span>}
+      </div>
+      <div className="ef-log-content">
+        <div className="ef-log-entry-top">
+          <strong className="ef-log-title">{item.title}</strong>
+          {result && <span className={`ef-log-delta is-${item.tone ?? 'info'}`}>{result}</span>}
+        </div>
+        {(item.actor || item.private) && (
+          <div className="ef-log-meta">
+            {item.actor && <bdi className="ef-log-actor">{item.actor}</bdi>}
+            {item.private && (
+              <span className="ef-log-priv">
+                <LockKeyhole size={12} aria-hidden="true" />
+                仅自己可见
+              </span>
+            )}
+          </div>
+        )}
+        <div className="ef-log-detail">{item.detail}</div>
+      </div>
+    </li>
+  )
 }
 
 export function EffectLogPanel({
@@ -395,7 +436,8 @@ export function EffectLogPanel({
         'ef-log-panel' +
         (challenge ? ' is-challenge' : '') +
         (resizing ? ' is-resizing' : '') +
-        (customSize ? ' is-resized' : '')
+        (customSize ? ' is-resized' : '') +
+        (visibleCount === 0 ? ' is-empty' : '')
       }
       style={panelStyle}
       role="region"
@@ -404,36 +446,17 @@ export function EffectLogPanel({
       data-resized={customSize ? 'true' : 'false'}
     >
       <header className="ef-log-head">
-        <div className="ef-log-head-title">
-          <ClipboardList size={15} aria-hidden="true" />
-          <strong>触发日志</strong>
-          {currentHand > 0 && <span className="ef-log-hand-now">第 {currentHand} 手</span>}
-          <span className="ef-log-count" aria-label={`共 ${visible.length} 条记录`}>
-            {visible.length}
-          </span>
-        </div>
-        <div className="ef-log-head-actions">
-          {customSize && (
-            <button
-              type="button"
-              className="ef-log-icon-btn ef-log-reset"
-              aria-label="恢复触发日志默认大小"
-              title="恢复默认大小"
-              onClick={resetSize}
-            >
-              <RotateCcw size={13} aria-hidden="true" />
-            </button>
-          )}
-          <button
-            type="button"
-            className="ef-log-icon-btn ef-log-close"
-            aria-label="收起触发日志"
-            title="收起触发日志"
-            onClick={onClose}
-          >
-            <X size={14} aria-hidden="true" />
-          </button>
-        </div>
+        <ClipboardList size={17} aria-hidden="true" />
+        <strong>触发日志</strong>
+        {customSize && (
+          <Tool
+            title="恢复默认大小"
+            label="恢复触发日志默认大小"
+            icon={RotateCcw}
+            action={resetSize}
+          />
+        )}
+        <Tool title="收起触发日志" icon={X} action={onClose} extra="red" />
       </header>
 
       <div className="ef-log-body-wrap">
@@ -466,66 +489,29 @@ export function EffectLogPanel({
                     className={`ef-log-group is-${group.relation}`}
                     data-log-hand={group.hand}
                     data-hand-relation={group.relation}
-                    aria-label={`${handTitle}（${badgeText}）`}
+                    aria-label={group.hand === 0 ? handTitle : `${handTitle}（${badgeText}）`}
                   >
                     <div className="ef-log-hand-sep">
-                      <span className={`ef-log-hand-tag is-${group.relation}`}>{badgeText}</span>
+                      {group.hand > 0 && (
+                        <span className={`ef-log-hand-tag is-${group.relation}`}>{badgeText}</span>
+                      )}
                       <strong>{handTitle}</strong>
-                      {group.items.length > 0 && (
-                        <span className="ef-log-group-count">· {group.items.length} 条</span>
+                      {visibleCount > 0 && (
+                        <span className="ef-log-group-count">
+                          {group.items.length ? `${group.items.length} 条` : '尚未触发'}
+                        </span>
                       )}
                     </div>
-
-                    {group.items.length === 0 ? (
-                      <div className="ef-log-hand-empty">本手暂未触发特殊效果</div>
-                    ) : (
+                    {visibleCount === 0 && <div className="ef-log-empty">尚未触发特殊效果</div>}
+                    {group.items.length > 0 && (
                       <ol className="ef-log-list">
-                        {group.items.map((item) => {
-                          const isLatest =
-                            group.relation === 'current' && item.id === latestEntryId
-                          return (
-                            <li
-                              key={item.id}
-                              className={
-                                'ef-log-entry' +
-                                (item.tone ? ` is-${item.tone}` : '') +
-                                (isLatest ? ' is-latest' : '')
-                              }
-                              data-log-id={item.id}
-                              data-log-source={item.source}
-                              data-log-phase={item.phase}
-                              data-private={item.private ? 'true' : undefined}
-                            >
-                              <div className="ef-log-entry-top">
-                                <span
-                                  className={
-                                    'ef-log-tone-dot' + (item.tone ? ` is-${item.tone}` : '')
-                                  }
-                                  aria-hidden="true"
-                                />
-                                <span className={`ef-log-src is-${item.source}`}>
-                                  {SOURCE_LABEL[item.source]}
-                                </span>
-                                <span className="ef-log-title">{item.title}</span>
-                                {item.actor && <span className="ef-log-actor">· {item.actor}</span>}
-                                {item.private && <span className="ef-log-priv">仅自己可见</span>}
-                                {item.delta && (
-                                  <span
-                                    className={
-                                      'ef-log-delta' + (item.tone ? ` is-${item.tone}` : '')
-                                    }
-                                  >
-                                    {item.delta}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="ef-log-detail">
-                                <span className="ef-log-phase">{PHASE_LABEL[item.phase]}</span>
-                                <span>{item.detail}</span>
-                              </div>
-                            </li>
-                          )
-                        })}
+                        {group.items.map((item) => (
+                          <LogEntry
+                            key={item.id}
+                            item={item}
+                            latest={group.relation === 'current' && item.id === latestEntryId}
+                          />
+                        ))}
                       </ol>
                     )}
                   </section>

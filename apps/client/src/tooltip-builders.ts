@@ -565,10 +565,10 @@ export function buildGildedCardTip(
   const label = isWild ? '鬼牌★' : `${rankLabel(card)}${SUIT_GLYPH[card[1]]}`
   const rows: TooltipRow[] = []
 
-  if (opts.count && opts.count > 1) {
+  if (!isWild && opts.count && opts.count > 1) {
     rows.push({
-      label: `印牌张数 ×${opts.count}`,
-      text: `当前牌库中含有 ${opts.count} 张完全相同的 ${label}，可助你凑出五条/同花五条！`,
+      label: `牌库张数 ×${opts.count}`,
+      text: '其中的印牌副本仅你能抽到。',
       tone: 'blue',
     })
   }
@@ -598,7 +598,7 @@ export function buildGildedCardTip(
     return {
       title: `${label} · 已剔除`,
       badge: '牌库瘦身',
-      body: '该牌已从你的牌库中永久移除，本轮挑战不再发出。',
+      body: '你已删去这张牌。对手和公共牌仍能抽到原牌。',
       tone: 'neutral',
     }
   }
@@ -607,7 +607,7 @@ export function buildGildedCardTip(
     return {
       title: `复印印牌 · ${label}`,
       badge: '点击印牌',
-      body: `点击永久复印 1 张 ${label} 塞进牌库（继承该牌的贴标），冲击五条、同花四条与同花五条！`,
+      body: `永久复印 1 张 ${label}，副本继承贴标，仅你能抽到。原牌仍可发给对手或翻成公共牌。`,
       tone: 'blue',
       rows: rows.length ? rows : undefined,
       concepts: [CONCEPTS.super_hands],
@@ -657,7 +657,7 @@ export function buildGildedCardTip(
     return {
       title: `删除 · ${label}`,
       badge: '点击剔除',
-      body: `点击将 ${label} 从牌库永久剔除（牌库下限 ${MIN_DECK_SIZE} 张），拉高核心牌出现率。`,
+      body: `从你的牌库删去 1 张 ${label}（下限 ${MIN_DECK_SIZE} 张）。对手和公共牌仍能抽到原牌。`,
       tone: 'red',
       rows: rows.length ? rows : undefined,
     }
@@ -667,7 +667,7 @@ export function buildGildedCardTip(
     title: isWild ? '★ 万能鬼牌' : `牌库牌 · ${label}`,
     badge: isWild ? '万能鬼牌' : '牌库中',
     body: isWild
-      ? '万能鬼牌可化作任意点数与花色（仅你与公共牌可摸出），倒置比小模式下会自动选取最有利的最小化牌。'
+      ? '只有你能抽到牌库中的鬼牌。它可化作任意点数与花色，倒置比小时自动选取最有利的小牌。'
       : '当前牌库中的扑克牌；可在午夜黑市工坊删牌、镀金、印牌、贴标或设置禁抽。',
     tone: isWild ? 'gold' : 'neutral',
     rows: rows.length ? rows : undefined,

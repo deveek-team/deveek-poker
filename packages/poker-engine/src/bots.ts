@@ -9,7 +9,7 @@ import {
   type SuperSkillTarget,
 } from '@deveek/protocol'
 import { chooseMove } from './bot-strategy'
-import { botProfileByJoker, botProfileByName } from './bot-styles'
+import { BOT_STYLES, botProfileByJoker, botProfileByName } from './bot-styles'
 import { scoreCategory } from './cards'
 import { evaluateChallengeHand } from './challenge-eval'
 import { recolorCardSuit, shiftCardRank } from './jokers'
@@ -430,10 +430,19 @@ function shouldActivate(
   }
 }
 
+function botProfile(p: { joker: JokerId; name: string }) {
+  return botProfileByJoker(p.joker) ?? botProfileByName(p.name)
+}
+
+export function botStyle(p: { joker: JokerId; name: string }) {
+  const profile = botProfile(p)
+  return profile && BOT_STYLES[profile.style]
+}
+
 export function playBot(table: Table, rolls?: Uint32Array<ArrayBuffer>) {
   const p = table.current!
   let view = table.view(p.seat)
-  const profile = botProfileByJoker(p.joker) ?? botProfileByName(p.name)
+  const profile = botProfile(p)
   const skill = view.skill
   const mods = table.superModsForSeat(p.seat)
 

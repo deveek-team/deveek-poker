@@ -19,6 +19,7 @@ import {
   CHALLENGE_ITEMS,
   CHALLENGE_RELICS,
   MAX_ASCENSION,
+  MAX_DECK_SIZE,
   MAX_ITEM_SLOTS,
   MAX_RELICS,
   MAX_SQUAD_JOKERS,
@@ -78,6 +79,7 @@ export interface ChallengeDebugApi {
   addItem: (id: ChallengeItemId) => void
   fillItems: () => void
   addWilds: (count?: number) => void
+  setPersonalDraws: (card?: Card, copies?: number, rngState?: number) => void
   banRank: (rank: string) => void
   banSuit: (suit: string) => void
   jumpStage: (act: 1 | 2 | 3, stage: 1 | 2 | 3, phase?: ChallengeRunState['phase']) => void
@@ -86,6 +88,8 @@ export interface ChallengeDebugApi {
   gildHoleCards: () => void
   getEffectLog: () => EffectLogEntry[]
   injectTestEffectLog: (count?: number) => void
+  startEffectDemo: (seed?: number) => void
+  stepEffectDemo: (item?: ChallengeItemId, target?: number | string) => void
   unlockAllAscensions: () => void
 }
 
@@ -502,6 +506,28 @@ export function useChallenge(profile: Profile, notify: (msg: string) => void) {
         ? undefined
         : {
       getRun: () => runRef.current,
+      startEffectDemo(seed = 65432) {
+        if (!import.meta.env.DEV) return
+        const demo = createChallengeRun('ch_pyro', 'deep_pockets', 1, seed)
+        demo.squad[0].level = 2
+        demo.items = ['swap_hole', 'board_swap_item', 'burn_board', 'paint_suit', 'freeze_street']
+        launchStageTable(demo)
+      },
+      stepEffectDemo(item, target) {
+        if (!import.meta.env.DEV) return
+        const session = sessionRef.current
+        const cur = runRef.current
+        if (!session || !cur) return
+        const { table, human } = session.controller
+        if (table.current !== human) return
+        if (!item) {
+          table.move(human.seat, { type: table.choices().call ? 'call' : 'check' })
+          session.debugRefresh()
+          return
+        }
+        const slot = cur.items.indexOf(item)
+        if (slot >= 0) session.useItem(slot, target)
+      },
       setGold: (gold: number) => {
         const cur = runRef.current
         if (!cur) return
@@ -600,11 +626,19 @@ export function useChallenge(profile: Profile, notify: (msg: string) => void) {
         const cur = runRef.current
         if (!cur) return
         let added = 0
-        while (added < count && cur.deck.filter((c) => c === WILD_CARD).length < MAX_WILD_CARDS) {
+        while (added < count && cur.deck.length < MAX_DECK_SIZE && cur.deck.filter((c) => c === WILD_CARD).length < MAX_WILD_CARDS) {
           cur.deck = [...cur.deck, WILD_CARD]
           added++
         }
         notify(`DEBUG · 塞入 ${added} 张万能鬼牌 W*`)
+        commitRun(cur)
+      },
+      setPersonalDraws: (card = 'As', copies = 3, rngState = 42) => {
+        const cur = runRef.current
+        if (!cur || cur.phase === 'table' || !cur.deck.includes(card) || card === WILD_CARD || !Number.isFinite(copies)) return
+        const count = Math.max(0, Math.min(Math.floor(copies), MAX_DECK_SIZE - cur.deck.length))
+        cur.deck = [...cur.deck, ...Array<Card>(count).fill(card)]
+        cur.rngState = (rngState >>> 0) || 1
         commitRun(cur)
       },
       banRank: (rank: string) => {
@@ -685,7 +719,7 @@ export function useChallenge(profile: Profile, notify: (msg: string) => void) {
         notify('DEBUG · 已解锁全部 1–5 阶位')
       },
     },
-    [closeStageSession, commitRun, notify, profile.name],
+    [closeStageSession, commitRun, launchStageTable, notify, profile.name],
   )
 
   useEffect(() => {
@@ -723,8 +757,8 @@ export function useChallenge(profile: Profile, notify: (msg: string) => void) {
     rerollShop: () => runShopAction((r) => shopReroll(r), '已刷新黑市货架'),
     banRank: (rank: string) => runShopAction((r) => shopBanRank(r, rank), `已设置单向禁抽点数 ${rank === 'T' ? '10' : rank}`),
     banSuit: (suit: string) => runShopAction((r) => shopBanSuit(r, suit), '已设置单向禁抽花色'),
-    printCard: (card: Card) => runShopAction((r) => shopPrintCard(r, card), '永久印牌成功，已塞入牌库！'),
-    addWild: () => runShopAction((r) => shopAddWild(r), '万能鬼牌 W★ 已塞入牌库！'),
+    printCard: (card: Card) => runShopAction((r) => shopPrintCard(r, card), '印牌成功，副本仅你能抽到！'),
+    addWild: () => runShopAction((r) => shopAddWild(r), '已塞入 1 张仅你能抽到的万能鬼牌 W★！'),
     tagCard: (card: Card, tag: ChallengeCardTag) =>
       runShopAction((r) => shopTagCard(r, card, tag), tag === 'dual_suit' ? '已贴上「双花色」附魔！' : '已贴上「浮动 ±1」附魔！'),
     trimCard: (card: Card) => runShopAction((r) => shopTrimCard(r, card), '已从牌库剔除卡牌'),

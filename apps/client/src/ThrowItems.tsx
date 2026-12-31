@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { THROW_COOLDOWN_MS, THROW_ITEMS, type ItemThrow, type ThrowItem } from '@deveek/protocol'
 import type { ClientSnapshot } from './network'
 import type { Send } from './Seats'
@@ -38,22 +37,11 @@ function useThrowCooldown(lastThrowAt: number | undefined) {
 export function ThrowMenu({ v, to, send, close }: {
   v: ClientSnapshot; to: number; send: Send; close: () => void
 }) {
-  const strip = useRef<HTMLDivElement>(null)
-  const [page, setPage] = useState(0)
   const cooling = useThrowCooldown(v.localLastThrowAt)
-  function scroll(direction: number) {
-    const el = strip.current!
-    el.scrollBy({ left: direction * el.clientWidth, behavior: el.closest('.still') ? 'instant' : 'smooth' })
-  }
   return (
     <div className="throw-menu" role="group" aria-label="丢道具">
-      <div className="throw-heading">
-        <span role="status">{cooling ? '稍候…' : '丢道具'}</span>
-        <button aria-label="上一组道具" title="上一组道具" disabled={page === 0} onClick={() => scroll(-1)}><ChevronLeft /></button>
-        <span>{page + 1} / 2</span>
-        <button aria-label="下一组道具" title="下一组道具" disabled={page === 1} onClick={() => scroll(1)}><ChevronRight /></button>
-      </div>
-      <div className="throw-strip" ref={strip} onScroll={({ currentTarget: el }) => setPage(Math.round(el.scrollLeft / el.clientWidth))}>
+      <div role="status">{cooling ? '稍候…' : '丢道具'}</div>
+      <div className="throw-strip">
         {THROW_ITEMS.map(item => (
           <button
             className="block"

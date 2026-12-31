@@ -29,6 +29,19 @@ function sdRoundBox(px, py, bx, by, r) {
   return hypot(max(qx, 0), max(qy, 0)) + min(max(qx, qy), 0) - r
 }
 
+// Stepped pixel-art card face interior matching PlayingCard.tsx Option D (73 x 93, tight [3, 1, 1] corners):
+// x in [-24, 24) (48px wide), y in [-29, 31) (60px tall), keeping the 1px slate outer border
+// and 2px slim cardstock bottom lip cleanly visible.
+const PIXEL_FACE_CLIP_PATH =
+  'M-22 -29H22V-28H23V-27H24V29H23V30H22V31H-22V30H-23V29H-24V-27H-23V-28H-22Z'
+
+function inPixelFace(dx, dy) {
+  if (dy < -29 || dy >= 31) return false
+  const rowFromEdge = min(dy + 29, 30 - dy)
+  const inset = rowFromEdge === 0 ? 2 : rowFromEdge === 1 ? 1 : 0
+  return dx >= -24 + inset && dx < 24 - inset
+}
+
 // Unified 4C pixel accent star (1x1 pure-white core, soft translucent waist, gentle 5<->7 / 3<->5 breathing).
 const ACCENT_STAR_STAGES = [
   // 0: 3x3 whisper glint
@@ -287,10 +300,10 @@ function renderObsidianFireFrame(buf, phase) {
     const dy = y - 48
     for (let x = 0; x < tile; x++) {
       const dx = x - 48
-      const dp = sdRoundBox(dx, dy - 0.9, 24.0, 29.4, 3.0)
+      const insideFace = inPixelFace(dx, dy)
       const idx = (y * tile + x) * 4
 
-      if (dp <= 0) {
+      if (insideFace) {
         const w1 = 2.8 * sin(dx * 0.14 + t) + 1.0 * cos(dx * 0.22 - t)
         const w2 = 2.4 * sin(dx * 0.17 - t + 1.5)
         let col
@@ -518,7 +531,7 @@ for (const [name, draw] of Object.entries(svgEffects)) {
     return move(48 + tile * col, 48 + tile * row, draw(col / frames, col))
   })
   const svg = `<svg width="${frames * tile}" height="${tile * 2}" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
-    <defs><clipPath id="paper-full"><rect x="-24" y="-28.5" width="48" height="58.8" rx="3"/></clipPath></defs>
+    <defs><clipPath id="paper-full"><path d="${PIXEL_FACE_CLIP_PATH}"/></clipPath></defs>
     ${tiles}</svg>`
   await sharp(Buffer.from(svg))
     .png({ palette: true, compressionLevel: 9 })

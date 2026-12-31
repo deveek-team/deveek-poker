@@ -339,8 +339,8 @@ export const BUILTIN_CHALLENGE_JOKERS: Record<BuiltInChallengeJokerId, Challenge
     tags: ['print_wild', 'enchant_stash'],
     sigil: '🖨',
     accent: '#10b981',
-    text: '主动：将你最大 1 张底牌永久复制 1 份进牌库（满库时自动替换最低牌）。',
-    goldText: '冷却 1 手，且复制牌立刻塞 1 份到下张公牌顶！',
+    text: '主动：永久复制你最大的底牌，仅你能抽到副本（满库替换最低牌）。',
+    goldText: '冷却 1 手，另将 1 张同牌放到下一张公共牌，全桌共享。',
     price: 115,
     active: {
       skillId: 'copier_print_skill',
@@ -359,7 +359,7 @@ export const BUILTIN_CHALLENGE_JOKERS: Record<BuiltInChallengeJokerId, Challenge
     tags: ['print_wild', 'paint_flush'],
     sigil: '★',
     accent: '#facc15',
-    text: '入队与每过一关各塞 1 张万能鬼牌（★），对手发牌永不摸鬼牌！',
+    text: '入队和每次过关各塞入 1 张万能鬼牌（★），仅你能抽到。',
     goldText: '立刻再塞 1 张万能鬼牌（★），牌库鬼牌上限提至 6 张！',
     price: 135,
     params: { wildInject: [1, 1] },
@@ -967,7 +967,7 @@ export const CHALLENGE_RELICS: Record<ChallengeRelicId, RelicSpec> = {
     archetype: '超规',
     complexity: 'medium',
     tags: ['print_wild'],
-    text: '立刻往牌库塞 1 张万能鬼牌（★），每次过关再多塞 1 张！',
+    text: '立刻塞入 1 张仅你能抽到的万能鬼牌（★），每次过关再塞 1 张。',
     price: 155,
   },
   must_high_card: {
@@ -1022,7 +1022,7 @@ export const CHALLENGE_RELICS: Record<ChallengeRelicId, RelicSpec> = {
     archetype: '超规',
     complexity: 'simple',
     tags: ['print_wild'],
-    text: '立刻复制 1 张最高牌入库，此后每次过关再自动复制 1 张（轻松五条！）。',
+    text: '立刻复制 1 张最高牌，每次过关再复制 1 张。仅你能抽到副本。',
     price: 120,
   },
 
@@ -1327,13 +1327,13 @@ export const STARTING_BLESSINGS: readonly StartingBlessing[] = [
     id: 'deck_cut',
     name: '禁抽印牌包',
     complexity: 'simple',
-    text: '开局永久禁抽点数 2 与 3，并额外印入 1 张 A♠。',
+    text: '开局永久禁抽点数 2 与 3，并印入 1 张仅你能抽到的 A♠。',
   },
   {
     id: 'deep_pockets',
     name: '厚本入桌',
     complexity: 'simple',
-    text: '每关起始筹码 +350，并塞入 1 张万能鬼牌（★）进牌库。',
+    text: '每关起始筹码 +350，开局塞入 1 张仅你能抽到的万能鬼牌（★）。',
   },
   {
     id: 'gadget_kit',
@@ -1743,8 +1743,8 @@ export const CHALLENGE_SHOP_OPS: readonly ShopOpSpec[] = [
   { id: 'shop_relic', name: '购买/出售秘技', complexity: 'simple', text: '买规则篡改或扩容秘技（上限 5 件），可卖旧换新。' },
   { id: 'shop_ban_rank', name: '商人禁抽点数', complexity: 'simple', text: '指定某点数只有你自己永不抽到（对手照常抽到，最多禁 5 个）。' },
   { id: 'shop_ban_suit', name: '商人禁抽花色', complexity: 'simple', text: '指定某花色只有你自己永不抽到（对手照常抽到，最多禁 2 种）。' },
-  { id: 'shop_print', name: '永久印牌/塞鬼牌', complexity: 'simple', text: '永久复制 1 张高牌进牌库（凑五条！），或高价塞入万能鬼牌。' },
-  { id: 'shop_trim', name: '永久删牌', complexity: 'simple', text: '从全桌牌库永久删去指定低牌或异色牌（下限 20 张）。' },
+  { id: 'shop_print', name: '永久印牌/塞鬼牌', complexity: 'simple', text: '永久复制 1 张牌或塞入万能鬼牌。新增的牌仅你能抽到。' },
+  { id: 'shop_trim', name: '永久删牌', complexity: 'simple', text: '从你的牌库永久删去指定牌或异色牌（下限 20 张），不影响对手和公共牌。' },
   { id: 'shop_tag', name: '单牌贴标附魔', complexity: 'simple', text: '给牌库单牌贴「双花色」「浮动±1」或「镀金(+15金)」标签。' },
 ]
 

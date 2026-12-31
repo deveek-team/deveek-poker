@@ -31,6 +31,7 @@ import {
 
 export function Actions({
   v,
+  motion,
   settling = false,
   send,
   pending = emptyPending,
@@ -41,6 +42,7 @@ export function Actions({
   quickSkillReq,
 }: {
   v: ClientSnapshot
+  motion: boolean
   settling?: boolean
   send: Send
   pending?: PendingTracker
@@ -867,7 +869,7 @@ export function Actions({
           }}
           small
         >
-          <TurnFuse deadline={v.localDeadline} duration={v.rules.seconds * 1000} paused={turnPending} />
+          <TurnFuse motion={motion} deadline={v.localDeadline} duration={v.rules.seconds * 1000} paused={turnPending} />
           <p>{skill.text}</p>
           {v.skill.kind === 'bet_show' ? (
             <ChooseHole
@@ -1058,7 +1060,7 @@ export function Actions({
       {v.skillPending && (
         <Modal title={JOKER_SKILLS[v.skillPending.id].name} small>
           {!ch && v.deadline > 0 && (
-            <TurnFuse deadline={v.localDeadline} duration={v.rules.seconds * 1000} paused={turnPending} />
+            <TurnFuse motion={motion} deadline={v.localDeadline} duration={v.rules.seconds * 1000} paused={turnPending} />
           )}
           <p>{v.skillPending.prompt}</p>
           <div className="joker-pending-card">
@@ -1085,7 +1087,7 @@ export function Actions({
       {callOpen && v.showOnCall && (
         <Modal title={'亮牌并跟注 ' + fmt(call)} close={() => setCallOpen(false)} small>
           {!ch && v.deadline > 0 && (
-            <TurnFuse deadline={v.localDeadline} duration={v.rules.seconds * 1000} paused={turnPending} />
+            <TurnFuse motion={motion} deadline={v.localDeadline} duration={v.rules.seconds * 1000} paused={turnPending} />
           )}
           <p>选择一张底牌公开。</p>
           <ChooseHole cards={me.cards} select={(i) => {

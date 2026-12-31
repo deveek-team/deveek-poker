@@ -606,7 +606,11 @@ export function solveStrategy(position: BotPosition, seed: number) {
     position.actions.filter((a) => a.street === board.length && a.raise).length >= 2
   )
     root.moves = root.moves.filter((move) => move.type !== 'raise')
-  if (!board.length) root.moves = preflopMoves(position, root.moves)
+  if (!board.length) {
+    // A hook can forbid folding even when the preflop range would fold to a shove.
+    const preferred = preflopMoves(position, root.moves)
+    if (preferred.length) root.moves = preferred
+  }
   if (root.moves.length === 1) return [{ move: root.moves[0], probability: 1 }]
   const random = seededRandom(seed)
   const deals = dealSampler(position, random)

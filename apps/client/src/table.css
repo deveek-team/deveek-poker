@@ -593,8 +593,6 @@
   background: transparent;
   box-shadow: none;
   overflow: visible;
-  scale: 0.975 0.97;
-  translate: 0 -0.5%;
 }
 .game :is(.board, .inhand, .reveal) .face {
   aspect-ratio: 40 / 51;
@@ -602,9 +600,12 @@
 .game.showdown :is(.board, .hero-seat:not(.folded) .inhand, .reveal) .face:not(.best-card, [data-hand-rank]) {
   filter: brightness(0.75) saturate(0.72);
 }
-.game :is(.board, .inhand, .reveal) .best-card {
+/* Expanded hands must keep their left-to-right stacking order through showdown. */
+.game :is(.board, .inhand[data-count='2'], .reveal) .best-card {
   z-index: 1;
-  box-shadow: 0 7px 12px #041b1799;
+}
+.game :is(.board, .inhand, .reveal) .best-card .card-paper {
+  filter: drop-shadow(0 6px 0 rgba(4, 18, 22, 0.56));
 }
 .dealer-seal {
   position: absolute;
@@ -669,24 +670,117 @@
     opacity: 0;
   }
 }
-.seat-detail,
-.seat-cards {
-  display: flex;
+.seat-detail {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  justify-content: center;
-  gap: 10px;
+  gap: 14px 18px;
 }
-.seat-detail img {
-  width: min(119px, 17dvh);
+.seat-detail-art .avatar {
+  width: min(94px, 15dvh);
 }
 .seat-detail-art {
   position: relative;
 }
-.seat-cards .card {
-  width: min(80px, 14dvh);
+.seat-summary {
+  display: grid;
+  gap: 9px;
+  line-height: var(--lh-ui);
 }
-.seat-cards strong {
+.seat-identity,
+.seat-session,
+.seat-rates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+.seat-identity strong {
+  font-size: var(--fs-lead);
+}
+.seat-identity span {
   color: var(--gold);
+  font-size: var(--fs-ui);
+}
+.seat-summary p {
+  text-wrap: balance;
+}
+.seat-summary p,
+.seat-session,
+.seat-rates {
+  color: #c5dedf;
+  font-size: var(--fs-ui);
+}
+.seat-detail b {
+  font-family: var(--amount);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-body);
+  line-height: var(--lh-tight);
+}
+.seat-balance {
+  color: var(--gold);
+}
+.seat-rates {
+  grid-column: 1 / -1;
+  padding: 10px 14px;
+  background: var(--bal-tray);
+  clip-path: var(--px-clip-sm);
+}
+.seat-rates b {
+  color: #82ffdf;
+}
+.seat-rates > span:first-child b,
+.seat-session b:not(.up, .down) {
+  color: #fffef7;
+}
+@media (max-height: 560px) and (min-width: 550px) {
+  dialog.seat-dialog:has(.emote-menu, .throw-menu) {
+    width: min(696px, 96%);
+  }
+  .seat-dialog:has(.emote-menu, .throw-menu) .panel {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+    padding: 10px 14px 14px;
+    gap: 10px 16px;
+  }
+  .seat-dialog .panel > * {
+    grid-column: 1 / -1;
+  }
+  .seat-dialog .modal-title {
+    padding-bottom: 6px;
+  }
+  .seat-dialog .panel > :is(.throw-menu, .emote-menu) {
+    grid-area: 2 / 1;
+  }
+  .seat-dialog :is(.throw-menu, .emote-menu) ~ .seat-detail {
+    grid-area: 2 / 2;
+    gap: 10px 12px;
+  }
+  .seat-summary {
+    gap: 6px;
+  }
+  .seat-rates {
+    padding: 8px;
+  }
+}
+@media (max-height: 560px) and (max-width: 660px) {
+  .seat-dialog .emote-heading > span {
+    display: none;
+  }
+  .seat-dialog .emote-tabs {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .seat-rates {
+    align-items: center;
+  }
+  .seat-rates > span:not(:first-child) {
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+  }
 }
 .flying-chip {
   position: absolute;
@@ -818,7 +912,7 @@
 }
 .board-slot .back {
   position: absolute;
-  inset: 1.47% 1.75% 2.45% 1.75%;
+  inset: 0;
   visibility: hidden;
   overflow: visible;
   border: 0;
@@ -958,8 +1052,9 @@
   --size: min(calc(16cqh - 38px), 90px);
 }
 .inhand {
+  --hand-width: min(23cqh, 25cqw, 176px);
   gap: 0;
-  width: min(23cqh, 25cqw, 176px);
+  width: var(--hand-width);
   aspect-ratio: 1.54;
   text-shadow: none;
 }
@@ -1396,7 +1491,7 @@
     --hero: 24%;
   }
   .inhand {
-    width: min(29cqh, 22cqw, 260px);
+    --hand-width: min(29cqh, 22cqw, 260px);
   }
   .game .hero-cards > .turn-fuse {
     bottom: calc(100% + 1cqh + 8px);
@@ -1559,6 +1654,66 @@
   .local-game {
     font-size: var(--fs-ui);
   }
+  .at-table {
+    --bar-top: max(4px, env(safe-area-inset-top));
+    --bar-side: max(8px, env(safe-area-inset-left));
+    --bar-right: max(8px, env(safe-area-inset-right));
+  }
+  .at-table .room-tools .code {
+    min-height: 44px;
+    gap: 5px;
+    padding: 0 7px;
+  }
+  .at-table .room-tools .code::before,
+  .at-table .room-tools .code::after {
+    inset-block: 5px;
+  }
+  .at-table .room-tools .code span {
+    display: none;
+  }
+  .at-table .room-tools .code b {
+    font-size: var(--fs-ui);
+  }
+  .at-table :is(.tools, .room-tools) .tool:not([aria-pressed='true'], .green, .orange) {
+    --face: #233f48;
+    --drop: 2px;
+    color: #daeeed;
+  }
+  .room-tools:has(.table-more:popover-open) .block.more-trigger {
+    --face: var(--bal-orange);
+    color: white;
+  }
+  .table-more {
+    position: fixed;
+    inset: calc(var(--bar-top) + 46px) auto auto var(--bar-side);
+    margin: 0;
+    max-height: calc(100dvh - var(--bar-top) - 106px);
+    padding: 6px;
+    border: 2px solid #93afb2;
+    border-radius: 6px;
+    background: var(--bal-panel);
+    box-shadow: 0 4px var(--bal-shadow), 0 8px 18px #04152666;
+  }
+  .table-more:popover-open {
+    display: grid;
+    grid-template-columns: repeat(2, 98px);
+    gap: 2px 4px;
+  }
+  .room-tools .table-more .block {
+    --by: 3px;
+    --bx: 0px;
+    --drop: 2px;
+    width: 100%;
+    height: 44px;
+    padding: 0 5px;
+    font-size: var(--fs-ui);
+  }
+  .table-more .settlement-tool span {
+    display: inline;
+  }
+  .table-more .block[aria-pressed='true'] {
+    --face: var(--bal-orange);
+  }
   .lobby {
     padding-top: calc(var(--bar-top) + var(--tool-size) + 12px);
     padding-bottom: calc(var(--bottom) + 4px);
@@ -1566,6 +1721,23 @@
   .game {
     padding-top: calc(var(--bar-top) + 45px);
     padding-bottom: max(6px, env(safe-area-inset-bottom));
+  }
+  /* The space between the two tool groups fits one, two or three seats.
+     Skills and challenge tables always keep the full top lane for their HUD. */
+  @media (min-width: 590px) {
+    .game[data-mode='classic']:has(.north > .seat:only-child) {
+      padding-top: calc(var(--bar-top) + 10px);
+    }
+  }
+  @media (min-width: 700px) {
+    .game[data-mode='classic']:not(:has(.north > :nth-child(3))) {
+      padding-top: calc(var(--bar-top) + 10px);
+    }
+  }
+  @media (min-width: 840px) {
+    .game[data-mode='classic'] {
+      padding-top: calc(var(--bar-top) + 10px);
+    }
   }
   .lobby {
     gap: 6px;
@@ -1610,29 +1782,27 @@
     gap: 2px;
   }
   .community {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-content: center;
-    gap: 5px;
+    gap: clamp(3px, 2cqh, 8px);
     padding-bottom: 0;
   }
   .community-footer {
     height: 22px;
   }
   .table-score {
-    width: min(100%, 350px);
-    height: 22px;
+    width: min(100%, max(300px, 100cqh), 386px);
+    height: clamp(22px, 11cqh, 36px);
+    grid-template-rows: 100%;
     column-gap: 8px;
   }
+  /* Extend the touch target upward, keeping the cards below independently tappable. */
+  .table-score-slot.is-right {
+    align-self: end;
+    margin-bottom: -3px;
+  }
   .board {
-    --card-height: 13dvh;
-    --community-card: min(var(--card-height), calc((100% - 4 * var(--card-gap)) / 5));
+    --community-card: min(17.5cqh, 70px, calc((100% - 4 * var(--card-gap)) / 5));
     width: 100%;
     gap: var(--card-gap);
-  }
-  .many .board {
-    --card-height: min(12dvh, 18cqh);
   }
   .board > .board-slot {
     width: var(--community-card);
@@ -1656,7 +1826,7 @@
     max-width: clamp(320px, min(58vw, 108dvh), 460px);
   }
   .actions.moves:has(.gto-trigger) {
-    max-width: min(100%, 560px);
+    max-width: min(100%, 540px);
     gap: 6px;
   }
   .actions.after .block,
@@ -1690,30 +1860,40 @@
 
 @media (max-height: 560px) {
   .rail {
-    --side: clamp(98px, 18%, 146px);
-    --head: 26%;
-    --hero: 23%;
+    --side: clamp(110px, 21%, 198px);
+    --head: 27%;
+    --hero: 25%;
   }
   .north {
-    gap: 5px;
+    gap: clamp(8px, 4cqw - 20px, 36px);
     align-items: center;
+  }
+  /* Leave room for the five right-hand tools and the dealer seal at the edge. */
+  .north:has(> :nth-child(3)) {
+    gap: clamp(8px, 5cqw - 32px, 28px);
+  }
+  .north:has(> :nth-child(3)) .seat {
+    max-width: 114px;
+  }
+  :is(.west, .east):has(> .seat:only-child) {
+    grid-row: 2;
   }
   .player,
   .my-profile {
-    --size: min(5.8cqw, 14.5cqh, 46px);
+    --size: min(6cqw, 14cqh, 46px);
     --cards-tilt-pad: 2px;
     --reveal-card: clamp(14px, calc((var(--size) * 95 / 71 - 19px) / 1.35), 25px);
     --reveal-slot: calc(var(--reveal-card) * 2 + var(--cards-tilt-pad) * 2);
     flex-direction: column;
-    width: min(100%, 134px);
-    gap: 2px;
+    width: min(100%, 122px);
+    gap: 4px;
     font-size: var(--fs-ui);
   }
   .seat {
     --seat-pad: 0px;
     --seat-anchor: calc(var(--size) / 2);
     align-items: center;
-    width: min(100%, 134px);
+    width: min(100%, clamp(104px, 16cqw, 122px));
   }
   .east .seat {
     align-items: center;
@@ -1727,7 +1907,8 @@
     justify-content: flex-start;
     gap: 4px;
   }
-  .east .seat .seat-hand {
+  .east .seat .seat-hand,
+  .north > .seat:last-child:not(:only-child) .seat-hand {
     flex-direction: row-reverse;
     padding-inline: 0;
   }
@@ -1748,7 +1929,8 @@
     flex-wrap: nowrap;
     gap: 4px;
   }
-  .east .seat .player-data {
+  .east .seat .player-data,
+  .north > .seat:last-child:not(:only-child) .player-data {
     justify-content: flex-end;
   }
   .seat .player-name {
@@ -1760,7 +1942,7 @@
   }
   .my-profile {
     flex-direction: row;
-    width: clamp(106px, 18cqw, 128px);
+    width: var(--hero-wing);
     gap: 5px;
   }
   .my-profile .player-data {
@@ -1781,22 +1963,37 @@
     bottom: -4px;
   }
   .hero-seat {
-    gap: 8px;
+    --hero-wing: clamp(106px, 18cqw, 128px);
+    gap: clamp(6px, 1.6cqw, 16px);
     padding-top: 2px;
   }
   .inhand {
-    width: min(25cqh, 92px);
+    --hand-width: min(31.5cqh, 17cqw, 116px);
+    flex: none;
   }
   .my-state {
+    width: var(--hero-wing);
+    grid-template-columns: minmax(0, 1fr) 62px;
+    column-gap: 2px;
     font-size: var(--fs-ui);
   }
-  .seat-hand > .turn-fuse {
-    top: 100%;
+  .my-state .show-hand {
+    min-height: 44px;
+  }
+  .my-state .show-hand::before,
+  .my-state .show-hand::after {
+    inset-block: 7px;
+  }
+  .my-show-slot:has(.seven-two-claim) {
+    grid-area: 1 / 1 / 2 / 3;
+  }
+  .game .seat-hand > .turn-fuse {
+    top: -5px;
   }
 }
 @media (max-height: 380px) {
   .rail {
-    --head: 30%;
+    --head: 29%;
   }
   .community {
     gap: 3px;
@@ -1806,7 +2003,7 @@
   }
   .table-score {
     width: min(100%, 316px);
-    height: 19px;
+    height: clamp(19px, 11cqh, 30px);
     column-gap: 6px;
   }
   .pot {
@@ -1817,20 +2014,17 @@
     height: 12px;
   }
   .pot strong {
-    font-size: var(--fs-ui);
+    font-size: var(--fs-lead);
   }
   .board {
     --card-gap: 6px;
-    --community-card: min(16.5cqh, 10.5dvh, calc((100% - 4 * var(--card-gap)) / 5));
+    --community-card: min(16.5cqh, calc((100% - 4 * var(--card-gap)) / 5));
   }
   .player,
   .seat {
     --reveal-card: clamp(14px, calc((var(--size) * 95 / 71 - 16px) / 1.35), 22px);
     font-size: var(--fs-meta);
-    width: min(100%, 102px);
-  }
-  .my-profile {
-    width: 106px;
+    gap: 3px;
   }
   .actions.after .block {
     max-width: 116px;

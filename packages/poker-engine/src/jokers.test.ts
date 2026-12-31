@@ -184,6 +184,7 @@ describe('Joker mode (Super Mode v2)', () => {
     expect(gBlaze.table.board).not.toContain(burned)
     const blazeLog = (gBlaze.table.view(gBlaze.big.seat).effectLog ?? []).find((e) => e.title === '焚桌烧牌')
     expect(blazeLog?.detail).toContain('彻底烧毁公牌')
+    expect(blazeLog?.cue).toEqual({ kind: 'burn', board: 1 })
     expect(blazeLog?.detail).not.toContain('不补牌')
     // Even if Blaze is reset (e.g. multi-burn), burning down to 1 and 0 board cards works cleanly and settles showdown!
     gBlaze.big.jokerWait = 0
@@ -249,6 +250,10 @@ describe('Joker mode (Super Mode v2)', () => {
     expect(gSun.button.cards).toContain(give)
     const victimLog = (gSun.table.view(gSun.button.seat).effectLog ?? []).at(-1)!
     expect(victimLog.private).toBe(true)
+    const publicCue = { kind: 'swap', target: gSun.button.seat }
+    expect(gSun.table.effectLogForSeat(-1).at(-1)?.cue).toEqual(publicCue)
+    expect(gSun.table.view(gSun.big.seat).effectLog?.at(-1)?.cue).toEqual({ ...publicCue, hole: 1 })
+    expect(victimLog.cue).toEqual({ ...publicCue, hole: gSun.button.cards.indexOf(give) })
     expect(victimLog.detail).toContain('被 甲 换成了')
 
     // Mime: copy opponent's random hole card into caster's 3rd card

@@ -22,6 +22,7 @@ import {
   createChallengeRun,
   createLiveStageTable,
   detectActiveCombos,
+  fullStandardDeck,
   generateShop,
   getChallengeJokerSpec,
   getEffectiveStageSpec,
@@ -46,7 +47,7 @@ import {
   shopUpgradeJoker,
   stageBlindForHand,
 } from './challenge'
-import { runBatchSimulation } from './challenge-sim'
+import { runBatchSimulation, simulateChallengeRun } from './challenge-sim'
 
 afterEach(() => {
   clearCustomBlankJokers()
@@ -273,6 +274,124 @@ describe('challenge v3 merchant workshop, asymmetric ban-draw, live mechanics, a
     for (const p of ctrl.table.players) {
       if (p.bot) expect(p.cards).not.toContain(WILD_CARD)
     }
+  })
+
+  it('keeps private copies and wilds out of bot deals, forecasts, board streets and bot redraws', () => {
+    const run = createChallengeRun('ch_dealer_crown', 'gold_vault', 1, 42)
+    run.squad.push({ id: 'ch_third_hand', level: 1, wait: 0 })
+    const { table, human } = createLiveStageTable(run, { name: '印牌测试', joker: 'lulu' })
+    const rest = fullStandardDeck().filter((c) => c !== 'As' && c !== 'Ks')
+    const bots = table.players.filter((p) => p.bot)
+    const sharedHoles = ['As', ...rest.splice(0, bots.length * 2 - 1)]
+    const board = [rest[1], rest[2], rest[3], rest[5], rest[7]]
+    table.start(['Ks', 'Ks', WILD_CARD, 'As', 'As', ...sharedHoles.slice(1), rest[0], WILD_CARD, 'As', ...rest.slice(1), 'As', WILD_CARD])
+    expect(bots.flatMap((p) => p.cards)).toEqual(sharedHoles)
+    expect(human.cards).toEqual(['Ks', 'Ks', WILD_CARD])
+    expect(table.cheatPeekDeckTop(4)).toEqual(board.slice(0, 4))
+    const privateTitles = ['抽到印牌副本', '抽到万能鬼牌']
+    expect(table.effectLogForSeat(human.seat).filter((e) => e.private).map((e) => e.title)).toEqual(privateTitles)
+    expect(table.effectLogForSeat(bots[0].seat).some((e) => privateTitles.includes(e.title))).toBe(false)
+    table.cheatForceEnemyRedraw(human, bots[0].id, '逼换')
+    expect(bots[0].cards).not.toContain(WILD_CARD)
+    expect(table.cheatMulliganHand(human)).toEqual([WILD_CARD, 'As', rest.at(-2)])
+    for (let step = 0; table.current && step < 40; step++) {
+      table.move(table.current.seat, table.choices().call ? { type: 'call' } : { type: 'check' })
+    }
+    expect(table.board).toEqual(board)
+  })
+
+  it('filters trims and bans only for the player, including redraws and boss-forced replacements', () => {
+    const run = createChallengeRun('ch_dealer_crown', 'gold_vault', 1, 42)
+    run.gold = 2000
+    run.shop = generateShop(run)
+    for (const card of ['As', 'Ac', 'Ah']) expect(shopTrimCard(run, card)).toBeUndefined()
+    expect(shopBanRank(run, '2')).toBeUndefined()
+    const { table, human } = createLiveStageTable(run, { name: '删牌测试', joker: 'lulu' })
+    const bots = table.players.filter((p) => p.bot)
+    const rest = fullStandardDeck().filter((card) => !['A', '2'].includes(card[0]))
+    const botCards = ['As', '2c', ...rest.splice(0, bots.length * 2 - 2)]
+    table.start(['As', '2c', ...rest.slice(0, 2), ...botCards.slice(2), 'Ac', '2h', ...rest.slice(2), '2s', 'Ah'])
+    expect(bots.flatMap((p) => p.cards)).toEqual(botCards)
+    expect(human.cards).toEqual(rest.slice(0, 2))
+    expect(table.cheatPeekDeckTop(1)).toEqual(['2h'])
+    expect(table.cheatSwapHoleByBot(bots[0], human, '扒手')?.newCard).toBe(rest.at(-1))
+    expect(table.cheatSwapHole(human, 0, '换牌', false, () => false)).toBe(rest.at(-2))
+    expect(table.cheatDrawExtraHole(human, '补牌', 1).fresh).toBe(rest.at(-3))
+    expect(table.cheatMulliganHand(human)).toEqual(rest.slice(-6, -3).reverse())
+  })
+
+  it('keeps deleted originals in the seeded shared deck even when the personal deck is tiny', () => {
+    const run = createChallengeRun('ch_dealer_crown', 'gold_vault', 1, 66)
+    const trimmed = structuredClone(run)
+    trimmed.deck = run.deck.slice(0, MIN_DECK_SIZE)
+    for (const r of [run, trimmed]) {
+      const { table, human } = createLiveStageTable(r, { name: '提纯测试', joker: 'lulu' })
+      table.start()
+      expect(human.cards).toHaveLength(2)
+      expect(human.cards.every((c) => r.deck.includes(c))).toBe(true)
+      const all = table.players.flatMap((p) => p.cards)
+      for (let c = table.cheatDrawExclusiveCard(); c; c = table.cheatDrawExclusiveCard()) all.push(c)
+      expect(all.sort()).toEqual(fullStandardDeck().sort())
+    }
+  })
+
+  it('draws a single wild in exactly two of its 53 possible positions, even on the button', () => {
+    const hits: number[] = []
+    for (let i = 0; i <= 52; i++) {
+      const run = createChallengeRun('ch_dealer_crown', 'deep_pockets', 1, 42)
+      const { table, human } = createLiveStageTable(run, { name: '概率测试', joker: 'lulu' })
+      const deck = fullStandardDeck()
+      deck.splice(i, 0, WILD_CARD)
+      table.start(deck)
+      if (human.cards.includes(WILD_CARD)) hits.push(i)
+    }
+    expect(hits).toEqual([0, 1])
+  })
+
+  it('prevents wilds from leaving the hand via a board swap or a pickpocket', () => {
+    const run = createChallengeRun('ch_dealer_crown', 'gold_vault', 1, 42)
+    const { table, human } = createLiveStageTable(run, { name: '鬼牌测试', joker: 'lulu' })
+    table.start([WILD_CARD, WILD_CARD, ...fullStandardDeck()])
+    while (table.phase === 'preflop' && table.current) {
+      table.move(table.current.seat, table.choices().call ? { type: 'call' } : { type: 'check' })
+    }
+    const bot = table.players.find((p) => p.bot)!
+    expect(() => table.cheatSwapHoleWithEnemy(human, bot.id)).toThrow('鬼牌')
+    expect(() => table.cheatSwapHoleWithBoard(human, 0, 0)).toThrow('鬼牌')
+    expect(human.cards).toEqual([WILD_CARD, WILD_CARD])
+    expect([...bot.cards, ...table.board]).not.toContain(WILD_CARD)
+  })
+
+  it('leaves rejected personal candidates available only for the next human draw', () => {
+    const run = createChallengeRun('ch_sleight', 'gold_vault', 1, 42)
+    const { table, human } = createLiveStageTable(run, { name: '换牌测试', joker: 'lulu' })
+    table.start([...fullStandardDeck(), 'As', WILD_CARD, WILD_CARD])
+    const preview = table.cheatPeekDeckTop(4)
+    const before = table.deckRemaining()
+    expect(table.cheatDrawExtraHole(human, '暗抽', 3).candidates).toEqual([WILD_CARD, WILD_CARD, 'As'])
+    expect(table.deckRemaining()).toBe(before - 1)
+    expect(table.cheatSwapHole(human, 0, '换牌', true)).toBe(WILD_CARD)
+    expect(table.cheatSwapHole(human, 1)).toBe('As')
+    expect(table.cheatPeekDeckTop(4)).toEqual(preview)
+  })
+
+  it('keeps the upgraded copier’s explicit shared board effect separate from its permanent print', () => {
+    const run = createChallengeRun('ch_copier', 'gold_vault', 1, 42)
+    run.squad[0].level = 2
+    const ctrl = createLiveStageTable(run, { name: '复印测试', joker: 'lulu' })
+    const { table, human } = ctrl
+    table.start(fullStandardDeck())
+    while (table.current && table.current !== human) {
+      table.move(table.current.seat, table.choices().call ? { type: 'call' } : { type: 'check' })
+    }
+    expect(ctrl.useSquadSkill('ch_copier')).toBeUndefined()
+    expect(run.deck).toHaveLength(53)
+    expect(table.cheatPeekDeckTop(1)).toEqual(run.deck.slice(-1))
+  })
+
+  it('can finish a seeded private-deck run with a hooked bot facing a preflop shove', () => {
+    const result = simulateChallengeRun({ seed: 648468859, ascension: 1, playstyle: 'mixed' })
+    expect(result.error).toBeUndefined()
   })
 
   it('executes v3 active skills, cheat items, stage-start logs, and full shop/reward/event loop without table card-flip leaks', () => {

@@ -1,4 +1,3 @@
-import { useId } from 'react'
 import { cardBackSrc, useCardBack, type CardBackId } from './card-backs'
 
 // Pixel outlines use a 13-unit cap height. Rotate the six for the nine.
@@ -31,7 +30,7 @@ function suitScale(suit: string, scale = 1) {
   return suit === 'd' ? `scale(${scale * 20 / 21} ${scale * 24 / 21})` : `scale(${scale})`
 }
 
-// Balance top/bottom paper margins (4.7 vs ~5.6 in a 47.35-tall face) and match heart optical height.
+// Balance top/bottom paper margins and match heart optical height.
 const RANK_TRANSFORM = 'translate(-15.5 -18.3) scale(.93 .97)'
 
 function pipTransform(suit: string) {
@@ -48,6 +47,35 @@ const symbols: Record<string, string> = {
   '*': wildStar,
 }
 
+// Unified 73 x 93 Option D pixel-art cardstock chassis (exact match to scripts/card-backs.mjs).
+// Tight [3, 1, 1] pixel rounded corners, 1px soft slate outer ink border (#28354a),
+// 1px top/left light catch + right/bottom bevel, and slim 2px shaded 3D cardstock lip.
+const PIXEL_OUTLINE = 'M3 0H70V1H72V3H73V90H72V92H70V93H3V92H1V90H0V3H1V1H3Z'
+const PIXEL_LIP_BOT = 'M3 1H70V2H71V3H72V90H71V91H70V92H3V91H2V90H1V3H2V2H3Z'
+const PIXEL_LIP_TOP = 'M3 1H70V2H71V3H72V90H70V91H3V90H1V3H2V2H3Z'
+const PIXEL_FACE_SHADE = 'M3 1H70V2H71V3H72V89H70V90H3V89H1V3H2V2H3Z'
+const PIXEL_FACE_HI = 'M3 1H70V2H70V3H71V88H70V89H3V88H1V3H2V2H3Z'
+const PIXEL_FACE_FILL = 'M3 2H70V3H71V88H70V89H3V88H2V3H3Z'
+
+const PAPER_PALETTE = {
+  normal: {
+    outline: '#28354a',
+    lipBot: '#bdb29d',
+    lipTop: '#d8cebc',
+    faceShade: '#ede5d5',
+    faceHi: '#ffffff',
+    faceFill: '#fffbf2',
+  },
+  wild: {
+    outline: '#ffda54',
+    lipBot: '#8c5f12',
+    lipTop: '#c99224',
+    faceShade: '#1c102e',
+    faceHi: '#6b4499',
+    faceFill: '#301c4a',
+  },
+} as const
+
 export function Suit({ s }: { s: string }) {
   return (
     <svg className={'suit ' + (s === '*' ? 'wild' : s)} viewBox="-12 -12 24 24" fill="currentColor" aria-hidden="true">
@@ -57,39 +85,20 @@ export function Suit({ s }: { s: string }) {
 }
 
 export function CardPrint({ rank, suit }: { rank: string; suit: string }) {
-  const paper = useId()
   const isWild = suit === '*' || rank === '鬼' || rank === 'W'
   const glyphKey = isWild ? 'W' : rank === '9' ? '6' : rank
   const pipKey = isWild ? '*' : suit
+  const pal = isWild ? PAPER_PALETTE.wild : PAPER_PALETTE.normal
   return (
     <>
-      <svg className="card-print card-paper" viewBox="-20 -24 40 51" aria-hidden="true">
-        <defs>
-          <linearGradient id={paper} x2=".22" y2="1">
-            <stop stopColor={isWild ? '#392252' : '#fffcf5'} />
-            <stop offset="1" stopColor={isWild ? '#1e1430' : '#f7f1e6'} />
-          </linearGradient>
-        </defs>
-        <rect
-          x="-19.3"
-          y="-23.25"
-          width="38.6"
-          height="49"
-          rx="2.65"
-          fill={isWild ? '#a8781b' : '#c9beac'}
-          stroke={isWild ? '#ffda54' : '#10172bc9'}
-          strokeWidth=".95"
-        />
-        <rect
-          x="-19.3"
-          y="-23"
-          width="38.6"
-          height="47.35"
-          rx="2.65"
-          fill={`url(#${paper})`}
-          stroke={isWild ? '#ffe892' : '#fff'}
-          strokeWidth=".55"
-        />
+      <svg className="card-print card-paper" viewBox="0 0 73 93" shapeRendering="crispEdges" aria-hidden="true">
+        <rect x="0" y="0" width="73" height="93" fill="none" />
+        <path d={PIXEL_OUTLINE} fill={pal.outline} />
+        <path d={PIXEL_LIP_BOT} fill={pal.lipBot} />
+        <path d={PIXEL_LIP_TOP} fill={pal.lipTop} />
+        <path d={PIXEL_FACE_SHADE} fill={pal.faceShade} />
+        <path d={PIXEL_FACE_HI} fill={pal.faceHi} />
+        <path d={PIXEL_FACE_FILL} fill={pal.faceFill} />
       </svg>
       <svg className="card-print" viewBox="-20 -24 40 51" fill="currentColor" aria-hidden="true">
         <g className="card-top">
@@ -120,8 +129,8 @@ export function CardBack({
     <div className={className} data-card-back={resolved} role="img" aria-label="牌背">
       <img
         className="card-print card-back-art"
-        width={57}
-        height={73}
+        width={73}
+        height={93}
         draggable={false}
         src={cardBackSrc(resolved)}
         alt=""
@@ -130,20 +139,23 @@ export function CardBack({
   )
 }
 
-let reelPaperUid = 0
 export function cardFaceMarkup(card: string): string {
   const isWild = card === 'W*' || card[0] === 'W'
   const rank = isWild ? 'W' : card[0] === 'T' ? '10' : card[0]
   const suit = isWild ? '*' : card[1]
-  const gid = 'rv-paper-' + (++reelPaperUid)
   const idx = indices[rank === '9' ? '6' : rank] ?? indices.W
   const rot9 = rank === '9' ? ' transform="rotate(180 5 6.5)"' : ''
   const cls = isWild ? 'wild' : suit
+  const pal = isWild ? PAPER_PALETTE.wild : PAPER_PALETTE.normal
   return `<div class="card rv-reel-face ${cls}">
-    <svg class="card-print card-paper" viewBox="-20 -24 40 51" aria-hidden="true">
-      <defs><linearGradient id="${gid}" x2=".22" y2="1"><stop stop-color="${isWild ? '#392252' : '#fffcf5'}"/><stop offset="1" stop-color="${isWild ? '#1e1430' : '#f7f1e6'}"/></linearGradient></defs>
-      <rect x="-19.3" y="-23.25" width="38.6" height="49" rx="2.65" fill="${isWild ? '#a8781b' : '#c9beac'}" stroke="${isWild ? '#ffda54' : '#10172bc9'}" stroke-width=".95"/>
-      <rect x="-19.3" y="-23" width="38.6" height="47.35" rx="2.65" fill="url(#${gid})" stroke="${isWild ? '#ffe892' : '#fff'}" stroke-width=".55"/>
+    <svg class="card-print card-paper" viewBox="0 0 73 93" shape-rendering="crispEdges" aria-hidden="true">
+      <rect x="0" y="0" width="73" height="93" fill="none"/>
+      <path d="${PIXEL_OUTLINE}" fill="${pal.outline}"/>
+      <path d="${PIXEL_LIP_BOT}" fill="${pal.lipBot}"/>
+      <path d="${PIXEL_LIP_TOP}" fill="${pal.lipTop}"/>
+      <path d="${PIXEL_FACE_SHADE}" fill="${pal.faceShade}"/>
+      <path d="${PIXEL_FACE_HI}" fill="${pal.faceHi}"/>
+      <path d="${PIXEL_FACE_FILL}" fill="${pal.faceFill}"/>
     </svg>
     <svg class="card-print" viewBox="-20 -24 40 51" fill="currentColor" aria-hidden="true">
       <g class="card-top"><g transform="${RANK_TRANSFORM}"><path fill-rule="evenodd" d="${idx}"${rot9}/></g></g>

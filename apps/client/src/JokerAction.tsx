@@ -130,6 +130,69 @@ function material(image: HTMLImageElement, action: Action) {
   }
 }
 
+// All burning seats receive the same rAF timestamp. Share only the latest
+// two pixel layers, never the portrait or a different ignition/fade phase.
+function flameLayer(front: boolean) {
+  let flameCanvas: HTMLCanvasElement | undefined
+  let flameCtx: CanvasRenderingContext2D | null = null
+  let flameImg: ImageData | undefined
+  let flamePixels: Uint32Array | undefined
+  let lastTime = -1
+  let lastPower = -1
+  return (t: number, power: number) => {
+    if (lastTime === t && lastPower === power) return flameCanvas
+    if (!flameCanvas) {
+      flameCanvas = document.createElement('canvas')
+      flameCanvas.width = 161
+      flameCanvas.height = 157
+      flameCtx = flameCanvas.getContext('2d')
+      if (flameCtx) {
+        flameImg = flameCtx.createImageData(161, 157)
+        flamePixels = new Uint32Array(flameImg.data.buffer)
+      }
+    }
+    if (!flameCtx || !flameImg || !flamePixels) return
+    flamePixels.fill(0)
+    const baseY = front ? 129 : 131
+    for (let x = -50; x <= 50; x += 2) {
+      const side = abs(x)
+      if (front && side > 37) continue
+      const h = (front ? 7 + max(0, side - 23) * 0.95 : 60 + 49 * cos((side - 31) * 0.085)) * power
+      const tip =
+        h *
+        (0.81 +
+          0.15 * sin(x * 0.43 + t * 23) +
+          0.13 * sin(x * 0.81 - t * 34) +
+          0.16 * noise(x + floor(t * 14)))
+      for (let y = 0; y < tip; y += 2) {
+        const drift = sin(y * 0.13 + t * 19 + x * 0.08) * y * 0.065
+        const v = y / tip + noise(x + y) * 0.1
+        const col = fire32[v < 0.26 ? 3 : v < 0.55 ? 2 : v < 0.8 ? 1 : 0]
+        const px = round(x + drift) + 80
+        const py = round(baseY - y)
+        if (py >= 0 && py < 157) {
+          const row0 = py * 161
+          if (px >= 0 && px < 161) flamePixels[row0 + px] = col
+          if (px + 1 >= 0 && px + 1 < 161) flamePixels[row0 + px + 1] = col
+          if (px + 2 >= 0 && px + 2 < 161) flamePixels[row0 + px + 2] = col
+        }
+        if (py + 1 >= 0 && py + 1 < 157) {
+          const row1 = (py + 1) * 161
+          if (px >= 0 && px < 161) flamePixels[row1 + px] = col
+          if (px + 1 >= 0 && px + 1 < 161) flamePixels[row1 + px + 1] = col
+          if (px + 2 >= 0 && px + 2 < 161) flamePixels[row1 + px + 2] = col
+        }
+      }
+    }
+    flameCtx.putImageData(flameImg, 0, 0)
+    lastTime = t
+    lastPower = power
+    return flameCanvas
+  }
+}
+const backFire = flameLayer(false)
+const frontFire = flameLayer(true)
+
 function renderer(
   canvas: HTMLCanvasElement,
   image: HTMLImageElement,
@@ -138,7 +201,7 @@ function renderer(
   onCardTransform?: (y: number, angle: number, sx: number, sy: number) => void,
 ) {
   const context = canvas.getContext('2d')
-  const shade = material(image, action)
+  const shade = action === 'allin' && phase !== 'ignite' ? () => image : material(image, action)
   if (!context || !shade) return
   const ctx = context
   ctx.imageSmoothingEnabled = false
@@ -216,56 +279,9 @@ function renderer(
       else rect(x - r, y - r, r * 2, r * 2, palette[i % 4])
     }
   }
-  let flameCanvas: HTMLCanvasElement | undefined
-  let flameCtx: CanvasRenderingContext2D | null = null
-  let flameImg: ImageData | undefined
-  let flamePixels: Uint32Array | undefined
   function flames(t: number, front: boolean, power: number) {
-    if (!flameCanvas) {
-      flameCanvas = document.createElement('canvas')
-      flameCanvas.width = 161
-      flameCanvas.height = 157
-      flameCtx = flameCanvas.getContext('2d')
-      if (flameCtx) {
-        flameImg = flameCtx.createImageData(161, 157)
-        flamePixels = new Uint32Array(flameImg.data.buffer)
-      }
-    }
-    if (!flameCtx || !flameImg || !flamePixels) return
-    flamePixels.fill(0)
-    const baseY = front ? 129 : 131
-    for (let x = -50; x <= 50; x += 2) {
-      const side = abs(x)
-      if (front && side > 37) continue
-      const h = (front ? 7 + max(0, side - 23) * 0.95 : 60 + 49 * cos((side - 31) * 0.085)) * power
-      const tip =
-        h *
-        (0.81 +
-          0.15 * sin(x * 0.43 + t * 23) +
-          0.13 * sin(x * 0.81 - t * 34) +
-          0.16 * noise(x + floor(t * 14)))
-      for (let y = 0; y < tip; y += 2) {
-        const drift = sin(y * 0.13 + t * 19 + x * 0.08) * y * 0.065
-        const v = y / tip + noise(x + y) * 0.1
-        const col = fire32[v < 0.26 ? 3 : v < 0.55 ? 2 : v < 0.8 ? 1 : 0]
-        const px = round(x + drift) + 80
-        const py = round(baseY - y)
-        if (py >= 0 && py < 157) {
-          const row0 = py * 161
-          if (px >= 0 && px < 161) flamePixels[row0 + px] = col
-          if (px + 1 >= 0 && px + 1 < 161) flamePixels[row0 + px + 1] = col
-          if (px + 2 >= 0 && px + 2 < 161) flamePixels[row0 + px + 2] = col
-        }
-        if (py + 1 >= 0 && py + 1 < 157) {
-          const row1 = (py + 1) * 161
-          if (px >= 0 && px < 161) flamePixels[row1 + px] = col
-          if (px + 1 >= 0 && px + 1 < 161) flamePixels[row1 + px + 1] = col
-          if (px + 2 >= 0 && px + 2 < 161) flamePixels[row1 + px + 2] = col
-        }
-      }
-    }
-    flameCtx.putImageData(flameImg, 0, 0)
-    ctx.drawImage(flameCanvas, -80, -80)
+    const layer = (front ? frontFire : backFire)(t, power)
+    if (layer) ctx.drawImage(layer, -80, -80)
   }
   function quench(t: number) {
     const water = ['#2465c7', '#329df9', '#72daff', '#ebffff']
@@ -605,7 +621,6 @@ function PaintedAction({ action, fire }: { action: Action; fire?: FirePhase }) {
       const began = performance.now()
       const duration = fire === 'quench' ? 1312 : fire === 'fade' ? 462 : JOKER_ACTION_MS
       const continuous = fire === 'burn' || fire === 'ignite'
-      let last = -Infinity
       const tick = (now: number) => {
         frame = 0
         if (document.hidden) return
@@ -615,11 +630,8 @@ function PaintedAction({ action, fire }: { action: Action; fire?: FirePhase }) {
           host.style.removeProperty('--joker-card-transform')
           return
         }
-        if (t < 1 || now - last >= 1000 / 30 - 1) {
-          draw(t, now / 1100)
-          last = now
-          canvas.hidden = false
-        }
+        draw(t, now / 1100)
+        if (canvas.hidden) canvas.hidden = false
         frame = requestAnimationFrame(tick)
       }
       const onVisibility = () => {

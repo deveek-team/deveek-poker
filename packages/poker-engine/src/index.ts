@@ -39,6 +39,7 @@ import {
   type EliminatedPlayer,
   type Emote,
   type HandHighlight,
+  type HandResult,
   type ItemThrow,
   type PeekDecision,
   type PeekRequest,
@@ -55,6 +56,7 @@ import {
   type SuperHandState,
   type SuperSkillTarget,
   type SuperTableEventId,
+  type TableCue,
   type ThrowItem,
   type Move,
   type Choices,
@@ -106,6 +108,7 @@ const newHand = () => ({
   folded: false,
   last: '',
   lastMove: undefined as PokerAction | undefined,
+  preflop: null as HandResult['preflop'],
   actedAt: -1,
   won: 0,
   bountyNet: 0,
@@ -160,7 +163,8 @@ export interface ChallengeHandEndContext {
 export interface ChallengeEngineHooks {
   ante?: () => number
   bigBlind?: () => number
-  customDeck?: () => Card[]
+  customDeck?: (fixed?: Card[]) => Card[]
+  humanDrawPile?: (shared: Card[]) => { cards: Card[]; take: (index: number) => Card }
   humanHandMods?: () => ChallengeHandMods | undefined
   forceDealerSeat?: () => number | undefined
   holeCountFor?: (p: Player) => number
@@ -184,6 +188,11 @@ export interface ChallengeEngineHooks {
   onRiverMiracleUsed?: (oldRiver: Card, freshRiver: Card) => void
 }
 
+const eventCues: Record<SuperTableEventId, TableCue['kind']> = {
+  all_three: 'draw', six_board: 'draw', lowball_night: 'reverse', short_made_party: 'rule',
+  dual_river_night: 'split', full_charge: 'charge', ante_surge: 'reward', open_party: 'show',
+}
+
 export interface EffectLogInput {
   hand?: number
   phase?: EffectLogPhase
@@ -193,7 +202,8 @@ export interface EffectLogInput {
   detail?: string
   delta?: string
   tone?: 'good' | 'gold' | 'bad' | 'info'
-  bySeat?: Record<number, { detail: string; delta?: string; private?: boolean }>
+  cue?: Omit<TableCue, 'hole'>
+  bySeat?: Record<number, { detail: string; delta?: string; private?: boolean; hole?: number }>
 }
 
 interface InternalEffectLogEntry extends Omit<EffectLogInput, 'hand' | 'phase'> {
@@ -386,6 +396,7 @@ export class Table {
       ...(input.detail !== undefined ? { detail: input.detail } : {}),
       ...(input.delta !== undefined ? { delta: input.delta } : {}),
       ...(input.tone ? { tone: input.tone } : {}),
+      ...(input.cue ? { cue: input.cue } : {}),
       ...(input.bySeat ? { bySeat: { ...input.bySeat } } : {}),
     }
     this.effectLogs.push(entry)
@@ -402,6 +413,7 @@ export class Table {
       detail: entry.detail ?? '',
       ...(entry.delta !== undefined ? { delta: entry.delta } : {}),
       ...(entry.tone ? { tone: entry.tone } : {}),
+      ...(entry.cue ? { cue: entry.cue } : {}),
     }
   }
 
@@ -420,6 +432,7 @@ export class Table {
         detail: priv ? priv.detail : e.detail!,
         ...((priv?.delta ?? e.delta) !== undefined ? { delta: priv?.delta ?? e.delta } : {}),
         ...(e.tone ? { tone: e.tone } : {}),
+        ...(e.cue ? { cue: priv?.hole === undefined ? e.cue : { ...e.cue, hole: priv.hole } } : {}),
         ...(priv?.private ? { private: true } : {}),
       })
     }
@@ -603,6 +616,7 @@ export class Table {
     this.logEffect({
       source: 'rule',
       title: '鱿鱼还债',
+      cue: { kind: 'reward' },
       actor: debtor.name,
       detail: `补码优先偿还鱿鱼欠款（${transfers.map((tr) => `${tr.toName} +${tr.amount}`).join('、')}）`,
       delta: `-${total}筹`,
@@ -751,7 +765,7 @@ export class Table {
         const playerObj = this.active.find((q) => q.id === entry.id)
         if (!playerObj) continue
         entry.bountyNet = playerObj.bountyNet || undefined
-        entry.net = playerObj.won - playerObj.invested + playerObj.bountyNet
+        entry.net = playerObj.won - playerObj.invested + playerObj.bountyNet + playerObj.squidNet + playerObj.sideBetNet
       }
     }
     return true
@@ -801,6 +815,7 @@ export class Table {
     }
   }
   peekBoard(p: Player, slot: 0 | 1 | 2 | 3 | 4, now = Date.now()) {
+    ensure(this.rules.allowBoardPeek, '本房间未开启偷看公共牌')
     ensure(p.online && !p.left && this.players.includes(p), '当前无法偷看公共牌')
     ensure(this.inActiveStreet() || this.phase === 'result', '当前无法偷看公共牌')
     ensure(slot >= this.board.length && slot < 5, '该张公共牌已翻开')
@@ -816,6 +831,11 @@ export class Table {
       this.boardPeeks.set(p.id, map)
     }
     map.set(slot, { card, startedAt: now })
+    this.logEffect({
+      source: 'rule',
+      title: '偷看公共牌',
+      bySeat: { [p.seat]: { detail: `查看了第 ${slot + 1} 张公共牌`, private: true } },
+    })
     if (this.inActiveStreet()) {
       p.sawHiddenCards = true
     }
@@ -1120,7 +1140,7 @@ export class Table {
   start(deck?: Card[]) {
     ensure(betweenHands(this.phase), '本手还未结束')
     ensure(!this.settleAfterHand, '请先结束总盈亏结算')
-    const resolvedDeck = deck ?? this.challengeHooks?.customDeck?.() ?? shuffled()
+    const resolvedDeck = this.challengeHooks?.customDeck?.(deck) ?? deck ?? shuffled()
     const participants = this.players.filter((p) => this.isEligible(p))
     ensure(participants.length >= 2, '需要至少两位有筹码的玩家')
     const unassigned = participants.filter((p) => p.joker === DEFAULT_JOKER)
@@ -1240,7 +1260,12 @@ export class Table {
       }
     }
     if (this.challengeHooks?.holeCountFor || this.challengeHooks?.customDealFor) {
-      for (const p of order) {
+      // Reserve personal hands before opponents can skip past private cards
+      // and bias the top of the shoe. Button, blinds and action still use order.
+      const dealOrder = this.challengeHooks.humanDrawPile
+        ? [...order.filter((p) => !p.bot), ...order.filter((p) => p.bot)]
+        : order
+      for (const p of dealOrder) {
         const count = Math.max(1, Math.min(6, this.challengeHooks.holeCountFor?.(p) ?? 2))
         const dealt = this.challengeHooks.customDealFor
           ? this.challengeHooks.customDealFor(p, this.deck, count)
@@ -1263,6 +1288,7 @@ export class Table {
             phase: 'preflop',
             source: 'skill',
             title: '袖口藏蜜 · 带入',
+            cue: { kind: 'stash' },
             actor: p.name,
             detail: '从袖口取出上局暗藏的底牌开局',
             bySeat: {
@@ -1270,6 +1296,7 @@ export class Table {
                 detail: `袖口藏牌生效，开局带入 ${cardText(stashed)}`,
                 delta: cardText(stashed),
                 private: true,
+                hole: 0,
               },
             },
             tone: 'gold',
@@ -1289,6 +1316,7 @@ export class Table {
         phase: 'preflop',
         source: 'mutator',
         title: `超级异象 · ${superEventSpec.name}`,
+        cue: { kind: eventCues[superEventSpec.id] },
         detail: superEventSpec.text,
         delta: superEventSpec.name,
         tone: 'gold',
@@ -1329,6 +1357,7 @@ export class Table {
           phase: 'preflop',
           source: 'mutator',
           title: '暗牌狂潮',
+          cue: { kind: 'show' },
           detail: `全员随机公开 1 张底牌：${revealedParts.join('、')}`,
           tone: 'info',
         })
@@ -1543,6 +1572,7 @@ export class Table {
     this.logEffect({
       source: 'skill',
       title: '月夜占卜',
+      cue: { kind: 'peek' },
       actor: p.name,
       detail: `从牌库顶三选一钦定了下一张${streetName}，暗弃其余 2 张`,
       bySeat: {
@@ -1601,6 +1631,7 @@ export class Table {
         this.logEffect({
           source: 'skill',
           title: '第三只手',
+          cue: { kind: 'draw' },
           actor: p.name,
           detail: `额外摸 1 张底牌并保留至摊牌（共 ${p.cards.length} 张）`,
           bySeat: {
@@ -1625,6 +1656,7 @@ export class Table {
         this.logEffect({
           source: 'skill',
           title: '独享星轨',
+          cue: { kind: 'peek' },
           actor: p.name,
           detail: '展开 1 张仅自己可见且可用的专属暗公牌',
           bySeat: {
@@ -1657,6 +1689,7 @@ export class Table {
         this.logEffect({
           source: 'skill',
           title: '幻彩鬼牌',
+          cue: { kind: 'wild', board: idx },
           actor: p.name,
           detail: this.superLowball
             ? `将公牌 ${cardText(old)} 点化为万能鬼牌 ★（倒置下自动取最小化牌）！`
@@ -1675,6 +1708,7 @@ export class Table {
         this.logEffect({
           source: 'skill',
           title: '四牌成神',
+          cue: { kind: 'rule' },
           actor: p.name,
           detail: '本手仅自己生效：4 张同花即同花、4 张连张即顺子',
           delta: '4牌成牌',
@@ -1697,6 +1731,7 @@ export class Table {
         this.logEffect({
           source: 'skill',
           title: '焚桌烧牌',
+          cue: { kind: 'burn', board: idx },
           actor: p.name,
           detail: `彻底烧毁公牌 ${cardText(burned)}（桌面余 ${this.board.length} 张）`,
           delta: `烧 ${cardText(burned)}`,
@@ -1715,6 +1750,7 @@ export class Table {
         this.logEffect({
           source: 'skill',
           title: '落樱扩桌',
+          cue: { kind: 'draw', board: this.board.length - 1 },
           actor: p.name,
           detail: `额外翻出公牌 ${cardText(extra)} 加入牌桌（现 ${this.board.length} 张公牌）`,
           delta: `+${cardText(extra)}`,
@@ -1731,6 +1767,7 @@ export class Table {
         this.logEffect({
           source: 'skill',
           title: '双河戏法',
+          cue: { kind: 'split' },
           actor: p.name,
           detail: '开启双跑模式：摊牌多跑 1 张平行河牌，底池一分为二各决胜负',
           delta: '双跑',
@@ -1745,6 +1782,7 @@ export class Table {
         this.logEffect({
           source: 'skill',
           title: '时光快进',
+          cue: { kind: 'rush' },
           actor: p.name,
           detail: '立即跳过后续发牌与下注，全员提前摊牌结算！',
           delta: '提前摊牌',
@@ -1782,6 +1820,7 @@ export class Table {
         this.logEffect({
           source: 'skill',
           title: '天地互换',
+          cue: { kind: 'swap', board: bIdx },
           actor: p.name,
           detail: `将底牌 ${cardText(give)} 放上公共牌，取走公牌 ${cardText(take)}`,
           delta: `${cardText(give)}⇄${cardText(take)}`,
@@ -1818,6 +1857,7 @@ export class Table {
         this.logEffect({
           source: 'skill',
           title: '换球戏法',
+          cue: { kind: 'swap', target: other.seat },
           actor: p.name,
           detail: `自选 1 张底牌与 ${other.name} 随机 1 张底牌互换`,
           bySeat: {
@@ -1825,11 +1865,13 @@ export class Table {
               detail: `与 ${other.name} 互换：送出 ${cardText(give)} → 换来 ${cardText(take)}`,
               delta: cardText(take),
               private: true,
+              hole: hIdx,
             },
             [other.seat]: {
               detail: `你的 ${cardText(take)} 被 ${p.name} 换成了 ${cardText(give)}`,
               delta: cardText(give),
               private: true,
+              hole: j,
             },
           },
           tone: 'info',
@@ -1849,6 +1891,7 @@ export class Table {
         this.logEffect({
           source: 'skill',
           title: '借花献佛',
+          cue: { kind: 'copy', target: target.seat },
           actor: p.name,
           detail: `暗中拓印了 ${target.name} 的 1 张底牌加入手牌（共 ${p.cards.length} 张）`,
           bySeat: {
@@ -1882,6 +1925,7 @@ export class Table {
         this.logEffect({
           source: 'skill',
           title: '袖口藏蜜',
+          cue: { kind: 'stash' },
           actor: p.name,
           detail: '将 1 张底牌藏入袖口并补抽 1 张（下局开局带入）',
           bySeat: {
@@ -1889,6 +1933,7 @@ export class Table {
               detail: `藏入 ${cardText(stashed)}（下局自动带入），本手补抽 ${cardText(fresh)}`,
               delta: `藏 ${cardText(stashed)}`,
               private: true,
+              hole: idx,
             },
           },
           tone: 'gold',
@@ -1920,6 +1965,7 @@ export class Table {
         this.logEffect({
           source: 'skill',
           title: '点数拨盘',
+          cue: { kind: 'paint' },
           actor: p.name,
           detail: `将 1 张底牌点数微调了 ${delta > 0 ? '+1' : '-1'} 点`,
           bySeat: {
@@ -1927,6 +1973,7 @@ export class Table {
               detail: `底牌 ${cardText(old)} → ${cardText(nextCard)}`,
               delta: cardText(nextCard),
               private: true,
+              hole: hIdx,
             },
           },
           tone: 'good',
@@ -1954,6 +2001,7 @@ export class Table {
         this.logEffect({
           source: 'skill',
           title: '点金染花',
+          cue: { kind: 'paint' },
           actor: p.name,
           detail: '将全部底牌染成了指定花色（点数不变）',
           bySeat: {
@@ -1976,6 +2024,7 @@ export class Table {
         this.logEffect({
           source: 'skill',
           title: '倒置审判',
+          cue: { kind: 'reverse' },
           actor: p.name,
           detail: '本手摊牌规则彻底反转：牌型越小、单牌越低越赢！',
           delta: '比小反转',
@@ -1991,6 +2040,7 @@ export class Table {
         this.logEffect({
           source: 'skill',
           title: '复活币',
+          cue: { kind: 'shield' },
           actor: p.name,
           detail: '开启弃牌护盾：本手若弃牌，立刻从底池退回 50% 已投入筹码',
           delta: '50%护盾',
@@ -2015,6 +2065,7 @@ export class Table {
         this.logEffect({
           source: 'skill',
           title: '假面换魂',
+          cue: { kind: 'redraw', target: target.seat },
           actor: p.name,
           detail: `迫使 ${target.name} 公开弃掉 ${cardText(lost)}，并从牌库暗抽 1 张新牌`,
           bySeat: {
@@ -2022,6 +2073,7 @@ export class Table {
               detail: `被迫公开弃掉 ${cardText(lost)}，暗抽换得 ${cardText(gained)}`,
               delta: cardText(gained),
               private: true,
+              hole: idx,
             },
           },
           delta: `弃 ${cardText(lost)}`,
@@ -2060,6 +2112,7 @@ export class Table {
         this.logEffect({
           source: 'skill',
           title: '读心冷读',
+          cue: { kind: 'peek', target: target.seat },
           actor: p.name,
           detail: `私密偷看了 ${target.name} 的 1 张暗牌并比对当前牌力`,
           bySeat: {
@@ -2107,6 +2160,7 @@ export class Table {
             this.logEffect({
               source: 'skill',
               title: '复活币 · 退注',
+              cue: { kind: 'reward' },
               actor: p.name,
               detail: `护盾生效：弃牌从底池退回已投入筹码的 50%（${refund}）`,
               delta: `+${refund}筹`,
@@ -2193,6 +2247,11 @@ export class Table {
         break
       }
     }
+    // Swapping cards can invalidate rangeActions, but never the public betting record.
+    if (this.phase === 'preflop') {
+      if (move.type === 'raise') p.preflop = 'raise'
+      else if (move.type === 'call') p.preflop ??= 'call'
+    }
     if (canOpen) {
       const stats = this.openings.get(p) ?? { chances: 0, raises: 0 }
       stats.chances++
@@ -2220,6 +2279,7 @@ export class Table {
         this.logEffect({
           source: 'skill',
           title: '摇尾巴 · 亮牌跟注',
+          cue: { kind: 'show' },
           actor: p.name,
           detail: `响应摇尾巴跟注，被迫公开 ${revealedText}`,
           delta: revealedText,
@@ -2238,6 +2298,7 @@ export class Table {
       this.logEffect({
         source: 'skill',
         title: '摇尾巴',
+        cue: { kind: 'show' },
         actor: p.name,
         detail: `亮出 ${revealedText} 下注 ${p.bet}，跟注者须亮牌（加注可免）`,
         delta: revealedText,
@@ -2250,6 +2311,7 @@ export class Table {
         this.logEffect({
           source: 'skill',
           title: '绝对冰封',
+          cue: { kind: 'freeze' },
           actor: p.name,
           detail: `下注 ${p.bet}，本轮全桌禁止再加注`,
           delta: '禁加注',
@@ -2271,6 +2333,7 @@ export class Table {
         this.logEffect({
           source: 'skill',
           title: '船长铁钩',
+          cue: { kind: 'lock', target: target.seat },
           actor: p.name,
           detail: `套牢 ${target.name} 并下注 ${p.bet}，本轮不可弃牌（可加注反击）`,
           delta: `套牢 ${target.name}`,
@@ -2282,6 +2345,7 @@ export class Table {
         this.logEffect({
           source: 'skill',
           title: '强制加戏',
+          cue: { kind: 'lock' },
           actor: p.name,
           detail: `下注 ${p.bet}，本轮对手不可平跟（须加注或弃牌）`,
           delta: '禁平跟',
@@ -2295,6 +2359,7 @@ export class Table {
       this.logEffect({
         source: 'skill',
         title: '醒狮怒吼',
+        cue: { kind: 'lock', target: target.seat },
         actor: p.name,
         detail: `过牌震慑 ${target.name}，本轮须下注或弃牌`,
         delta: '禁过牌',
@@ -2497,6 +2562,7 @@ export class Table {
           phase: 'showdown',
           source: 'rule',
           title: '鱿鱼币',
+          cue: { kind: 'reward' },
           actor: winner.name,
           detail: `独赢主池获 1 只鱿鱼（现持 ${winner.squids} 只）`,
           delta: '+1鱿',
@@ -2589,6 +2655,18 @@ export class Table {
     })
   }
 
+  private classicStats(p: Player): Partial<HandResult> {
+    const stats: Partial<HandResult> = {}
+    if (p.heat === 'allin') stats.allIn = true
+    // Summary is shared with every seat. Never classify mucked or privately viewed cards.
+    if (this.showdown && live(p)) {
+      stats.showdownRank = scoreCategory(scoreCards([...p.cards, ...this.board]))
+      const rank = p.cards[0][0]
+      if (rank === p.cards[1][0]) stats.showdownPair = rank === 'A' ? 'AA' : rank === 'K' ? 'KK' : 'other'
+    }
+    return stats
+  }
+
   private finish() {
     this.actor = -1
     this.refund()
@@ -2643,6 +2721,7 @@ export class Table {
             phase: 'showdown',
             source: 'skill',
             title: '独享星轨 · 摊牌揭晓',
+            cue: { kind: 'show' },
             detail: reveals.join('；'),
             tone: 'gold',
           })
@@ -2688,6 +2767,7 @@ export class Table {
           phase: 'showdown',
           source: this.superDualRiverSource === 'event' ? 'mutator' : 'skill',
           title: this.superDualRiverSource === 'event' ? '双河决战 · 摊牌' : '双河戏法 · 摊牌',
+          cue: { kind: 'split' },
           detail: `河1(${cardText(this.board.at(-1)!)}) ${w1} 胜（${pots1[0]?.rank}）｜河2(${cardText(altRiver)}) ${w2} 胜（${pots2[0]?.rank}）`,
           delta: cardText(altRiver),
           tone: 'gold',
@@ -2743,6 +2823,7 @@ export class Table {
           phase: 'showdown',
           source: 'skill',
           title: '平行河牌',
+          cue: { kind: 'split' },
           detail: `额外平行跑出 ${missedAlts.map(cardText).join(' / ')}，均未能反超对手`,
           delta: '未逆转',
           tone: 'info',
@@ -2817,7 +2898,8 @@ export class Table {
     this.settleSquidGame()
     const bigLossThreshold = Math.max(15 * this.currentBig, Math.floor(this.rules.stack * 0.35))
     const activeIds = new Set(this.active.map((p) => p.id))
-    const players = this.active.map((p) => {
+    const mode = this.noRebuy || this.challengeHooks ? undefined : this.rules.mode ?? 'classic'
+    const players: HandResult[] = this.active.map((p) => {
       const potNet = p.won - p.invested
       p.handsPlayed++
       p.sessionNet += potNet
@@ -2842,6 +2924,8 @@ export class Table {
         name: p.name,
         seat: p.seat,
         won: p.won,
+        preflop: p.preflop,
+        ...(mode === 'classic' ? this.classicStats(p) : {}),
         ...(p.squidNet ? { squidNet: p.squidNet } : {}),
         ...(p.sideBetNet ? { sideBetNet: p.sideBetNet } : {}),
         net: totalNet,
@@ -2856,12 +2940,14 @@ export class Table {
           name: p.name,
           seat: p.seat,
           won: 0,
+          sideBetOnly: true,
           sideBetNet: p.sideBetNet,
           net: p.sideBetNet,
         })
       }
     }
     this.history.unshift({
+      mode,
       hand: this.hand,
       board: this.board,
       amount: this.amount,
@@ -3048,7 +3134,11 @@ export class Table {
     return true
   }
   deckRemaining(): number {
-    return this.deck.length
+    return this.challengeHooks?.humanDrawPile?.(this.deck).cards.length ?? this.deck.length
+  }
+  private holeDrawPile(p: Player) {
+    if (!p.bot && this.challengeHooks?.humanDrawPile) return this.challengeHooks.humanDrawPile(this.deck)
+    return { cards: this.deck, take: (i: number) => this.deck.splice(i, 1)[0] }
   }
   forceFreezeCurrentStreet(actor: Player, notice?: string, onlyOpponents = false): boolean {
     if (this.phase === 'preflop') return false
@@ -3082,31 +3172,30 @@ export class Table {
     if (mods.cardTags?.[cand]?.length) bonus += 2000
     return evScore + bonus
   }
+  // Compare positions before committing a draw. Identical faces can belong to
+  // different piles, and a rejected private card must never enter the board.
+  private drawBestHole(p: Player, rest: Card[], count: number, filter?: (c: Card) => boolean) {
+    const { cards, take } = this.holeDrawPile(p)
+    ensure(cards.length > 0, '牌库余牌不足')
+    const indices: number[] = []
+    for (let i = cards.length - 1; i >= 0 && indices.length < count; i--) {
+      if (!filter || filter(cards[i])) indices.push(i)
+    }
+    if (!indices.length) indices.push(cards.length - 1)
+    const candidates = indices.map((i) => cards[i])
+    const mods = !p.bot ? { superHands: true, ...this.challengeHooks?.humanHandMods?.() } : { superHands: true }
+    let best = 0
+    if (indices.length > 1) {
+      const scores = candidates.map((c) => this.scoreCandidateCard(rest, c, mods))
+      best = scores.indexOf(Math.max(...scores))
+    }
+    return { fresh: take(indices[best]), candidates }
+  }
   cheatSwapHole(p: Player, holeIndex: number, label = '老千道具 · 换牌手套', pickBestOf2 = false, filterCard?: (c: Card) => boolean) {
     ensure(this.inActiveStreet() && live(p) && holeIndex >= 0 && holeIndex < p.cards.length, '当前无法换牌')
-    ensure(this.deck.length >= 1, '牌库余牌不足')
     const old = p.cards[holeIndex]
-    const drawOne = (): Card => {
-      if (filterCard) {
-        const idx = this.deck.findLastIndex(filterCard)
-        if (idx >= 0) return this.deck.splice(idx, 1)[0]
-      }
-      return this.deck.pop()!
-    }
-    let fresh = drawOne()
-    if (pickBestOf2 && this.deck.length >= 1) {
-      const alt = drawOne()
-      const mods = !p.bot ? { superHands: true, ...this.challengeHooks?.humanHandMods?.() } : { superHands: true }
-      const rest = p.cards.filter((_, i) => i !== holeIndex)
-      const scoreA = this.scoreCandidateCard(rest, fresh, mods)
-      const scoreB = this.scoreCandidateCard(rest, alt, mods)
-      if (scoreB > scoreA) {
-        this.deck.unshift(fresh)
-        fresh = alt
-      } else {
-        this.deck.unshift(alt)
-      }
-    }
+    const rest = p.cards.filter((_, i) => i !== holeIndex)
+    const { fresh } = this.drawBestHole(p, rest, pickBestOf2 ? 2 : 1, filterCard)
     this.discardHole(p, old)
     p.cards[holeIndex] = fresh
     this.clearReadsFor(p.seat)
@@ -3118,34 +3207,7 @@ export class Table {
   }
   cheatDrawExtraHole(p: Player, label = '暗抽一手', pickFromCount = 2, filterCard?: (c: Card) => boolean) {
     ensure(this.inActiveStreet() && live(p) && p.cards.length < 5, '手牌已达上限（5 张）')
-    ensure(this.deck.length >= 1, '牌库余牌不足')
-    const pull = (): Card | undefined => {
-      if (!this.deck.length) return undefined
-      if (filterCard) {
-        const idx = this.deck.findLastIndex(filterCard)
-        if (idx >= 0) return this.deck.splice(idx, 1)[0]
-      }
-      return this.deck.pop()
-    }
-    const cands: Card[] = []
-    for (let k = 0; k < Math.max(1, pickFromCount); k++) {
-      const c = pull()
-      if (c) cands.push(c)
-    }
-    ensure(cands.length >= 1, '牌库余牌不足')
-    const mods = !p.bot ? { superHands: true, ...this.challengeHooks?.humanHandMods?.() } : { superHands: true }
-    let bestCard = cands[0]
-    let bestScore = -1
-    for (const c of cands) {
-      const sc = this.scoreCandidateCard(p.cards, c, mods)
-      if (sc > bestScore) {
-        bestScore = sc
-        bestCard = c
-      }
-    }
-    for (const c of cands) {
-      if (c !== bestCard) this.deck.unshift(c)
-    }
+    const { fresh: bestCard, candidates: cands } = this.drawBestHole(p, p.cards, pickFromCount, filterCard)
     p.cards.push(bestCard)
     this.clearReadsFor(p.seat)
     this.solvedCache.clear()
@@ -3176,6 +3238,7 @@ export class Table {
     ensure(holeIndex >= 0 && holeIndex < p.cards.length, '底牌索引无效')
     ensure(boardIndex >= 0 && boardIndex < this.board.length, '公牌索引无效')
     const holeCard = p.cards[holeIndex]
+    ensure(!this.challengeHooks || !isWildCard(holeCard), '鬼牌不能换入公共牌')
     const boardCard = this.board[boardIndex]
     p.cards[holeIndex] = boardCard
     this.board[boardIndex] = holeCard
@@ -3231,6 +3294,7 @@ export class Table {
           0,
         )
     const myOld = p.cards[myIdx]
+    ensure(!this.challengeHooks || !isWildCard(myOld), '鬼牌不能换给对手')
     const theirOld = target.cards[theirIdx]
     p.cards[myIdx] = theirOld
     target.cards[theirIdx] = myOld
@@ -3444,19 +3508,14 @@ export class Table {
   cheatMulliganHand(p: Player, label = '大洗牌券', filterCard?: (c: Card) => boolean) {
     ensure(this.inActiveStreet() && live(p) && p.cards.length >= 1, '当前无法重抽整手')
     const count = p.cards.length
-    ensure(this.deck.length >= count, '牌库余牌不足')
+    const { cards, take } = this.holeDrawPile(p)
+    ensure(cards.length >= count, '牌库余牌不足')
     const oldCards = p.cards.slice()
     for (const c of oldCards) this.discardHole(p, c)
     const freshCards: Card[] = []
     for (let i = 0; i < count; i++) {
-      if (filterCard) {
-        const idx = this.deck.findLastIndex(filterCard)
-        if (idx >= 0) {
-          freshCards.push(this.deck.splice(idx, 1)[0])
-          continue
-        }
-      }
-      freshCards.push(this.deck.pop()!)
+      const idx = filterCard ? cards.findLastIndex(filterCard) : -1
+      freshCards.push(take(idx >= 0 ? idx : cards.length - 1))
     }
     p.cards = freshCards
     this.clearReadsFor(p.seat)
@@ -3590,10 +3649,12 @@ export class Table {
     return { old: lastOld, fresh: lastFresh, target, count: finalIdxs.length }
   }
   cheatSwapHoleByBot(bot: Player, target: Player, label: string): { oldCard: Card; newCard: Card } | undefined {
-    if (!this.inActiveStreet() || !live(target) || target.cards.length < 1 || !this.deck.length) return undefined
+    if (!this.inActiveStreet() || !live(target) || target.cards.length < 1) return undefined
+    const { cards, take } = this.holeDrawPile(target)
+    if (!cards.length) return undefined
     const idx = target.cards.length - 1
     const oldCard = target.cards[idx]
-    const newCard = this.deck.pop()!
+    const newCard = take(cards.length - 1)
     this.discardHole(target, oldCard)
     target.cards[idx] = newCard
     this.clearReadsFor(target.seat)
@@ -3858,6 +3919,7 @@ export class Table {
         ...(emote ? { emote } : {}),
         ...(chat ? { chat } : {}),
         cards,
+        ...(p.cards.length && p.cards.length !== 2 ? { holeCount: p.cards.length } : {}),
         ...(handRevealed ? { handRevealed: true } : {}),
         ...(peeked ? { peeked: true } : {}),
         ...(peekState ? { peekState } : {}),
@@ -3943,7 +4005,7 @@ export class Table {
       }
     }
     const nowMs = Date.now()
-    const viewerPeeks = viewer ? this.boardPeeks.get(viewer.id) : undefined
+    const viewerPeeks = this.rules.allowBoardPeek && viewer ? this.boardPeeks.get(viewer.id) : undefined
     const boardPeeks: BoardCardPeek[] = []
     if (viewerPeeks) {
       for (const [slot, entry] of viewerPeeks) {
@@ -3957,6 +4019,7 @@ export class Table {
       boardPeeks.sort((a, b) => a.slot - b.slot)
     }
     const canPeekBoard =
+      this.rules.allowBoardPeek &&
       this.board.length < 5 &&
       !this.reachedRiver &&
       this.futureBoardCard(this.board.length) !== undefined &&

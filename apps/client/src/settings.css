@@ -5,12 +5,11 @@ dialog.settings {
 .settings .panel {
   gap: 12px;
   padding: 16px 20px 18px;
-  max-height: inherit;
-  overflow-y: auto;
 }
 
 .settings .modal-title {
-  padding-bottom: 10px;
+  padding-bottom: 0;
+  border: 0;
 }
 
 .settings-grid {
@@ -27,9 +26,8 @@ dialog.settings {
   flex-direction: column;
   gap: 10px;
   padding: 12px 14px 13px;
-  border-radius: 5px;
+  clip-path: var(--px-clip-sm);
   background: var(--bal-tray);
-  border: 2px solid #2b3f45;
   box-shadow: inset 0 3px 0 rgba(8, 14, 17, 0.48);
 }
 
@@ -518,10 +516,10 @@ dialog.settings {
 .card-back-thumb {
   width: 26px;
   height: auto;
-  aspect-ratio: 57 / 73;
+  aspect-ratio: 73 / 93;
   flex-shrink: 0;
   image-rendering: pixelated;
-  filter: drop-shadow(0 2px 1px rgba(6, 16, 33, 0.6));
+  filter: drop-shadow(0 2px 0 rgba(7, 13, 24, 0.52));
 }
 
 .card-back-name {
@@ -625,10 +623,6 @@ dialog.settings {
   .settings .panel {
     gap: 8px;
     padding: 10px 14px 12px;
-  }
-
-  .settings .modal-title {
-    padding-bottom: 6px;
   }
 
   .settings-grid {
@@ -768,10 +762,6 @@ dialog.settings {
     padding: 8px 12px 9px;
   }
 
-  .settings .modal-title {
-    padding-bottom: 5px;
-  }
-
   .settings .modal-title .tool {
     width: 32px;
     height: 32px;
@@ -850,10 +840,6 @@ dialog.settings {
   .settings .panel {
     gap: 4px;
     padding: 6px 10px 7px;
-  }
-
-  .settings .modal-title {
-    padding-bottom: 3px;
   }
 
   .settings .modal-title .tool {

@@ -636,6 +636,7 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
         seconds: cfg.seconds,
         sevenTwoBounty: cfg.sevenTwoBounty,
         squidGame: cfg.squidGame,
+        allowBoardPeek: cfg.allowBoardPeek,
         nextHandSeconds: cfg.nextHandSeconds,
       },
       publish,
@@ -820,6 +821,7 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
             seconds: opts?.seconds,
             sevenTwoBounty: opts?.sevenTwoBounty,
             squidGame: opts?.squidGame,
+            allowBoardPeek: opts?.allowBoardPeek,
             nextHandSeconds: opts?.nextHandSeconds,
           },
         })
@@ -868,6 +870,7 @@ export function usePoker(notify: (msg: string) => void, session: Session, logout
         local.current?.debugSession?.getState() ?? {
           mode: 'classic',
           wildEvents: false,
+          allowBoardPeek: false,
           phase: 'waiting',
           hand: 0,
           turn: 0,

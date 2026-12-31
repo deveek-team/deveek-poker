@@ -123,11 +123,8 @@
   max-height: 100%;
   padding: 24px 26px 22px;
   background: var(--bal-panel);
-  border: 3px solid var(--bal-rim);
+  border: 3px solid var(--bal-tray);
   border-radius: 7px;
-  box-shadow:
-    0 6px 0 var(--bal-rim-lip),
-    0 14px 36px rgba(4, 10, 18, 0.72);
   text-align: center;
   overflow: hidden;
 }

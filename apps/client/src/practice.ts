@@ -35,6 +35,7 @@ export interface PracticeOptions {
   seconds?: Rules['seconds']
   sevenTwoBounty?: SevenTwoBounty
   squidGame?: boolean
+  allowBoardPeek?: boolean
   nextHandSeconds?: Rules['nextHandSeconds']
 }
 
@@ -50,6 +51,7 @@ export interface PracticeDebugSession {
   getState: () => {
     mode: NonNullable<Rules['mode']>
     wildEvents: boolean
+    allowBoardPeek: boolean
     phase: Snapshot['phase']
     hand: number
     turn: number
@@ -91,6 +93,7 @@ export function openPractice(
       nextHandSeconds,
       sevenTwoBounty,
       squidGame,
+      allowBoardPeek: options.allowBoardPeek ?? DEFAULT_RULES.allowBoardPeek,
     }),
     { noRebuy: true },
   )
@@ -390,6 +393,7 @@ export function openPractice(
           return {
             mode: table.rules.mode ?? 'classic',
             wildEvents: table.rules.wildEvents,
+            allowBoardPeek: table.rules.allowBoardPeek,
             phase: table.phase,
             hand: table.hand,
             turn: table.turn,
@@ -422,6 +426,7 @@ export function openPractice(
         nextHandSeconds: table.rules.nextHandSeconds,
         sevenTwoBounty: table.rules.sevenTwoBounty,
         squidGame: table.rules.squidGame,
+        allowBoardPeek: table.rules.allowBoardPeek,
       }
     },
     close() {

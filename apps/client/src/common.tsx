@@ -22,6 +22,7 @@ export function Avatar({ id }: { id: JokerId }) {
 export { Suit } from './PlayingCard'
 export function Face({
   card,
+  overlay,
   best = false,
   handRank,
   hit,
@@ -30,6 +31,7 @@ export function Face({
   tip,
 }: {
   card?: Card
+  overlay?: ReactNode
   best?: boolean
   handRank?: number
   hit?: MadeHand
@@ -74,6 +76,7 @@ export function Face({
         <HandHit key={`${made.rank}-${made.owner ?? 'live'}-${index}`} rank={made.rank} index={index} />
       )}
       <CardPrint rank={rank} suit={wild ? '*' : card[1]} />
+      {overlay}
       {gilded && (
         <span className="card-gild-mark" aria-hidden="true">
           ★
@@ -115,6 +118,7 @@ export function Timer({
 export function Tool({
   title,
   label,
+  caption,
   icon: Icon,
   action,
   extra = '',
@@ -125,6 +129,7 @@ export function Tool({
 }: {
   title: string
   label?: string
+  caption?: string
   icon: LucideIcon
   action: () => void
   extra?: string
@@ -136,7 +141,7 @@ export function Tool({
   return (
     <button
       type="button"
-      className={'tool block ' + extra}
+      className={(caption ? 'block slate ' : 'tool block ') + extra}
       aria-label={label ?? title}
       aria-pressed={pressed}
       title={title}
@@ -146,6 +151,7 @@ export function Tool({
       onClick={action}
     >
       <Icon />
+      {caption}
     </button>
   )
 }
@@ -158,7 +164,7 @@ export function ToolPanel({ title, close, className, children }: {
   useEffect(() => {
     const dismiss = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented &&
-        !document.querySelector('dialog:modal, .emote-popover')) close()
+        !document.querySelector('dialog:modal, .emote-popover, .table-more:popover-open')) close()
     }
     document.addEventListener('keydown', dismiss)
     return () => document.removeEventListener('keydown', dismiss)
@@ -177,12 +183,14 @@ export function ToolPanel({ title, close, className, children }: {
 }
 export function Modal({
   title,
+  icon: Icon,
   close,
   children,
   small = false,
   className,
 }: {
   title: string
+  icon?: LucideIcon
   close?: () => void
   children: ReactNode
   small?: boolean
@@ -209,7 +217,7 @@ export function Modal({
     >
       <div className="panel">
         <div className="modal-title">
-          <h2>{title}</h2>
+          <h2>{Icon && <Icon aria-hidden="true" />}{title}</h2>
           {close && <Tool title="关闭" icon={X} action={close} extra="red" />}
         </div>
         {children}

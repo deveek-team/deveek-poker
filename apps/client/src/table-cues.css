@@ -1,0 +1,431 @@
+/* Pixel-art special-mode table cues matching HandHit (96x96 tiles, 24-frame sheets, crisp pixels). */
+[data-cue] {
+  --cue: #ffd85c;
+  --cue-deep: #4c3310;
+  --cue-filter: none;
+  pointer-events: none;
+}
+[data-cue='burn'] {
+  --cue: #ff8c47;
+  --cue-deep: #5a1c14;
+}
+[data-cue='cut'] {
+  --cue: #ff7c52;
+  --cue-deep: #571722;
+}
+[data-cue='swap'],
+[data-cue='redraw'] {
+  --cue: #5affe2;
+  --cue-deep: #114348;
+}
+[data-cue='draw'] {
+  --cue: #6bffb8;
+  --cue-deep: #134430;
+  --cue-filter: hue-rotate(-24deg) saturate(1.1);
+}
+[data-cue='stash'] {
+  --cue: #7ef2ff;
+  --cue-deep: #153c52;
+  --cue-filter: hue-rotate(24deg) brightness(1.04);
+}
+[data-cue='wild'] {
+  --cue: #f4a4ff;
+  --cue-deep: #451c5c;
+}
+[data-cue='paint'] {
+  --cue: #f08cff;
+  --cue-deep: #4a1954;
+  --cue-filter: saturate(1.18);
+}
+[data-cue='copy'] {
+  --cue: #8ae8ff;
+  --cue-deep: #1a3b5e;
+  --cue-filter: hue-rotate(-36deg) saturate(1.08);
+}
+[data-cue='stamp'] {
+  --cue: #ffad66;
+  --cue-deep: #572514;
+  --cue-filter: hue-rotate(112deg) saturate(1.14);
+}
+[data-cue='freeze'] {
+  --cue: #7ee8ff;
+  --cue-deep: #153b60;
+}
+[data-cue='shield'] {
+  --cue: #8effd4;
+  --cue-deep: #15453c;
+  --cue-filter: hue-rotate(-42deg) brightness(1.06);
+}
+[data-cue='peek'] {
+  --cue: #82d4ff;
+  --cue-deep: #1a2d61;
+}
+[data-cue='show'] {
+  --cue: #ffd87a;
+  --cue-deep: #4f3514;
+  --cue-filter: hue-rotate(152deg) saturate(1.14);
+}
+[data-cue='lock'] {
+  --cue: #ff6e94;
+  --cue-deep: #57122a;
+}
+[data-cue='reverse'] {
+  --cue: #cf8aff;
+  --cue-deep: #3d185c;
+  --cue-filter: hue-rotate(-58deg) saturate(1.12);
+}
+[data-cue='rush'] {
+  --cue: #7ef4ff;
+  --cue-deep: #164457;
+  --cue-filter: hue-rotate(160deg) saturate(1.18);
+}
+[data-cue='split'] {
+  --cue: #d89eff;
+  --cue-deep: #3e1f5e;
+  --cue-filter: hue-rotate(-58deg) saturate(1.16);
+}
+[data-cue='rule'] {
+  --cue: #e3a8ff;
+  --cue-deep: #411d63;
+  --cue-filter: hue-rotate(-90deg) saturate(1.18);
+}
+[data-cue='charge'],
+[data-cue='reward'] {
+  --cue: #ffd85c;
+  --cue-deep: #543710;
+}
+
+/* ===== Board-Footer Pixel Plaque (CueCaption) ===== */
+.cue-caption {
+  position: absolute;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 98%;
+  height: min(100%, 28px);
+  padding: 0 10px 0 8px;
+  background: linear-gradient(180deg, #1b2c3df5 0%, #111d2af8 100%);
+  color: var(--cue);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -2px 0 var(--cue);
+  clip-path: var(--px-clip-xs);
+  filter: drop-shadow(0 2px 0 #081018);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-tight);
+  white-space: nowrap;
+  animation: cue-caption-life 1.85s both;
+}
+.cue-caption strong {
+  color: #fff9e4;
+  text-shadow: 0 1px 0 #09111b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cue-caption-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  background: var(--cue-deep);
+  color: var(--cue);
+  clip-path: var(--px-clip-xs);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+.cue-caption-extra {
+  display: inline-grid;
+  place-items: center;
+  color: var(--cue);
+  opacity: 0.85;
+  flex: none;
+}
+.cue-caption-lock {
+  display: inline-grid;
+  place-items: center;
+  color: #ffd866;
+  flex: none;
+}
+.cue-glyph {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 1px 0 rgba(8, 12, 22, 0.72));
+}
+.cue-caption .cue-delta {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  background: var(--cue-deep);
+  color: var(--cue);
+  clip-path: var(--px-clip-xs);
+  font-size: var(--fs-meta);
+  line-height: var(--lh-tight);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cue-caption b {
+  font-size: var(--fs-meta);
+  color: #cfe6ec;
+}
+.cue-caption[data-cue='swap'] {
+  animation-duration: 1.24s;
+  animation-delay: 0.61s;
+}
+@media (max-height: 560px) {
+  .cue-caption {
+    gap: 4px;
+    padding: 0 7px 0 6px;
+    font-size: var(--fs-meta);
+  }
+  .cue-caption-icon {
+    width: 15px;
+    height: 15px;
+  }
+  .cue-glyph {
+    width: 10px;
+    height: 10px;
+  }
+  .cue-caption .cue-delta {
+    padding: 1px 5px;
+  }
+}
+
+/* ===== Shared Pixel-Art 96x96 Sprite Layer (192% alignment matching HandHit) ===== */
+.seat-cue,
+.card-cue,
+.cue-combust,
+.cue-old,
+.cue-swap-trail {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.seat-cue,
+.card-cue {
+  z-index: 10;
+  overflow: visible;
+}
+.cue-sprite {
+  position: absolute;
+  width: 192%;
+  aspect-ratio: 1;
+  top: 47.06%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background-image: var(--cue-sheet);
+  background-size: 2400% 100%;
+  background-repeat: no-repeat;
+  background-position: 0 0;
+  image-rendering: pixelated;
+  filter: var(--cue-filter);
+  animation: cue-sprite var(--cue-dur, 1.15s) steps(23, end) var(--cue-delay, 0s) both;
+}
+.seat-cue .cue-sprite {
+  top: 49%;
+  --cue-dur: 1.2s;
+}
+.cue-combust .cue-sprite,
+.back-cue[data-cue='burn'] .cue-sprite {
+  --cue-dur: 1.12s;
+}
+.card-cue[data-cue='cut'] .cue-sprite {
+  --cue-dur: 0.94s;
+}
+.card-cue[data-cue='swap'] .cue-sprite {
+  --cue-dur: 1.05s;
+  --cue-delay: 0.52s;
+}
+
+@keyframes cue-sprite {
+  from { background-position: 0 0; }
+  to { background-position: 100% 0; }
+}
+@keyframes cue-caption-life {
+  0% { opacity: 0; transform: translateY(4px) scale(0.94); }
+  10% { opacity: 1; transform: translateY(0) scale(1); }
+  82% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(-2px) scale(0.98); }
+}
+
+/* ===== Card Swap / Redraw / Transform Choreography ===== */
+.face:has(> .card-cue[data-cue='swap']),
+.board-slot:has(.card-cue[data-cue='swap']) {
+  z-index: 8;
+}
+.face:has(> .card-cue[data-cue='swap']) > .card-print {
+  animation: cue-arrive 0.68s both;
+}
+.face:has(> .card-cue:is([data-cue='redraw'], [data-cue='draw'], [data-cue='stash'])) > .card-print {
+  animation: cue-pop-in 0.42s cubic-bezier(0.22, 1.18, 0.36, 1) both;
+}
+@keyframes cue-arrive {
+  0%, 71% { opacity: 0; }
+  84% { opacity: 1; filter: brightness(1.24); }
+  to { opacity: 1; filter: none; }
+}
+@keyframes cue-pop-in {
+  0% { opacity: 0.15; transform: scale(0.92); filter: brightness(1.25); }
+  65% { opacity: 1; transform: scale(1.03); filter: brightness(1.08); }
+  to { opacity: 1; transform: scale(1); filter: none; }
+}
+
+.cue-old {
+  isolation: isolate;
+  color: #20202b;
+  animation: cue-out 0.62s cubic-bezier(0.32, 0.04, 0.25, 1) both;
+}
+.cue-old.h,
+.cue-old.d {
+  color: #b02339;
+}
+.cue-swap-trail {
+  clip-path: var(--px-clip-sm);
+  background: linear-gradient(135deg, rgba(140, 255, 240, 0.72), rgba(56, 220, 255, 0.42));
+  box-shadow: 0 0 8px rgba(90, 255, 226, 0.75);
+}
+:is([data-cue='paint'], [data-cue='wild'], [data-cue='stamp']) .cue-old {
+  animation: cue-ink 0.58s steps(14, end) both;
+}
+[data-cue='copy'] .cue-old {
+  animation: cue-copy-ghost 0.64s ease-out both;
+}
+[data-cue='swap'] .cue-old {
+  animation: cue-swap 0.68s cubic-bezier(0.35, 0.05, 0.25, 1) both;
+}
+.inhand [data-cue='swap'] .cue-old {
+  --arc: -86%;
+  --side: 28%;
+}
+.inhand > :first-child .cue-old {
+  --exit: -72%;
+  --tilt: -20deg;
+}
+.inhand > :not(:first-child, :last-child) .cue-old {
+  --exit: 0%;
+  --tilt: -6deg;
+}
+
+@keyframes cue-out {
+  0% { opacity: 1; transform: translate(0, 0) scale(1); }
+  18% { opacity: 1; transform: translateY(-4%) scale(1.03); }
+  66% { opacity: 0.92; }
+  to {
+    opacity: 0;
+    transform: translate(var(--exit, 68%), -40%) rotate(var(--tilt, 20deg)) scale(0.92);
+  }
+}
+@keyframes cue-copy-ghost {
+  0% { opacity: 0.95; transform: translate(0, 0) scale(1); filter: brightness(1.18); }
+  45% { opacity: 0.72; transform: translate(16%, -12%) rotate(7deg) scale(1.04); filter: hue-rotate(-24deg) brightness(1.25); }
+  to { opacity: 0; transform: translate(28%, -20%) rotate(11deg) scale(0.96); }
+}
+@keyframes cue-swap {
+  70% { opacity: 1; }
+  to {
+    transform: translate(var(--side, -28%), var(--arc, 86%)) rotate(-12deg);
+    opacity: 0;
+  }
+}
+@keyframes cue-ink {
+  from { clip-path: inset(0 0 0 0); filter: brightness(1.12); }
+  to { clip-path: inset(0 0 0 100%); filter: brightness(1.32); }
+}
+
+/* ===== Burned Board Slot (Pixel-Art Charred Card Remnant + Liquid Fire Combustion) ===== */
+.burned-slot {
+  position: relative;
+}
+.burned-card {
+  position: absolute;
+  inset: 1.5%;
+  display: block;
+  pointer-events: none;
+}
+.burned-card-art {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 3px 0 rgba(7, 10, 18, 0.55));
+}
+.burned-ember-glow {
+  position: absolute;
+  left: 50%;
+  top: 49%;
+  width: 22%;
+  height: 20%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, rgba(255, 198, 92, 0.42) 0%, rgba(232, 82, 34, 0.16) 52%, transparent 76%);
+  animation: burned-ember-breathe 2.6s ease-in-out infinite;
+}
+.burned-slot.is-burning .burned-card {
+  animation: burned-reveal 0.96s steps(18, end) both;
+}
+.cue-combust {
+  inset: 1.5%;
+  z-index: 3;
+  overflow: visible;
+}
+.cue-combust .cue-old,
+.back-cue[data-cue='burn'] .cue-old {
+  animation: cue-char 0.88s steps(20, end) both;
+}
+@keyframes burned-ember-breathe {
+  0%, 100% { opacity: 0.42; transform: translate(-50%, -50%) scale(0.92); }
+  50% { opacity: 0.92; transform: translate(-50%, -50%) scale(1.1); }
+}
+@keyframes burned-reveal {
+  0%, 14% { opacity: 0; }
+  36% { opacity: 0.92; }
+  to { opacity: 1; }
+}
+@keyframes cue-char {
+  0%, 6% { clip-path: inset(0 0 0 0); filter: none; }
+  28% { filter: sepia(0.85) saturate(1.8) brightness(0.82); }
+  62% { filter: sepia(1) saturate(2.1) brightness(0.45); }
+  to { clip-path: inset(0 0 100% 0); filter: sepia(1) brightness(0.22); }
+}
+
+/* ===== Opponent Hidden Card Fan Cue ===== */
+.back-cue {
+  position: absolute;
+  width: var(--reveal-card);
+  aspect-ratio: 40 / 51;
+  z-index: 5;
+  overflow: visible;
+}
+.seat-cards-slot[data-count='3'] .opp-mini-back + .opp-mini-back {
+  margin-left: calc(-0.5 * var(--reveal-card));
+}
+.seat-cards-slot[data-count='4'] .opp-mini-back + .opp-mini-back {
+  margin-left: calc(-0.67 * var(--reveal-card));
+}
+.seat-cards-slot:is([data-count='3'], [data-count='4']) .opp-mini-back:nth-child(n + 3) {
+  rotate: 10deg;
+}
+
+/* ===== Reduced Motion (.still): Clean Crisp Peak Pixel Frame, Zero Motion ===== */
+.still :is(.cue-old, .cue-swap-trail, .cue-combust .cue-fire) {
+  display: none;
+}
+.still .cue-sprite {
+  animation: none;
+  background-position: 39.13043% 0;
+}
+.still .cue-caption {
+  animation: none;
+}
+.still .burned-ember-glow {
+  animation: none;
+  opacity: 0.65;
+}
+.still .burned-slot.is-burning .burned-card {
+  animation: none;
+  opacity: 1;
+}
+.still .face:has(> .card-cue) > .card-print {
+  animation: none;
+}

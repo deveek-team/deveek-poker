@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { chipPieces, splitChips, squidChipIcon } from './chips'
+import { chipPieces, squidChipIcon } from './chips'
 import { fmt } from './common'
 import './chips.css'
 
@@ -71,16 +71,5 @@ export function SquidDebtBadge({ debt = 0 }: { debt?: number }) {
     <span className="squid-debt-pill" title={`尚欠鱿鱼款 ${fmt(debt)}，下次补码将优先偿还`}>
       欠{fmt(debt)}
     </span>
-  )
-}
-
-export function ChipBreakdown({ amount }: { amount: number }) {
-  if (!amount) return null
-  return (
-    <div className="chip-breakdown" role="group" aria-label="筹码明细">
-      {splitChips(amount).map(({ value, count, src }) => (
-        <span key={value}><img src={src} alt="" />{fmt(value)} × {count}</span>
-      ))}
-    </div>
   )
 }

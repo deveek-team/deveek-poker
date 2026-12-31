@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import './fonts.css'
+import './window-frame.css'
 import './viewport.css'
 import { attachMobileInputHost } from './mobile-input'
 

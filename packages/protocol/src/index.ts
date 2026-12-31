@@ -154,6 +154,7 @@ export const RulesSchema = z.object({
   nextHandSeconds: nextHandSeconds.default(3),
   sevenTwoBounty: sevenTwoBounty.default(3),
   squidGame: z.boolean().default(true),
+  allowBoardPeek: z.boolean().default(false),
   wildEvents: z.boolean().default(true),
   mode: z.enum(['classic', 'skills']).optional(),
 })
@@ -446,6 +447,7 @@ export interface PokerAction {
   turn: number
 }
 export interface PlayerView extends Profile {
+  holeCount?: number
   id: number
   handsPlayed: number
   sessionNet: number
@@ -512,6 +514,15 @@ export type EffectLogSource =
   | 'rule'
   | 'summary'
 export type EffectLogPhase = 'stage' | 'preflop' | 'flop' | 'turn' | 'river' | 'showdown'
+/** Public anchors never contain card values. Only the viewer can receive their own hole index. */
+export interface TableCue {
+  kind: 'burn' | 'redraw' | 'swap' | 'draw' | 'copy' | 'paint' | 'wild' | 'stamp' | 'stash'
+    | 'cut' | 'peek' | 'show' | 'freeze' | 'lock' | 'reverse' | 'split' | 'rush'
+    | 'shield' | 'charge' | 'reward' | 'rule'
+  target?: number
+  board?: number
+  hole?: number
+}
 export interface EffectLogEntry {
   id: number
   hand: number
@@ -519,28 +530,75 @@ export interface EffectLogEntry {
   source: EffectLogSource
   title: string
   actor?: string
+  cue?: TableCue
   detail: string
   delta?: string
   tone?: 'good' | 'gold' | 'bad' | 'info'
   private?: boolean
 }
+export interface HandResult {
+  id: number
+  bot: boolean
+  name: string
+  seat: number
+  net: number
+  won: number
+  bountyNet?: number
+  squidNet?: number
+  sideBetNet?: number
+  sideBetOnly?: boolean
+  /** Highest voluntary preflop action. Null means neither, omitted for untracked hands. */
+  preflop?: 'call' | 'raise' | null
+  allIn?: boolean
+  /** HAND_NAMES index, only for players still in at public showdown. */
+  showdownRank?: number
+  showdownPair?: 'AA' | 'KK' | 'other'
+}
 export interface Summary {
+  /** Missing on older archives, which cannot reliably distinguish game modes. */
+  mode?: Rules['mode']
   hand: number
   amount: number
   board: Card[]
   pots: Pot[]
-  players: { id: number; bot: boolean; name: string; seat: number; net: number; won: number; bountyNet?: number; squidNet?: number; sideBetNet?: number }[]
+  players: HandResult[]
   log: string[]
   bounty?: BountyAward
   squidSettlement?: SquidSettlement
   sideBetResult?: SideBetSettlement
   highlight?: HandHighlight
 }
+export interface RankingStats {
+  bestNet: number
+  worstNet: number
+  longestStreak: number
+  biggestPot: number
+  mainWins: number
+  splits: number
+  uncontested: number
+  showdowns: number
+  showdownRanks: number[]
+  pocketPairs: number
+  aces: number
+  kings: number
+  entered: number
+  raised: number
+  allIns: number
+  allInWins: number
+  riverKills: number
+  coolers: number
+  bounties: number
+  bountyChips: number
+  squidLosses: number
+  sideBetWins: number
+}
 export interface Ranking {
   rank: number
   name: string
   hands: number
   net: number
+  joker: JokerId
+  stats: RankingStats
 }
 export interface ChipGift {
   id: number

@@ -336,6 +336,8 @@ export interface ChallengeRunState {
   gold: number
   bonusStack: number
   deck: Card[]
+  // A transformed hole card can be printed even after its original was trimmed.
+  printedOnly?: Card[]
   gildedCards: Card[]
   cardTags: Record<Card, ChallengeCardTag[]>
   bannedRanks: string[]
@@ -899,7 +901,7 @@ export const MYSTERY_EVENTS: Record<MysteryEventSpec['id'], MysteryEventSpec> = 
       {
         id: 'blood_wild',
         label: '血契塞鬼牌（-1 命 → 牌库塞入至多 2 张万能鬼牌 ★）',
-        detail: `立刻往牌库注入至多 2 张万能鬼牌（上限 ${MAX_WILD_CARDS} 张），直通五条与同花五条！`,
+        detail: `塞入至多 2 张仅你能抽到的万能鬼牌（上限 ${MAX_WILD_CARDS} 张）。`,
         tone: 'red',
         disabledReason:
           run.lives <= 1
@@ -961,7 +963,7 @@ export const MYSTERY_EVENTS: Record<MysteryEventSpec['id'], MysteryEventSpec> = 
       {
         id: 'print_aces',
         label: '疯狂印 A（免费复制 2 张最高牌永久入库！）',
-        detail: '牌库凭空多出 2 张同花色最高牌（如 3 张 A♠），轻松轰出同花四条/五条！',
+        detail: '新增的 2 张副本仅你能抽到，原牌仍由全桌共享。',
         tone: 'orange',
         disabledReason: run.deck.length >= MAX_DECK_SIZE - 1 ? '牌库已接近上限' : undefined,
       },
@@ -1075,6 +1077,9 @@ function pushPrintedCard(run: ChallengeRunState, card: Card): Card | undefined {
   let replaced: Card | undefined
   if (run.deck.length >= MAX_DECK_SIZE) {
     replaced = dropLowestUntaggedNonWild(run)
+  }
+  if (!run.deck.includes(card) && !run.printedOnly?.includes(card)) {
+    run.printedOnly = [...(run.printedOnly ?? []), card]
   }
   run.deck.push(card)
   return replaced
@@ -1498,7 +1503,7 @@ export function generateStageRewards(run: ChallengeRunState, stage: ChallengeSta
       kind: 'print_tag',
       id: `${targetCard}:${nextTag}`,
       title: `免费印牌贴标 · ${cardText(targetCard)}`,
-      subtitle: `永久印入 1 张 ${cardText(targetCard)} 并附魔「${nextTag === 'dual_suit' ? '双花色' : '浮动 ±1'}」！`,
+      subtitle: `永久印入 1 张仅你能抽到的 ${cardText(targetCard)} 并附魔「${nextTag === 'dual_suit' ? '双花色' : '浮动 ±1'}」。`,
       rarity: 'rare',
     })
   }
@@ -2165,6 +2170,51 @@ export function createLiveStageTable(
   let radarRescueUsedThisHand = false
   let luluRewardGrantedThisStage = false
 
+  // Label copies before shuffling. The table holds only original cards, so
+  // every board, peek, burn, bot draw and alternate river uses the same order.
+  let drawOrder: { card: Card; personal: boolean }[] = []
+  const customDeck = (fixed?: Card[]) => {
+    const seen = new Set<Card>(run.printedOnly)
+    const entries = (fixed ?? run.deck).map((card) => {
+      const personal = isWildCard(card) || seen.has(card)
+      seen.add(card)
+      return { card, personal }
+    })
+    // Trimming changes only the player's choices. Keep the same 52 originals
+    // in the same pre-shuffle order even after a trim or suit purge.
+    const originals = fullStandardDeck().map((card) => ({ card, personal: false }))
+    drawOrder = fixed ? entries : shuffleWith(run, [...originals, ...entries.filter((e) => e.personal)])
+    return drawOrder.filter((entry) => !entry.personal).map((entry) => entry.card)
+  }
+
+  const humanDrawPile = (shared: Card[], initial = false) => {
+    const remaining = new Set(shared)
+    const owned = new Set(run.deck)
+    const entries = drawOrder.filter(({ card, personal }) =>
+      (initial || isAllowedForHuman(card)) &&
+      (personal || (owned.has(card) && !run.printedOnly?.includes(card) && remaining.has(card))),
+    )
+    const cards = entries.map((entry) => entry.card)
+    const take = (index: number) => {
+      const [entry] = entries.splice(index, 1)
+      const [card] = cards.splice(index, 1)
+      if (entry.personal) {
+        drawOrder.splice(drawOrder.indexOf(entry), 1)
+        tableRef.logEffect({
+          source: 'rule',
+          title: isWildCard(card) ? '抽到万能鬼牌' : '抽到印牌副本',
+          cue: { kind: isWildCard(card) ? 'wild' : 'copy' },
+          bySeat: { [human.seat]: { detail: `仅你能抽到的 ${cardText(card)} 已入手`, private: true } },
+          tone: 'gold',
+        })
+      } else {
+        shared.splice(shared.indexOf(card), 1)
+      }
+      return card
+    }
+    return { cards, take }
+  }
+
   const refreshRadarOnly = (t: Table, human: Player) => {
     const radar = run.squad.find((j) => j.id === 'ch_radar')
     if (!radar || human.folded || t.phase === 'preflop' || t.board.length < 1) return
@@ -2182,6 +2232,7 @@ export function createLiveStageTable(
       ? `📡 领先全桌（当前 ${check.humanRank}）`
       : `📡 落后 ${check.strongerEnemies} 人（当前 ${check.humanRank}）`
     let extraNote = ''
+    let redrawn = false
     if (!check.ahead && !radarRescueUsedThisHand && t.deckRemaining() >= 1) {
       radarRescueUsedThisHand = true
       // Auto-eject worst non-wild hole card for a fresh draw (Lv.2: 2-choose-1!)
@@ -2199,6 +2250,7 @@ export function createLiveStageTable(
       if (!isWildCard(human.cards[wIdx])) {
         const old = human.cards[wIdx]
         const fresh = t.cheatSwapHole(human, wIdx, '读心雷达·自救', radar.level >= 2, isAllowedForHuman)
+        redrawn = true
         const recheck = t.cheatRadarCheck(human, currentHandMods())
         radarSummary = recheck.ahead
           ? `📡 自救反超！（${recheck.humanRank}）`
@@ -2211,8 +2263,9 @@ export function createLiveStageTable(
     t.logEffect({
       source: 'skill',
       title: '读心雷达',
+      cue: { kind: redrawn ? 'redraw' : 'peek' },
       detail: `${radarSummary}${extraNote}`,
-      delta: extraNote.includes('自救') ? '预警自救' : check.ahead ? '领先' : `落后×${check.strongerEnemies}`,
+      delta: redrawn ? '预警自救' : check.ahead ? '领先' : `落后×${check.strongerEnemies}`,
       tone: check.ahead || extraNote.includes('反超') ? 'good' : 'info',
     })
   }
@@ -2224,7 +2277,8 @@ export function createLiveStageTable(
       const pct = stage.mutators.includes('heavy_ante') ? 0.5 : 0.2
       return Math.max(5, Math.round((big * pct) / 5) * 5)
     },
-    customDeck: () => shuffleWith(run, run.deck),
+    customDeck,
+    humanDrawPile,
     humanHandMods: () => currentHandMods(),
     forceDealerSeat: () => {
       if (run.squad.some((j) => j.id === 'ch_dealer_crown')) {
@@ -2239,8 +2293,9 @@ export function createLiveStageTable(
       const asc4LuluExtra = meta?.bossPower === 'lulu_crown' && run.ascension >= 4 ? 1 : 0
       return 2 + baseExtra + asc4LuluExtra
     },
-    customDealFor: (p, deck, count) => {
+    customDealFor: (p, shared, count) => {
       if (p.bot) {
+        const deck = shared
         const dealt: Card[] = []
         if (run.poisonQueue.length > 0) {
           const wanted = run.poisonQueue.shift()!
@@ -2259,16 +2314,12 @@ export function createLiveStageTable(
             poisonDeliveredLogs.push({ botName: p.name, card: delivered })
           }
         }
-        // Bots NEVER steal the player's paid Wild Jokers (`W*`)!
-        while (dealt.length < count && deck.length > 0) {
-          const idx = deck.findIndex((c) => !isWildCard(c))
-          if (idx >= 0) dealt.push(deck.splice(idx, 1)[0])
-          else dealt.push(deck.shift()!)
-        }
+        dealt.push(...deck.splice(0, count - dealt.length))
         return dealt
       }
 
       // Human custom draw: Stash (`藏牌`) + Ban (`禁抽`) + Joint Must-Draw Solver (`必抽`) + Spade Magic!
+      const { cards: deck, take } = humanDrawPile(shared, true)
       const dealt: Card[] = []
       let targetCount = count
       if (run.stashedCard) {
@@ -2290,15 +2341,9 @@ export function createLiveStageTable(
             run.stats.bannedSkips++
             continue
           }
-          if (!pred || pred(c)) return deck.splice(i, 1)[0]
+          if (!pred || pred(c)) return take(i)
         }
         return undefined
-      }
-      const pullFallback = (): Card | undefined => {
-        for (let i = 0; i < deck.length; i++) {
-          if (isAllowedForHuman(deck[i])) return deck.splice(i, 1)[0]
-        }
-        return deck.shift()
       }
 
       const needHearts = run.squad.find((j) => j.id === 'ch_heart')?.level === 2
@@ -2350,8 +2395,8 @@ export function createLiveStageTable(
         }
         if (bestPair) {
           const [i1, i2] = bestPair[0] > bestPair[1] ? bestPair : [bestPair[1], bestPair[0]]
-          const c1 = deck.splice(i1, 1)[0]
-          const c2 = deck.splice(i2, 1)[0]
+          const c1 = take(i1)
+          const c2 = take(i2)
           dealt.push(c2, c1)
         }
       }
@@ -2391,7 +2436,7 @@ export function createLiveStageTable(
       }
 
       while (dealt.length < targetCount && deck.length > 0) {
-        const next = pullAllowed() ?? pullFallback()
+        const next = pullAllowed()
         if (!next) break
         dealt.push(next)
       }
@@ -2417,6 +2462,7 @@ export function createLiveStageTable(
         phase: 'showdown',
         source: 'skill',
         title: '平行河牌',
+        cue: { kind: 'split' },
         detail: `第 ${lineNo + 1} 条平行时间线翻出 ${cardText(altCard)} 逆转赢池！`,
         delta: cardText(altCard),
         tone: 'gold',
@@ -2440,6 +2486,7 @@ export function createLiveStageTable(
         phase: 'preflop',
         source: bossAlive ? 'boss' : 'mutator',
         title: bossAlive ? '暗月读心师' : '暗夜明牌',
+        cue: { kind: 'show' },
         detail: `你的最小底牌 ${cardText(card)} 被迫公开`,
         delta: cardText(card),
         tone: 'bad',
@@ -2450,6 +2497,7 @@ export function createLiveStageTable(
         phase: 'preflop',
         source: 'mutator',
         title: '怯战税',
+        cue: { kind: 'reward' },
         detail: `翻牌前弃牌额外缴纳 ${paid} 筹码`,
         delta: `-${paid}筹`,
         tone: 'bad',
@@ -2492,6 +2540,7 @@ export function createLiveStageTable(
           phase: 'preflop',
           source: 'skill',
           title: '锦囊暗袋 · 出牌',
+          cue: { kind: 'stash' },
           detail: stashedDeliveredMsg,
           delta: '袖口带入',
           tone: 'gold',
@@ -2502,6 +2551,7 @@ export function createLiveStageTable(
           phase: 'preflop',
           source: 'skill',
           title: '黑桃魔术',
+          cue: { kind: 'paint' },
           detail: `手牌全部♣自动转化为♠：${spadeConvertedCards.map(cardText).join(' ')}`,
           delta: `变♠×${spadeConvertedCards.length}`,
           tone: 'info',
@@ -2512,6 +2562,7 @@ export function createLiveStageTable(
           phase: 'preflop',
           source: 'skill',
           title: '塞废生效',
+          cue: { kind: 'cut' },
           detail: `向 ${pd.botName} 起手塞入了针对牌 ${cardText(pd.card)}`,
           delta: cardText(pd.card),
           tone: 'good',
@@ -2522,6 +2573,7 @@ export function createLiveStageTable(
           phase: 'preflop',
           source: 'skill',
           title: '永恒庄家',
+          cue: { kind: 'rule' },
           detail: '霸占庄家位（永远最后行动，免交盲注）',
           delta: '固定庄位',
           tone: 'gold',
@@ -2537,6 +2589,7 @@ export function createLiveStageTable(
             phase: 'preflop',
             source: crystal ? 'skill' : 'relic',
             title: crystal ? '预言水晶球' : '透视单片镜',
+            cue: { kind: 'peek' },
             detail: `提前预言本手将翻出：${oracleCards.map(cardText).join(' ')}`,
             delta: oracleCards.map(cardText).join(''),
             tone: 'gold',
@@ -2549,6 +2602,7 @@ export function createLiveStageTable(
           phase: 'preflop',
           source: 'skill',
           title: '手牌与公牌扩容',
+          cue: { kind: 'draw' },
           detail: `本局 ${human.cards.length} 张底牌 + ${totalBoardProjected} 张公牌（${human.cards.length + totalBoardProjected} 选 5）`,
           delta: `${human.cards.length + totalBoardProjected}选5`,
           tone: 'gold',
@@ -2560,6 +2614,7 @@ export function createLiveStageTable(
           phase: 'preflop',
           source: 'boss',
           title: crown.name,
+          cue: { kind: 'rule' },
           detail: crown.desc,
           tone: 'bad',
         })
@@ -2575,6 +2630,7 @@ export function createLiveStageTable(
           phase: 'flop',
           source: 'skill',
           title: '第六公牌 · 扩桌',
+          cue: { kind: 'draw' },
           detail: `翻牌圈额外多发 ${extraFlopCards()} 张公共牌（当前 ${t.board.length} 张）`,
           delta: `+${extraFlopCards()}公牌`,
           tone: 'gold',
@@ -2590,6 +2646,7 @@ export function createLiveStageTable(
           phase: 'flop',
           source: 'rule',
           title: '镀金牌进账',
+          cue: { kind: 'reward' },
           detail: `手持镀金牌 ${gildedSeen.map(cardText).join(' ')} 见翻牌`,
           delta: `+${gain}金`,
           tone: 'gold',
@@ -2605,6 +2662,7 @@ export function createLiveStageTable(
             phase: 'flop',
             source: 'skill',
             title: '私享暗牌',
+            cue: { kind: 'peek' },
             detail: `翻出仅你可用的专属公牌 ${cardText(card)}（对手不可用）`,
             delta: cardText(card),
             tone: 'gold',
@@ -2625,6 +2683,7 @@ export function createLiveStageTable(
             phase: 'flop',
             source: 'relic',
             title: '透视单片镜',
+            cue: { kind: 'peek', target: richest.seat },
             detail: `自动看穿 ${richest.name} 的全部暗牌：${fullText}`,
             delta: fullText,
             tone: 'info',
@@ -2647,6 +2706,7 @@ export function createLiveStageTable(
               phase: 'flop',
               source: 'boss',
               title: `${boss.name} · 扒牌`,
+              cue: { kind: 'redraw', target: human.seat },
               detail: `强行抽换了你的底牌 ${cardText(res.oldCard)} → ${cardText(res.newCard)}`,
               delta: '扒牌',
               tone: 'bad',
@@ -2666,6 +2726,7 @@ export function createLiveStageTable(
           phase: 'river',
           source: 'skill',
           title: '扩桌 · 河牌多发',
+          cue: { kind: 'draw' },
           detail: `河牌圈额外多发 ${extraRiverCards()} 张公共牌（当前共 ${t.board.length} 张公牌）`,
           delta: `${t.board.length}公牌`,
           tone: 'gold',
@@ -2682,6 +2743,7 @@ export function createLiveStageTable(
               phase: 'turn',
               source: 'skill',
               title: '私享暗牌 Lv.2',
+              cue: { kind: 'peek' },
               detail: `转牌再翻出第 2 张专属公牌 ${cardText(card)}！`,
               delta: cardText(card),
               tone: 'gold',
@@ -2702,6 +2764,7 @@ export function createLiveStageTable(
               phase: 'turn',
               source: 'boss',
               title: '寒霜裁判 · 碎翻牌',
+              cue: { kind: 'redraw', board: Math.min(2, t.board.length - 1) },
               detail: `重洗翻牌 ${cardText(res.oldCard)} → ${cardText(res.newCard)}`,
               delta: cardText(res.newCard),
               tone: 'bad',
@@ -2736,6 +2799,7 @@ export function createLiveStageTable(
                 phase: street,
                 source: 'boss',
                 title: `${boss.name} · 逆转`,
+                cue: { kind: 'redraw', board: t.board.length - 1 },
                 detail: `${crown?.id === 'rewind' ? 'Boss 河牌落后，逆流重洗河牌' : 'Boss 牌力偏弱，重发公牌'} ${cardText(res.oldCard)} → ${cardText(res.newCard)}`,
                 delta: cardText(res.newCard),
                 tone: 'bad',
@@ -2758,6 +2822,7 @@ export function createLiveStageTable(
           t.logEffect({
             source: 'skill',
             title: '狗尾巴戏法',
+            cue: { kind: 'lock' },
             actor: actor.name,
             detail: '下注触发加戏：本轮对手不可平跟（须加注或弃牌）',
             delta: '禁平跟',
@@ -2782,6 +2847,7 @@ export function createLiveStageTable(
         t.logEffect({
           source: 'boss',
           title: '血月三手鲨 · 赏金池',
+          cue: { kind: 'reward' },
           actor: actor.name,
           detail: `血月加注触发，向主池注入 +${bounty} 额外赏金`,
           delta: `+${bounty}筹`,
@@ -2799,6 +2865,7 @@ export function createLiveStageTable(
           t.logEffect({
             source: 'boss',
             title: `${actor.name} · 强制加戏`,
+            cue: { kind: 'lock' },
             actor: actor.name,
             detail: '本轮你不可平跟，只能加注或弃牌',
             delta: '禁平跟',
@@ -2813,6 +2880,7 @@ export function createLiveStageTable(
           t.logEffect({
             source: 'boss',
             title: `${actor.name} · 绝对冰封`,
+            cue: { kind: 'freeze' },
             actor: actor.name,
             detail: '翻牌圈冻结加注权，本轮全员只能平跟或弃牌',
             delta: '禁加注',
@@ -2828,6 +2896,7 @@ export function createLiveStageTable(
         phase: 'showdown',
         source: 'relic',
         title: '绝境河杀符',
+        cue: { kind: 'redraw', board: tableRef.board.length - 1 },
         detail: `命运重洗河牌：${cardText(oldRiver)} → ${cardText(freshRiver)}`,
         delta: cardText(freshRiver),
         tone: 'gold',
@@ -2864,6 +2933,7 @@ export function createLiveStageTable(
             phase: 'showdown',
             source: 'skill',
             title: '偷鸡保险',
+            cue: { kind: 'shield' },
             detail: `主动弃牌止损，退回本手投入的 ${Math.round(pct * 100)}%`,
             delta: `+${refund}筹`,
             tone: 'good',
@@ -2890,6 +2960,7 @@ export function createLiveStageTable(
                 phase: 'showdown',
                 source: 'skill',
                 title: '弃牌碎纸机',
+                cue: { kind: 'cut' },
                 detail: `弃牌永久烧掉废牌 ${cardText(low)}（牌库剩余 ${run.deck.length} 张）`,
                 delta: `删牌 +${gBonus}金`,
                 tone: 'info',
@@ -2931,6 +3002,7 @@ export function createLiveStageTable(
             phase: 'showdown',
             source: 'rule',
             title: `超规奇迹 · ${handName}`,
+            cue: { kind: 'reward' },
             detail: `打破德州上限！震慑全桌收缴 ${bountyCollected} 筹码并获黑金赏赐`,
             delta: `+${bountyCollected}筹 +${goldAward}金`,
             tone: 'gold',
@@ -2953,6 +3025,7 @@ export function createLiveStageTable(
               phase: 'showdown',
               source: 'skill',
               title: '怀表魔术师',
+              cue: { kind: 'charge' },
               detail: clock.level >= 2 ? '赢池瞬间清零全队主动冷却！' : '赢池令全队主动冷却额外 -1 手',
               delta: clock.level >= 2 ? '全清零' : '冷却-1',
               tone: 'gold',
@@ -2979,6 +3052,7 @@ export function createLiveStageTable(
               phase: 'showdown',
               source: 'skill',
               title: sp.name,
+              cue: { kind: 'reward' },
               detail: '白板小丑自定义触发奖励',
               delta: `+${g}金`,
               tone: 'gold',
@@ -2997,6 +3071,7 @@ export function createLiveStageTable(
             phase: 'showdown',
             source: 'skill',
             title: '日耀黑商',
+            cue: { kind: 'reward' },
             detail: '赢池赚取黑市改造资金',
             delta: `+${g}金`,
             tone: 'gold',
@@ -3021,6 +3096,7 @@ export function createLiveStageTable(
             phase: 'showdown',
             source: 'skill',
             title: '狗尾巴戏法',
+            cue: { kind: 'reward' },
             detail: `明牌加戏成功逼退全桌！获得 +${g} 黑金${itemNote}`,
             delta: `+${g}金${itemNote}`,
             tone: 'gold',
@@ -3076,6 +3152,7 @@ export function createLiveStageTable(
             phase: 'showdown',
             source: 'relic',
             title: sourceTitle,
+            cue: { kind: 'shield' },
             detail: `绝境全下保底复活，留住 ${saved} 筹码！`,
             delta: `复活 ${saved}`,
             tone: 'gold',
@@ -3096,6 +3173,7 @@ export function createLiveStageTable(
     nextHandSeconds: 3,
     sevenTwoBounty: stage.sevenTwoBounty,
     squidGame: false,
+    allowBoardPeek: true,
     mode: 'classic',
   })
 
@@ -3121,6 +3199,7 @@ export function createLiveStageTable(
       phase: 'stage',
       source: 'relic',
       title: '筹码厚盾',
+      cue: { kind: 'shield' },
       detail: '本关开局额外携带起始本金',
       delta: '+450筹',
       tone: 'gold',
@@ -3133,6 +3212,7 @@ export function createLiveStageTable(
       phase: 'stage',
       source: 'relic',
       title: '起手扩容',
+      cue: { kind: 'draw' },
       detail: `本关每手起手发 ${holeStartCount} 张底牌（${holeStartCount + 5} 选 5）`,
       delta: `${holeStartCount}底牌`,
       tone: 'gold',
@@ -3144,6 +3224,7 @@ export function createLiveStageTable(
       phase: 'stage',
       source: 'relic',
       title: '牌桌扩桌',
+      cue: { kind: 'draw' },
       detail: `本关每手额外多发 ${extraFlopCards() + extraRiverCards()} 张公共牌`,
       delta: `+${extraFlopCards() + extraRiverCards()}公牌`,
       tone: 'info',
@@ -3159,6 +3240,7 @@ export function createLiveStageTable(
       phase: 'stage',
       source: 'rule',
       title: '单向禁抽生效',
+      cue: { kind: 'cut' },
       detail: `你的底牌与重抽将永久跳过 ${parts.join(' · ')}（对手照常抽到）`,
       delta: '已滤牌',
       tone: 'info',
@@ -3238,6 +3320,8 @@ export function createLiveStageTable(
         disabledReason = `牌库已达下限（${MIN_DECK_SIZE} 张）`
       } else if (sk.skillId === 'copier_print_skill' && !human.cards.some((c) => !isWildCard(c))) {
         disabledReason = '手牌全是鬼牌，无牌可印'
+      } else if ((sk.skillId === 'board_swap_skill' || sk.skillId === 'pickpocket_skill') && human.cards.every(isWildCard)) {
+        disabledReason = '鬼牌不能换给对手或放入公牌'
       } else if (sk.skillId === 'enchant_hole_skill' && !human.cards.some((c) => !isWildCard(c))) {
         disabledReason = '手牌全是鬼牌，无需贴标'
       } else if (sk.skillId === 'sleeve_stash_skill' && !human.cards.some((c) => !isWildCard(c))) {
@@ -3313,6 +3397,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'skill',
             title: spec.name,
+            cue: { kind: 'draw' },
             detail: `${candidates.length} 选 1（${candidates.map(cardText).join(' / ')}）择优摸入 ${cardText(fresh)}（共 ${human.cards.length} 底牌）`,
             delta: `+${cardText(fresh)}`,
             tone: 'gold',
@@ -3327,6 +3412,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'skill',
             title: spec.name,
+            cue: { kind: 'copy', target: enemy.seat },
             detail: `从 ${enemy.name} 处借来 ${cardText(copied)} 加入自己手牌${extra}`,
             delta: `+${cardText(copied)}`,
             tone: 'gold',
@@ -3340,6 +3426,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'skill',
             title: spec.name,
+            cue: { kind: 'redraw' },
             detail: `暗换底牌 ${cardText(old)} → ${cardText(fresh)}${sj.level >= 2 ? '（2选1择优）' : ''}`,
             delta: cardText(fresh),
             tone: 'info',
@@ -3362,6 +3449,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'skill',
             title: spec.name,
+            cue: { kind: 'swap', board: bIdx },
             detail: `偷天换日：手牌 ${cardText(holeCard)} ↔ 公牌 ${cardText(boardCard)}`,
             delta: cardText(boardCard),
             tone: 'gold',
@@ -3382,6 +3470,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'skill',
             title: spec.name,
+            cue: { kind: 'swap', target: enemy.seat },
             detail: `${lowballActive ? '[倒置反向塞大牌] ' : ''}用 ${cardText(gave)} 换走 ${enemy.name} 的 ${cardText(got)}${extra}`,
             delta: `换得 ${cardText(got)}`,
             tone: 'gold',
@@ -3400,6 +3489,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'skill',
             title: spec.name,
+            cue: { kind: 'burn', board: bIdx },
             detail: `彻底烧毁公牌 ${cardText(old)}（桌面余 ${table.board.length} 张）${chargeNote}`,
             delta: `烧 ${cardText(old)}`,
             tone: 'gold',
@@ -3419,6 +3509,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'skill',
             title: spec.name,
+            cue: { kind: 'paint' },
             detail: `底牌全染成 ${SUIT_GLYPH[targetSuit]}${boardPainted.length ? `，公牌亦染为 ${boardPainted.map(cardText).join(' ')}` : ''}`,
             delta: `全${SUIT_GLYPH[targetSuit]}`,
             tone: 'gold',
@@ -3436,6 +3527,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'skill',
             title: spec.name,
+            cue: { kind: 'stash' },
             detail: `拓印 ${cardText(card)} 存进袖口（本手保留，下局${sj.level >= 2 ? '额外带入手牌' : '替换最差底牌'}）`,
             delta: `藏 ${cardText(card)}`,
             tone: 'gold',
@@ -3452,8 +3544,14 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'skill',
             title: spec.name,
-            detail: `永久复制 1 张 ${cardText(best)} 进牌库（现共 ${copies} 张${replaced ? `，淘汰废牌 ${cardText(replaced)}` : ''}${sj.level >= 2 ? '，并塞 1 张到下张公牌顶！' : ''}）`,
-            delta: `印 ${cardText(best)}`,
+            cue: { kind: 'copy' },
+            bySeat: {
+              [human.seat]: {
+                detail: `永久印入 1 张仅你能抽到的 ${cardText(best)}（现共 ${copies} 张${replaced ? `，淘汰废牌 ${cardText(replaced)}` : ''}）${sj.level >= 2 ? '，另将 1 张同牌置于下张共享公牌' : ''}`,
+                delta: `印 ${cardText(best)}`,
+                private: true,
+              },
+            },
             tone: 'gold',
           })
           break
@@ -3463,6 +3561,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'skill',
             title: spec.name,
+            cue: { kind: 'copy' },
             detail: `完全镜像复制 ${count} 张底牌为 ${cardText(targetCard)}（同点同花！）`,
             delta: `×${count + 1} ${cardText(targetCard)}`,
             tone: 'gold',
@@ -3475,6 +3574,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'skill',
             title: spec.name,
+            cue: { kind: 'paint' },
             detail: `${changed} 张底牌点数升阶 +1（现手牌 ${human.cards.map(cardText).join(' ')}）`,
             delta: `升阶×${changed}`,
             tone: 'good',
@@ -3511,6 +3611,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'skill',
             title: spec.name,
+            cue: { kind: 'reverse' },
             detail: `开启倒置审判！本手摊牌改为牌型越小越赢${swapNote}`,
             delta: '比小反转',
             tone: 'gold',
@@ -3548,6 +3649,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'skill',
             title: spec.name,
+            cue: { kind: 'peek', target: enemy?.seat },
             detail: `看穿 ${enemy?.name ?? '对手'} 全手：${cards.map(cardText).join(' ')}${rankInfo}${froze ? '（冻结对手本街加注）' : ''}${nextBoard ? ` · 下张公牌 ${cardText(nextBoard)}` : ''}`,
             delta: froze ? '透视+定身' : cards.map(cardText).join(' '),
             tone: 'info',
@@ -3569,6 +3671,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'skill',
             title: spec.name,
+            cue: { kind: 'redraw', target: enemy.seat },
             detail: `先将 ${enemy.name} 的 ${res.count} 张高牌强行重抽为低牌（现 ${cardText(res.fresh)}），再迫使其公开 ${shown}`,
             delta: `拆牌×${res.count}`,
             tone: 'gold',
@@ -3582,6 +3685,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'skill',
             title: spec.name,
+            cue: { kind: 'show' },
             detail: `公开底牌 ${cardText(opened)}，本轮下注后对手不可平跟（逼退赏金与道具）`,
             delta: `亮 ${cardText(opened)}`,
             tone: 'gold',
@@ -3603,6 +3707,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'skill',
             title: spec.name,
+            cue: { kind: 'lock', target: hooked.seat },
             detail: isTargetBoss
               ? `钩住 Boss ${hooked.name}：本轮 ≤${bossMaxCall} 筹下注他必须跟注、禁止弃牌！`
               : `死死钩住 ${hooked.name}：本轮你下注后他必须跟注、禁止弃牌！`,
@@ -3622,6 +3727,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'skill',
             title: spec.name,
+            cue: { kind: 'burn', target: enemy.seat },
             detail: `烧毁 ${enemy.name} 的底牌 ${cardText(burned)}（对手仅剩 ${enemy.cards.length} 张！）`,
             delta: `烧 ${cardText(burned)}`,
             tone: 'gold',
@@ -3637,6 +3743,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'skill',
             title: spec.name,
+            cue: { kind: 'rush' },
             detail: '跳过后续发牌，立刻提前摊牌结算！',
             delta: '提前摊牌',
             tone: 'gold',
@@ -3684,6 +3791,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'skill',
             title: spec.name,
+            cue: { kind: 'cut' },
             detail: `往对手下局发牌塞入 ${targets} 张${hasLowball ? '高牌（倒置联动）' : '废牌'}，己方 ${cardText(old)} → ${cardText(fresh)}`,
             delta: hasLowball ? `塞高×${targets}` : `塞废×${targets}`,
             tone: 'good',
@@ -3711,6 +3819,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'skill',
             title: spec.name,
+            cue: { kind: 'cut' },
             detail: `永久撕掉 ${cardText(old)} 并重抽 ${cardText(fresh)}（牌库剩余 ${run.deck.length} 张）`,
             delta: `删 ${cardText(old)}`,
             tone: 'gold',
@@ -3731,6 +3840,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'skill',
             title: spec.name,
+            cue: { kind: 'stamp' },
             detail: `给 ${cardText(card)} 永久贴上「双花色」与「浮动±1」${sj.level >= 2 ? '并镀金 +15 金' : ''}`,
             delta: `贴标 ${cardText(card)}`,
             tone: 'gold',
@@ -3764,6 +3874,7 @@ export function createLiveStageTable(
         table.logEffect({
           source: 'skill',
           title: spec.name,
+          cue: { kind: 'peek' },
           detail: `控顶锁定下一张公牌为 ${cardText(chosen)}（烧掉 ${burned.map(cardText).join(' ') || '无'}）`,
           delta: cardText(chosen),
           tone: 'gold',
@@ -3804,6 +3915,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'item',
             title: spec.name,
+            cue: { kind: 'redraw' },
             detail: `暗换底牌 ${cardText(old)} → ${cardText(fresh)}`,
             delta: cardText(fresh),
             tone: 'info',
@@ -3815,6 +3927,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'item',
             title: spec.name,
+            cue: { kind: 'redraw' },
             detail: `整手重洗，新底牌：${fresh.map(cardText).join(' ')}`,
             delta: '全手重抽',
             tone: 'gold',
@@ -3837,6 +3950,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'item',
             title: spec.name,
+            cue: { kind: 'swap', board: bIdx },
             detail: `偷天换日：底牌 ${cardText(holeCard)} ↔ 公牌 ${cardText(boardCard)}`,
             delta: cardText(boardCard),
             tone: 'gold',
@@ -3854,6 +3968,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'item',
             title: spec.name,
+            cue: { kind: 'burn', board: bIdx },
             detail: `彻底烧毁公牌 ${cardText(old)}（桌面余 ${table.board.length} 张）`,
             delta: `烧 ${cardText(old)}`,
             tone: 'info',
@@ -3867,6 +3982,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'item',
             title: spec.name,
+            cue: { kind: 'paint' },
             detail: `将全部底牌染为 ${SUIT_GLYPH[targetSuit]} 同花色`,
             delta: `全${SUIT_GLYPH[targetSuit]}`,
             tone: 'gold',
@@ -3878,6 +3994,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'item',
             title: spec.name,
+            cue: { kind: 'copy' },
             detail: `将最低底牌完全克隆为 ${cardText(targetCard)}（同点同花）`,
             delta: `×2 ${cardText(targetCard)}`,
             tone: 'gold',
@@ -3892,6 +4009,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'item',
             title: spec.name,
+            cue: { kind: 'wild' },
             detail: `将底牌 ${cardText(old)} 临时变为万能鬼牌（鬼★）！`,
             delta: '鬼★',
             tone: 'gold',
@@ -3907,6 +4025,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'item',
             title: spec.name,
+            cue: { kind: 'peek', target: enemy?.seat },
             detail: `看穿 ${enemy?.name ?? '对手'} 全手底牌：${cards.map(cardText).join(' ')}`,
             delta: cards.map(cardText).join(' '),
             tone: 'info',
@@ -3928,6 +4047,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'item',
             title: spec.name,
+            cue: { kind: 'lock', target: hooked.seat },
             detail: isTargetBoss
               ? `铁钩锁住 Boss ${hooked.name}：本轮 ≤${bossMaxCall} 筹下注必须跟注！`
               : `铁钩锁死 ${hooked.name}：本轮你下注后他必须跟注，禁止弃牌！`,
@@ -3944,6 +4064,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'item',
             title: spec.name,
+            cue: { kind: 'freeze' },
             detail: '冻结本街加注，全员只能过牌或平跟',
             delta: '禁加注',
             tone: 'info',
@@ -3956,6 +4077,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'item',
             title: spec.name,
+            cue: { kind: 'reverse' },
             detail: '翻转沙漏！本手摊牌改为牌型越小越赢！',
             delta: '比小反转',
             tone: 'gold',
@@ -3969,6 +4091,7 @@ export function createLiveStageTable(
           table.logEffect({
             source: 'item',
             title: spec.name,
+            cue: { kind: 'charge' },
             detail: `全队小丑冷却立刻清零，且本关手数上限 +1（共 ${maxHands} 手）`,
             delta: '全清零+1手',
             tone: 'gold',

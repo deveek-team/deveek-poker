@@ -3,9 +3,11 @@ import { test, expect, login } from './fixtures'
 import {createServer} from 'node:http'
 import {once} from 'node:events'
 import type {AddressInfo} from 'node:net'
-import { HAND_NAMES, JOKER_SKILLS, MAX_SEATS, SKILL_JOKERS, type SkillJoker } from '@deveek/protocol'
+import { HAND_NAMES, JOKER_SKILLS, MAX_SEATS, SKILL_JOKERS, SUIT_GLYPH, type SkillJoker } from '@deveek/protocol'
 import { BOT_PROFILES } from '@deveek/poker-engine/command'
+import { scoreCards, scoreCategory } from '../packages/poker-engine/src/cards'
 import { setPracticeDeck } from './practice-deck'
+import { previewRankings } from '../apps/client/src/ranking-preview'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const dialog = (page: Page) => page.getByRole('dialog')
@@ -21,11 +23,18 @@ async function startPractice(page: Page) {
   await openSoloDialog(page)
   await dialog(page).getByRole('button', { name: '开始游戏', exact: true }).click()
 }
-async function create(page: Page, stack?: string) {
+async function enableBoardPeek(page: Page) {
+  await button(page, '高级功能').click()
+  const group = dialog(page).getByRole('group', { name: '偷看公共牌' })
+  await expect(group.getByRole('button', { name: '关闭' })).toHaveAttribute('aria-pressed', 'true')
+  await group.getByRole('button', { name: '开启' }).click()
+}
+async function create(page: Page, stack?: string, options?: { allowBoardPeek?: boolean }) {
   await page.goto('/')
   await login(page)
   await openOnlineDialog(page)
   if (stack) await button(page, stack).click()
+  if (options?.allowBoardPeek) await enableBoardPeek(page)
   await dialog(page).getByRole('button', { name: '创建房间' }).click()
   await expect(button(page, '添加陪练')).toBeVisible()
   return await page.locator('.room-heading b').innerText()
@@ -37,6 +46,53 @@ async function join(page: Page, code: string, name = '青柠') {
   await page.getByLabel('房间号', { exact: true }).fill(code)
   await dialog(page).getByRole('button', { name: '加入房间' }).click()
 }
+test('seat profiles show settled results and bot style without duplicating the table', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  await login(page)
+  await openSoloDialog(page)
+  await button(page, '高级功能').click()
+  await button(page, '手动').click()
+  await button(page, '减少人数').click()
+  await button(page, '减少人数').click()
+  await button(page, '开始游戏').click()
+  const profile = page.locator('.seat-dialog')
+  await page.locator('.seat .avatar').click()
+  await expect(profile.locator('.seat-summary p')).toBeVisible()
+  await expect(profile.locator('.seat-rates, .seat-session')).toHaveCount(0)
+  await button(page, '关闭').click()
+  await button(page, '弃牌').click()
+  await expect(button(page, '下一手')).toBeVisible()
+  for (const [width, height] of [[1440, 900], [1100, 580], [844, 390], [568, 320]]) {
+    await page.setViewportSize({ width, height })
+    for (const self of [true, false]) {
+      const seat = self ? '.my-profile' : '.seat'
+      const portrait = page.locator(seat + ' .avatar')
+      const before = await portrait.boundingBox()
+      await portrait.click()
+      await expect(profile.locator('.seat-session > span')).toHaveText(['本桌 1 手', self ? '盈亏 -10' : '盈亏 +10'])
+      await expect(profile.locator('.seat-rates > span')).toHaveText(['近 1 手', '主动入池 0%', '翻前加注 0%'])
+      await expect(profile.locator('.seat-balance')).toHaveCount(self ? 1 : 0)
+      await expect(profile.locator(self ? '.chat-compose' : '.throw-menu')).toBeVisible()
+      if (!self) {
+        const tools = profile.locator('.throw-menu button')
+        await expect(tools).toHaveCount(8)
+        const rows = await tools.evaluateAll(items => items.map(item => item.getBoundingClientRect().top))
+        expect(rows.slice(0, 4)).toEqual(Array(4).fill(rows[0]))
+        expect(rows.slice(4)).toEqual(Array(4).fill(rows[4]))
+        expect(rows[4]).toBeGreaterThan(rows[0])
+      }
+      await expect(profile.locator('.card, .wager, .chip-breakdown')).toHaveCount(0)
+      await expect(profile).not.toContainText(/牌桌气场|鱿鱼游戏|本轮已押|本手投入|最近行动|本手输赢/)
+      await profile.screenshot({ path: `.local/previews/seats/${self ? 'self' : 'opponent'}-${width}.png` })
+      expect(await profile.locator('.panel').evaluate(el =>
+        el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true)
+      await button(page, '关闭').click()
+      expect(await portrait.boundingBox()).toEqual(before)
+    }
+  }
+})
+
 test('live standings, hand review and home leaderboard agree', async ({ browser, page }) => {
   const guest = await browser.newPage({ viewport: { width: 812, height: 375 } })
   try {
@@ -77,6 +133,12 @@ test('live standings, hand review and home leaderboard agree', async ({ browser,
     await expect(dialog(guest)).not.toContainText('test_')
     await expect(own).toContainText('回看玩家')
     await expect(own.locator('td').last()).toHaveText('+40')
+    await own.click()
+    const detail = guest.getByRole('region', { name: '回看玩家的战绩' })
+    await expect(detail.locator('dl > div').filter({ hasText: '不摊牌获胜' })).toHaveText('不摊牌获胜3')
+    await expect(detail.locator('dl > div').filter({ hasText: '最长连胜' })).toHaveText('最长连胜3')
+    await expect(detail.locator('dl > div').filter({ hasText: '单手最大净赢' })).toHaveText('单手最大净赢+20')
+    await expect(detail.locator('dl > div').filter({ hasText: '摊牌次数' })).toHaveText('摊牌次数0')
     await guest.screenshot({ path: test.info().outputPath('rank.png') })
   } finally {
     await guest.close()
@@ -113,6 +175,7 @@ test('floating tools stay open across turns and standings keep departed players 
     await button(page, '聊天记录').click()
     const draft = panel(page).getByLabel('牌桌聊天输入')
     await draft.fill('等我看完这一手')
+    await button(guest, '更多').click()
     await button(guest, '牌型速查').click()
     const rank = panel(guest).getByRole('button', { name: /皇家同花顺/ })
     await rank.click()
@@ -173,6 +236,7 @@ test('settlement after hand pauses automatic dealing until the host resumes', as
       await expect(rows.filter({ hasNotText: guestName }).locator('td').last()).toHaveText('-10')
       await settlement(p).getByRole('button', { name: '关闭', exact: true }).click()
       await expect(settlement(p)).toBeHidden()
+      if (p === guest) await button(p, '更多').click()
       await button(p, '查看结算').click()
       await expect(totals).toBeVisible()
     }
@@ -208,7 +272,6 @@ test('avatar throws unlock concurrent multi-player throws and trigger portrait h
     // Guest can IMMEDIATELY throw back while bomb is still active (unlocked single-throw lock!).
     await guest.locator('.seat .avatar').click()
     await expect(guest.locator('.throw-strip button:enabled')).toHaveCount(8)
-    await button(guest, '下一组道具').click()
     await expect(button(guest, '爱心')).toBeInViewport()
     await button(guest, '雪球').click()
     await expect(page.locator('.throw-effect[data-item="snow"]')).toBeVisible()
@@ -723,6 +786,19 @@ test('showing both cards works out of turn and after a fold, only for this hand'
     await guest.close()
   }
 })
+// Random online deals can end with high card. Derive the expected effect from the
+// five public winning cards, independently of the animation being checked.
+async function winningRank(page: Page) {
+  const best = page.locator('.game .best-card')
+  await expect(best).toHaveCount(5)
+  const labels = await best.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')!))
+  return scoreCategory(scoreCards(labels.map(label => {
+    const suit = Object.keys(SUIT_GLYPH).find(key => SUIT_GLYPH[key] === label.at(-1))
+    if (!suit) throw new Error('Unexpected showdown card ' + label)
+    return label.slice(0, -1).replace('10', 'T') + suit
+  })))
+}
+
 test('two guests, raise, call, reconnect, showdown and next hand', async ({ browser, page }) => {
   const second = await browser.newPage({ viewport: { width: 844, height: 390 } })
   const errors: string[] = []
@@ -774,19 +850,23 @@ test('two guests, raise, call, reconnect, showdown and next hand', async ({ brow
       await expect(lastCheck).toBeVisible()
       await expect(page.locator('.game .won, .game .best-card')).toHaveCount(0)
       await expect(button(page, '下一手')).toBeEnabled()
-      await page.evaluate(() => new Promise<void>((resolve, reject) => {
+      const effectVisible = await page.evaluate(() => new Promise<boolean>((resolve, reject) => {
         let start = 0
+        let first: boolean | undefined
         function sample(now: number) {
           if (!document.querySelector('.game[data-settling]')) {
             start ||= now
             const hit = document.querySelector('.best-card .hand-hit[data-phase="loop"]')
-            if (!hit || getComputedStyle(hit).opacity !== '1') return reject(new Error('Missing showdown effect'))
-            if (now - start >= 2500) return resolve()
+            const visible = !!hit && getComputedStyle(hit).opacity === '1'
+            first ??= visible
+            if (first !== visible) return reject(new Error('Showdown effect changed during settlement'))
+            if (now - start >= 2500) return resolve(first)
           }
           requestAnimationFrame(sample)
         }
         requestAnimationFrame(sample)
       }))
+      expect(effectVisible).toBe((await winningRank(page)) > 0)
     }
     if (n < 2) {
       await Promise.all([checkLiveEffects(page, 4 + n), checkLiveEffects(second, 4 + n)])
@@ -794,23 +874,24 @@ test('two guests, raise, call, reconnect, showdown and next hand', async ({ brow
       await second.screenshot({ path: test.info().outputPath('guest-' + (4 + n) + '.png') })
     }
   }
-  await expect(second.locator('.game .best-card')).toHaveCount(5)
+  const winnerRank = await winningRank(second)
   const winningEffects = async (p: Page) => {
     await expect(p.locator('.best-card')).toHaveCount(5)
     const cards = p.locator('.best-card:has(.hand-hit[data-phase="loop"])')
-    await expect(cards.first()).toBeVisible()
+    if (winnerRank === 0) await expect(p.locator('.hand-hit, .face[data-hit-rank]')).toHaveCount(0)
+    else await expect(cards.first()).toHaveAttribute('data-hit-rank', String(winnerRank))
     await expect(p.locator('.face:not(.best-card) .hand-hit')).toHaveCount(0)
     return cards.evaluateAll((nodes) => nodes.map((node) =>
       node.getAttribute('aria-label') + ':' + node.getAttribute('data-hit-rank')).sort())
   }
   expect(await winningEffects(page)).toEqual(await winningEffects(second))
-  const winnerRank = Number(await second.locator('.best-card[data-hit-rank]').first().getAttribute('data-hit-rank'))
   await expect(second.locator('.felt')).toHaveAttribute('data-rank', String(winnerRank || -1))
   await checkRankMusic(second, winnerRank)
   await expect(second.locator('.table-score .info-pill')).toHaveCount(0)
   await expect(second.locator('.seat .reveal .card')).toHaveCount(2)
   await second.locator('.seat').click()
-  await expect(second.locator('.seat-cards .card')).toHaveCount(2)
+  await expect(second.locator('.seat-dialog .card')).toHaveCount(0)
+  await expect(second.locator('.seat-rates > span')).toHaveText(['近 1 手', '主动入池 100%', '翻前加注 100%'])
   await button(second, '关闭').click()
   await expect(page.locator('.pot')).toContainText('160')
   await button(page, '牌局记录').click()
@@ -1162,6 +1243,66 @@ test('busted all-in hides defeat overlay during runout and restarts cleanly on �
   await expect(page.locator('.my-profile .balance')).toHaveText('990')
 })
 
+test('settings and leaderboard share the pixel window frame across landscape sizes', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const rows = previewRankings('test_0917')
+  await page.route('**/leaderboard', (route) => route.fulfill({ json: rows }))
+  await page.goto('/')
+  await login(page, 'test_0917')
+  await expect(button(page, '历史盈亏榜')).toBeVisible()
+  for (const [width, height] of [[1440, 900], [1100, 580], [844, 390], [568, 320]]) {
+    await page.setViewportSize({ width, height })
+    for (const [name, file] of [['游戏设置', 'settings'], ['历史盈亏榜', 'leaderboard']]) {
+      await button(page, name).click()
+      const modal = page.getByRole('dialog', { name })
+      await expect(modal).toBeInViewport({ ratio: 0.99 })
+      await expect(modal.locator('.panel')).toHaveCSS('border-top-width', '0px')
+      expect(await modal.evaluate(el => getComputedStyle(el, '::after').clipPath)).toMatch(/^polygon/)
+      if (name === '历史盈亏榜') {
+        await expect(modal.locator('tr.is-me')).toContainText('+8,297')
+        const alignment = await modal.locator('.ranking-table').evaluate(table => {
+          const center = (rect: DOMRect) => rect.left + rect.width / 2
+          const axis = center(table.querySelector('thead th')!.getBoundingClientRect())
+          return [...table.querySelectorAll('[data-rank]')].map(cell => {
+            const number = cell.querySelector('span')!.getBoundingClientRect()
+            const cup = cell.querySelector('svg')?.getBoundingClientRect()
+            return Math.abs(center(number) - axis) < 0.5 &&
+              (!cup || (cup.left >= cell.getBoundingClientRect().left && cup.right < number.left))
+          })
+        })
+        expect(alignment).toEqual(rows.map(() => true))
+      } else {
+        await expect(modal.locator('.endpoint input')).toBeVisible()
+      }
+      const content = modal.locator(name === '历史盈亏榜' ? '.records-scroll' : '.panel')
+      expect(await content.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+      await page.screenshot({ path: `.local/previews/windows/${file}-${width}.png` })
+      if (name === '历史盈亏榜') {
+        const mine = modal.locator('tr.is-me')
+        await expect(mine.locator('.avatar')).toBeVisible()
+        await mine.click()
+        const detail = modal.getByRole('region', { name: 'test_0917的战绩' })
+        await expect(detail.getByText('摊牌牌型')).toBeInViewport()
+        await expect(detail.locator('[data-tier="8"]')).toHaveText('同花顺1')
+        await expect(mine.getByRole('button')).toHaveAttribute('aria-expanded', 'true')
+        expect(await content.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+        await page.screenshot({ path: `.local/previews/windows/leaderboard-details-${width}.png` })
+        const last = modal.locator('.ranking-row').last()
+        await last.click()
+        await expect(detail).not.toBeVisible()
+        await expect(modal.getByText('个人纪录')).toBeInViewport()
+        await last.getByRole('button').press('Enter')
+        await expect(modal.locator('.ranking-details')).toHaveCount(0)
+        await content.evaluate(el => { el.scrollTop = el.scrollHeight })
+        await expect(modal.getByRole('columnheader', { name: '累计盈亏' })).toBeInViewport()
+        await expect(modal.locator('tbody tr').last()).toBeInViewport()
+      }
+      await page.keyboard.press('Escape')
+      await expect(modal).not.toBeVisible()
+    }
+  }
+})
+
 test('practice session, settings and keyboard dismissal', async ({ page }) => {
   await page.goto('/')
   await login(page)
@@ -1461,6 +1602,7 @@ test('made hands animate their contributing cards and play a different cue when 
     if (rank < 7) await button(page, '过牌').click()
   }
   await expect.poll(() => cues).toEqual(['hand-1', 'hand-3', 'hand-7'])
+  await button(page, '更多').click()
   await button(page, '游戏设置').click()
   await page.getByRole('switch', { name: '动态效果' }).click()
   await expect(page.locator('.hand-hit')).toHaveCount(0)
@@ -1524,6 +1666,7 @@ async function watchBackgroundMusic(page: Page) {
           || src === '/sounds/all-in-music.wav' || src === '/sounds/all-in-music-v2.wav' ? 'allInMusic'
         : src?.includes('/rank-music-') ? 'rankMusic'
         : undefined
+      if (name === 'allInMusic') document.documentElement.dataset.allInMusicSrc = src
       if (name) names.set(node, name)
       return name
     }
@@ -1539,6 +1682,7 @@ async function watchBackgroundMusic(page: Page) {
         data[`${name}State`] = 'playing'
         data[`${name}Offset`] = String(offset ?? 0)
         data[`${name}LoopEnd`] = String(this.loopEnd)
+        if (name === 'allInMusic') data.allInMusicDuration = String(this.buffer?.duration)
         if (name === 'music') {
           const started = this.context.currentTime
           Object.defineProperty(document.documentElement, 'musicElapsed', {
@@ -1710,6 +1854,7 @@ test('background music starts on login and keeps its place across screens and to
   await expect(root).toHaveAttribute('data-music-state', 'paused')
   await button(page, '开启声音').click()
   await expect(root).toHaveAttribute('data-music-starts', '3')
+  await button(page, '更多').click()
   await button(page, '游戏设置').click()
   await expect(pack).toHaveValue('v2')
   await pack.selectOption('classic')
@@ -1807,6 +1952,55 @@ test('a separately hosted client can use the server configured in settings', asy
   await dialog(page).getByRole('button', { name: '创建房间' }).click()
   await expect(page.locator('.room-heading b')).toHaveText(/^\d{6}$/)
 })
+test('compact table groups tools and keeps the five-seat phone layout stable', async ({ page }) => {
+  await page.setViewportSize({ width: 702, height: 402 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  await login(page)
+  await openSoloDialog(page)
+  await button(page, '增加人数').click()
+  await button(page, '开始游戏').click()
+  await expect(page.locator('.seat')).toHaveCount(4)
+  await page.evaluate(() => document.fonts.ready)
+  const geometry = () => page.locator('.rail,.portrait,.inhand,.board-slot').evaluateAll(nodes =>
+    nodes.map(node => {
+      const { x, y, width, height } = node.getBoundingClientRect()
+      return [x, y, width, height]
+    }),
+  )
+  const initial = await geometry()
+  const hand = (await page.locator('.inhand').boundingBox())!
+  const card = (await page.locator('.board-slot').first().boundingBox())!
+  expect(Math.abs(hand.x + hand.width / 2 - 351)).toBeLessThan(1)
+  expect(hand.width / 2).toBeGreaterThan(card.width * 0.85)
+  for (const name of ['更多', '亮牌', '查看本轮下注']) {
+    const box = (await button(page, name).boundingBox())!
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+  }
+  const menu = page.getByRole('group', { name: '牌桌工具' })
+  await expect(button(page, '游戏设置')).toBeHidden()
+  await button(page, '更多').click()
+  await expect(menu.getByRole('button')).toHaveCount(4)
+  expect(await geometry()).toEqual(initial)
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
+  await button(page, '更多').click()
+  await button(page, '游戏设置').click()
+  await expect(menu).toBeHidden()
+  await button(page, '关闭').click()
+  await button(page, '查看本轮下注').click()
+  await expect(page.getByRole('dialog', { name: '本轮下注' })).toBeVisible()
+  await button(page, '关闭').click()
+  expect(await geometry()).toEqual(initial)
+  await button(page, '更多').click()
+  await page.setViewportSize({ width: 1100, height: 580 })
+  await expect(button(page, '更多')).toHaveCount(0)
+  await expect(button(page, '游戏设置')).toBeVisible()
+  await page.setViewportSize({ width: 702, height: 402 })
+  await expect(button(page, '更多')).toBeVisible()
+  await expect(menu).toBeHidden()
+  expect(await geometry()).toEqual(initial)
+})
 test('eight seats fit on desktop and landscape phones', async ({ page }) => {
   await create(page)
   for (let i = 0; i < MAX_SEATS - 1; i++) await button(page, '添加陪练').click()
@@ -1826,6 +2020,7 @@ test('eight seats fit on desktop and landscape phones', async ({ page }) => {
     [1440, 900],
     [1024, 768],
     [844, 390],
+    [702, 402],
     [667, 375],
     [568, 320],
   ]) {
@@ -2188,11 +2383,16 @@ test('an all-in reveals the board before settling and shows each pot', async ({ 
     }
     expect(Number(await root.getAttribute('data-all-in-music-loop-end'))).toBeCloseTo(64 * 60 / 174, 2)
     await expect(root).toHaveAttribute('data-music-state', 'paused')
+    await button(page, '更多').click()
     await button(page, '游戏设置').click()
     await page.getByRole('combobox', { name: '配乐版本' }).selectOption('classic')
     await button(page, '关闭').click()
     await expect(root).toHaveAttribute('data-all-in-music-starts', '2')
-    expect(Number(await root.getAttribute('data-all-in-music-loop-end'))).toBeCloseTo(12, 1)
+    // WebKit and Chromium retain different amounts of MP3 padding.
+    await expect(root).toHaveAttribute('data-all-in-music-src', '/sounds/all-in-music.mp3')
+    const decoded = Number(await root.getAttribute('data-all-in-music-duration'))
+    expect(Math.abs(decoded - 12)).toBeLessThan(0.1)
+    expect(Number(await root.getAttribute('data-all-in-music-loop-end'))).toBeCloseTo(decoded, 3)
     for (const player of [page, second, third]) {
       await expect(player.locator('.felt')).toHaveAttribute('data-rank', 'all-in')
     }
@@ -2219,7 +2419,8 @@ test('an all-in reveals the board before settling and shows each pot', async ({ 
     await expect(second.locator('.river-slot .face')).toBeVisible()
     await expect(second.locator('.river-slot .back')).toBeHidden()
     await expect(second.locator('.board .back:visible')).toHaveCount(0)
-    const { stages, marks } = await page.evaluate(frames => new Promise<{ stages: string[]; marks: number[] }>((resolve, reject) => {
+    const winnerRank = await winningRank(second)
+    const { stages, marks } = await page.evaluate(({ frames, winnerRank }) => new Promise<{ stages: string[]; marks: number[] }>((resolve, reject) => {
       const seen = new Set<string>()
       const start = performance.now()
       const marks: number[] = []
@@ -2227,8 +2428,9 @@ test('an all-in reveals the board before settling and shows each pot', async ({ 
         const slots = document.querySelectorAll('.game[data-settling] .board-slot')
         const elapsed = (performance.now() - start) / 1000
         if (!slots.length) {
-          if (!document.querySelector('.best-card .hand-hit[data-phase="loop"]')) {
-            return reject(new Error('Missing effect on first showdown frame'))
+          const hit = document.querySelector('.best-card .hand-hit[data-phase="loop"]')
+          if (!!hit !== (winnerRank > 0)) {
+            return reject(new Error('Unexpected effect on first showdown frame'))
           }
           return resolve({ stages: [...seen], marks: [...marks, elapsed] })
         }
@@ -2246,7 +2448,7 @@ test('an all-in reveals the board before settling and shows each pot', async ({ 
         requestAnimationFrame(sample)
       }
       sample()
-    }), frames)
+    }), { frames, winnerRank })
     expect(stages).toEqual(expect.arrayContaining(['BBBBB', 'FFFBB', 'FFFFB', 'FFFFF']))
     expect(marks).toHaveLength(4)
     // Flop completes ~1.7-2.2s, Turn reveals ~4.2-4.7s, River reveals ~7.2-7.8s, Settlement at ~9.0s.
@@ -2264,8 +2466,11 @@ test('an all-in reveals the board before settling and shows each pot', async ({ 
       await expect(pots.locator('.pot-result').first()).toContainText('主池 2,700')
       await expect(pots.locator('.pot-result').last()).toContainText('边池 1 2,200')
       await expect(p.locator('.game .best-card')).toHaveCount(5)
-      await expect(p.locator('.best-card[data-hit-rank]').first()).toBeVisible()
-      if (p === page) await expect(p.locator('.best-card .hand-hit[data-phase="loop"]').first()).toBeVisible()
+      if (winnerRank === 0) await expect(p.locator('.hand-hit, .face[data-hit-rank]')).toHaveCount(0)
+      else {
+        await expect(p.locator('.best-card[data-hit-rank]').first()).toHaveAttribute('data-hit-rank', String(winnerRank))
+        if (p === page) await expect(p.locator('.best-card .hand-hit[data-phase="loop"]').first()).toBeVisible()
+      }
       // During All-In showdown, cards switch to winner's effect while felt and BGM stay on All-In.
       await expect(p.locator('.felt')).toHaveAttribute('data-rank', 'all-in')
       await expect(p.locator('.card[data-hand-rank]')).toHaveCount(5)
@@ -2380,6 +2585,48 @@ test('practice GTO advisor shows preflop and postflop advice, pauses timer, and 
   await expect(gtoBtn).toHaveCount(0)
 })
 
+test('effect log keeps empty hands compact and private results readable at minimum width', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  await login(page)
+  await openSoloDialog(page)
+  await enableBoardPeek(page)
+  await button(page, '手动').click()
+  await button(page, '减少人数').click()
+  await button(page, '减少人数').click()
+  await button(page, '开始游戏').click()
+  await button(page, '触发日志').click()
+  const log = page.getByRole('log', { name: '特殊效果触发记录' })
+  const panel = page.locator('.ef-log-panel')
+  const grip = panel.getByRole('separator')
+  await expect(log).toContainText('尚未触发特殊效果')
+  await expect(panel).toHaveCSS('border-top-width', '0px')
+  await expect(panel).toHaveText(/^[^第]*第 1 手[^第]*$/)
+  const empty = await panel.boundingBox()
+  expect(empty!.height).toBeLessThan(160)
+  await page.screenshot({ path: '.local/previews/effect-log/empty.png' })
+
+  await grip.press('ArrowDown')
+  await button(page, '收起触发日志').click()
+  await button(page, '触发日志').click()
+  expect((await panel.boundingBox())!.height).toBeGreaterThan(empty!.height)
+  await button(page, '恢复触发日志默认大小').click()
+  await button(page, '弃牌').click()
+  await button(page, '偷看第 1 张未开公共牌').click()
+  const entry = log.locator('[data-private="true"]')
+  await expect(entry).toContainText('仅自己可见')
+  await expect(entry).toContainText('查看了第 1 张公共牌')
+  expect((await panel.boundingBox())!.height).toBeGreaterThan(empty!.height)
+
+  await page.setViewportSize({ width: 568, height: 320 })
+  await grip.press('Shift+ArrowRight')
+  await expect(panel).toHaveCSS('width', '180px')
+  await expect(button(page, '收起触发日志')).toBeInViewport()
+  expect(await log.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  await page.screenshot({ path: '.local/previews/effect-log/private-568.png' })
+})
+
 test('direct board-card peek, 7-2 bounty claim, and cross-hand auras render cleanly', async ({ page }) => {
   // Hand 1 (2-player practice, hero seat 0 = BTN/SB, bot seat 1 = BB):
   // Deal order: bot, hero, bot, hero, burn, flop(3), burn, turn, burn, river.
@@ -2395,7 +2642,7 @@ test('direct board-card peek, 7-2 bounty claim, and cross-hand auras render clea
   // Verify unified Create Room dialog collapses advanced settings by default and defaults 7-2 bounty to 3 BB.
   await openSoloDialog(page)
   await expect(dialog(page).getByRole('button', { name: '3 BB' })).toHaveCount(0)
-  await dialog(page).getByRole('button', { name: '高级功能' }).click()
+  await enableBoardPeek(page)
   await expect(dialog(page).getByRole('button', { name: '3 BB' })).toHaveAttribute('aria-pressed', 'true')
   await button(page, '减少人数').click()
   await button(page, '减少人数').click()
@@ -2443,7 +2690,7 @@ test('spectator board peek locks side bets, stays private, auto-flips back in 1s
   const p2 = await browser.newPage({ viewport: { width: 844, height: 390 } })
   const p3 = await browser.newPage({ viewport: { width: 844, height: 390 } })
   try {
-    const code = await create(page)
+    const code = await create(page, undefined, { allowBoardPeek: true })
     await join(p2, code, '明月')
     await join(p3, code, '清风')
     await button(page, '开始游戏').click()
@@ -2506,6 +2753,7 @@ test('eliminated player clicks opponent cards directly to request peek and insta
     const peekP3 = page.getByRole('button', { name: '申请查看 清风 的手牌', exact: true })
     await expect(peekP2).toBeVisible()
     await expect(peekP3).toBeVisible()
+    await expect(page.locator('.board-peek-trigger')).toHaveCount(0)
     // Peekable opponent card backs keep their clean pixel silhouette without extra border or blue glow.
     await expect(peekP2.locator('.opp-mini-back').first()).toHaveCSS('border-top-width', '0px')
     await expect(peekP2.locator('.opp-mini-back').first()).toHaveCSS('box-shadow', 'none')
@@ -3157,7 +3405,7 @@ test('unified create room dialog toggles solo vs online defaults, collapses adva
   // Advanced settings are collapsed by default with concise summary.
   const advToggle = dlg.getByRole('button', { name: '高级功能', exact: true })
   await expect(advToggle).toHaveAttribute('aria-expanded', 'false')
-  await expect(dlg.locator('.advanced-summary')).toHaveText('30秒 · 3秒 · 7-2 3BB · 鱿鱼开')
+  await expect(dlg.locator('.advanced-summary')).toHaveText('30秒 · 3秒 · 7-2 3BB · 鱿鱼开 · 偷看关')
   await expect(dlg.getByRole('button', { name: '60 秒', exact: true })).toHaveCount(0)
   await expect(dlg.getByRole('button', { name: '5 BB', exact: true })).toHaveCount(0)
 
@@ -3180,14 +3428,14 @@ test('unified create room dialog toggles solo vs online defaults, collapses adva
   await expect(dlg).toContainText('4 人')
 
   // Expand 高级功能, modify settings, collapse again -> summary updates.
-  await advToggle.click()
+  await enableBoardPeek(page)
   await expect(advToggle).toHaveAttribute('aria-expanded', 'true')
   await dlg.getByRole('button', { name: '60 秒', exact: true }).click()
   await dlg.getByRole('button', { name: '5 秒', exact: true }).click()
-  await dlg.locator('.advanced-fields').getByRole('button', { name: '关闭', exact: true }).first().click()
+  await dlg.getByRole('group', { name: '7-2 赏金' }).getByRole('button', { name: '关闭' }).click()
   await advToggle.click()
   await expect(advToggle).toHaveAttribute('aria-expanded', 'false')
-  await expect(dlg.locator('.advanced-summary')).toHaveText('60秒 · 5秒 · 无7-2 · 鱿鱼开')
+  await expect(dlg.locator('.advanced-summary')).toHaveText('60秒 · 5秒 · 无7-2 · 鱿鱼开 · 偷看开')
 
   // Verify responsive modal layout (collapsed & expanded) across desktop, medium, and phone landscape.
   const submitBtn = dlg.getByRole('button', { name: '开始游戏', exact: true })
@@ -3200,6 +3448,17 @@ test('unified create room dialog toggles solo vs online defaults, collapses adva
     const expandedOverflow = await dlg.locator('.panel').evaluate((el) => el.scrollWidth - el.clientWidth)
     expect(expandedOverflow, `${width}x${height} expanded overflow`).toBeLessThanOrEqual(1)
     await expect(submitBtn, `${width}x${height} submit visible expanded`).toBeInViewport({ ratio: 1 })
+    const peek = dlg.getByRole('group', { name: '偷看公共牌' })
+    await peek.scrollIntoViewIfNeeded()
+    const on = peek.getByRole('button', { name: '开启' })
+    const off = peek.getByRole('button', { name: '关闭' })
+    await expect(on).toBeInViewport({ ratio: 1 })
+    await expect(off).toBeInViewport({ ratio: 1 })
+    await expect(on).toHaveAttribute('aria-pressed', 'true')
+    await off.click()
+    await expect(off).toHaveAttribute('aria-pressed', 'true')
+    await page.screenshot({ path: test.info().outputPath(`advanced-${width}.png`) })
+    await on.click()
     await advToggle.click()
   }
   await page.setViewportSize({ width: 1280, height: 720 })
@@ -3225,4 +3484,6 @@ test('unified create room dialog toggles solo vs online defaults, collapses adva
   await expect(overlay).toHaveCount(0)
   await expect(page.locator('.my-profile .balance')).toHaveText('4,975')
   await expect(page.locator('.seat .balance')).toHaveText('4,950')
+  await button(page, '弃牌').click()
+  await expect(page.locator('.board-peek-trigger')).toHaveCount(5)
 })

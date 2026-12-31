@@ -695,8 +695,30 @@ describe('rules', () => {
     expect(t.bounty).toBeUndefined()
   })
 
+  it('disables board peeking by default for spectators and after a fold win', () => {
+    const t = new Table(DEFAULT_RULES)
+    const a = t.add({ name: '甲', joker: 'classic' })
+    const b = t.add({ name: '乙', joker: 'classic' })
+    const c = t.add({ name: '丙', joker: 'classic' })
+    t.start(['As', 'Kd', 'Qd', 'Ac', 'Kc', 'Qc', '3c', 'Ah', 'Kh', 'Qh', '4d', 'Jh', '5s', 'Th'])
+    const checkBlocked = (player: typeof a) => {
+      expect(t.view(player.seat).canPeekBoard).toBeUndefined()
+      expect(() => execute(t, player, 0, 0, { op: 'peekBoard', hand: t.hand, slot: 0 })).toThrow('未开启偷看公共牌')
+      expect(t.view(player.seat).boardPeeks).toBeUndefined()
+      expect(t.effectLogForSeat(player.seat).some((e) => e.title === '偷看公共牌')).toBe(false)
+    }
+    play(t, 'fold')
+    checkBlocked(a)
+    expect(t.view(a.seat).canSideBet).toBe(true)
+    expect(t.view(a.seat).players.find((p) => p.id === b.id)?.peekState).toBe('canRequest')
+    play(t, 'fold')
+    expect(t.phase).toBe('result')
+    checkBlocked(a)
+    checkBlocked(c)
+  })
+
   it('supports private direct board-card peeking after fold and during spectator play with side-bet lockout', () => {
-    const t = new Table({ ...DEFAULT_RULES, sevenTwoBounty: 0 })
+    const t = new Table({ ...DEFAULT_RULES, sevenTwoBounty: 0, allowBoardPeek: true })
     const a = t.add({ name: '甲', joker: 'classic' })
     const b = t.add({ name: '乙', joker: 'classic' })
     const c = t.add({ name: '丙', joker: 'classic' })
@@ -714,6 +736,8 @@ describe('rules', () => {
     execute(t, a, 0, 0, { op: 'peekBoard', hand: t.hand, slot: 3 })
     // Only 甲 sees the peeked turn card (Jh); 乙 and 丙 never see it!
     expect(t.view(a.seat).boardPeeks).toMatchObject([{ slot: 3, card: 'Jh' }])
+    expect(t.view(a.seat).effectLog?.at(-1)).toMatchObject({ title: '偷看公共牌', private: true, detail: '查看了第 4 张公共牌' })
+    expect(t.view(b.seat).effectLog?.some((e) => e.title === '偷看公共牌')).toBeFalsy()
     expect(t.view(b.seat).boardPeeks).toBeUndefined()
     expect(t.view(c.seat).boardPeeks).toBeUndefined()
     // Having peeked an unrevealed board card locks 甲 out of side bets for this hand!
@@ -742,7 +766,7 @@ describe('rules', () => {
   })
 
   it('blocks board peeking after placing a side bet and prunes peeks once auto-dealt', () => {
-    const t = new Table({ ...DEFAULT_RULES, sevenTwoBounty: 0 })
+    const t = new Table({ ...DEFAULT_RULES, sevenTwoBounty: 0, allowBoardPeek: true })
     const a = t.add({ name: '甲', joker: 'classic' })
     const b = t.add({ name: '乙', joker: 'classic' })
     t.add({ name: '丙', joker: 'classic' })

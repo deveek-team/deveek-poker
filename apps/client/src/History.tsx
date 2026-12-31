@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChartNoAxesColumn, Dices, Flame, History as Clock, ListOrdered, Play, RefreshCw, Sparkles, Trophy, Undo2 } from 'lucide-react'
 import type { Send } from './Seats'
-import { HISTORY_LIMIT, rankLabel, STREETS, usernameKey, type Ranking, type Snapshot, type Summary } from '@deveek/protocol'
+import { HISTORY_LIMIT, rankLabel, STREETS, type Ranking, type Snapshot, type Summary } from '@deveek/protocol'
+import { RankingTable } from './RankingTable'
+import { previewRankings } from './ranking-preview'
 import { Avatar, delta, fmt, Modal, Suit, ToolPanel } from './common'
 import { endpoint, parseEndpoint } from './network'
 import './history.css'
@@ -16,12 +18,15 @@ function Net({ value }: { value: number }) {
   return <b className={value > 0 ? 'up' : value < 0 ? 'down' : ''}>{value == null ? '—' : delta(value)}</b>
 }
 
+export const previewLeaderboard = import.meta.env.DEV && new URLSearchParams(location.search).get('leaderboard') === 'demo'
+
 export function Leaderboard({ name, close }: { name: string; close: () => void }) {
-  const [rows, setRows] = useState<Ranking[]>()
+  const [rows, setRows] = useState<Ranking[] | undefined>(() =>
+    import.meta.env.DEV && previewLeaderboard ? previewRankings(name) : undefined)
   const [failed, setFailed] = useState(false)
   const [attempt, retry] = useState(0)
-  const me = usernameKey(name)
   useEffect(() => {
+    if (previewLeaderboard) return
     let active = true
     let request: AbortController | undefined
     async function refresh() {
@@ -55,32 +60,18 @@ export function Leaderboard({ name, close }: { name: string; close: () => void }
     }
   }, [attempt])
   return (
-    <Modal title="历史盈亏榜" className="records leaderboard" close={close}>
-      <small>仅统计联机房间的纯真人对局</small>
+    <Modal title="历史盈亏榜" icon={Trophy} className="records leaderboard" close={close}>
+      <small className="ranking-scope">
+        {previewLeaderboard ? '开发预览 · 示例战绩' : '仅统计联机普通模式的全真人对局'}
+        {!!rows?.length && <span>共 <b>{fmt(rows.length)}</b> 人上榜</span>}
+      </small>
       {failed && (endpoint() ? (
         <button className="warning" onClick={() => { setFailed(false); retry(attempt + 1) }}>
           <RefreshCw size={16} />榜单更新失败，点击重试
         </button>
       ) : <div className="records-empty">请先在游戏设置中填写服务器地址</div>)}
       {rows?.length ? (
-        <div className="records-scroll">
-          <table className="records-table" aria-label="历史盈亏榜">
-            <thead><tr><th>排名</th><th>玩家</th><th>参局手数</th><th>累计盈亏</th></tr></thead>
-            <tbody>
-              {rows.map((row) => {
-                const own = usernameKey(row.name) === me
-                return (
-                  <tr key={row.name} className={own ? 'is-me' : ''}>
-                    <td data-rank={row.rank}>{row.rank <= 3 && <Trophy aria-hidden size={17} />}{row.rank}</td>
-                    <th scope="row">{row.name}{own && ' · 我'}</th>
-                    <td>{fmt(row.hands)}</td>
-                    <td><Net value={row.net} /></td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+        <RankingTable rows={rows} name={name} />
       ) : !failed && <div className="records-empty">{rows ? '暂无符合条件的牌局' : '正在加载榜单…'}</div>}
     </Modal>
   )

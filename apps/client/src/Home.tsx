@@ -209,7 +209,7 @@ function Choices<K extends number | string>({
   format = String,
 }: {
   label: string
-  labelTip?: 'seven_two' | 'squid_game' | 'super_events'
+  labelTip?: 'seven_two' | 'squid_game' | 'board_peek' | 'super_events'
   optionTip?: (n: K) => 'super_mode' | undefined
   options: readonly K[]
   value: K
@@ -219,7 +219,7 @@ function Choices<K extends number | string>({
   return (
     <div className="field-row">
       <span {...(labelTip ? tipEvents(() => buildConceptTip(labelTip)) : {})}>{label}</span>
-      <div className="choices">
+      <div className="choices" role="group" aria-label={label}>
         {options.map((n) => {
           const tipId = optionTip?.(n)
           return (
@@ -280,6 +280,7 @@ export function HomeDialog({
     rules.nextHandSeconds ? `${rules.nextHandSeconds}秒` : '手动',
     rules.sevenTwoBounty ? `7-2 ${rules.sevenTwoBounty}BB` : '无7-2',
     rules.squidGame ? '鱿鱼开' : '鱿鱼关',
+    rules.allowBoardPeek ? '偷看开' : '偷看关',
   ].join(' · ')
 
   return (
@@ -311,6 +312,7 @@ export function HomeDialog({
                       seconds: rules.seconds,
                       sevenTwoBounty: rules.sevenTwoBounty,
                       squidGame: rules.squidGame,
+                      allowBoardPeek: rules.allowBoardPeek,
                       nextHandSeconds: rules.nextHandSeconds,
                     },
                   })
@@ -443,6 +445,14 @@ export function HomeDialog({
                       options={['on', 'off']}
                       onSelect={(v) => setRules({ ...rules, squidGame: v === 'on' })}
                       format={(v) => (v === 'on' ? '开启 (1 BB/只)' : '关闭')}
+                    />
+                    <Choices
+                      label="偷看公共牌"
+                      labelTip="board_peek"
+                      value={rules.allowBoardPeek ? 'on' : 'off'}
+                      options={['on', 'off']}
+                      onSelect={(v) => setRules({ ...rules, allowBoardPeek: v === 'on' })}
+                      format={(v) => (v === 'on' ? '开启' : '关闭')}
                     />
                   </div>
                 )}

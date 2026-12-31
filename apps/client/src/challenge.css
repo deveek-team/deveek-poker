@@ -377,16 +377,13 @@ dialog.challenge-build-dialog {
 }
 
 .ch-topbar {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 12px;
-  padding: 10px 14px;
-  border-radius: 6px;
-  background: var(--bal-panel);
-  border: 3px solid var(--bal-rim);
-  box-shadow: 0 4px 0 rgba(8, 14, 17, 0.45);
+  padding: 13px 17px;
 }
 .ch-topbar-stats {
   display: flex;
@@ -504,14 +501,11 @@ dialog.challenge-build-dialog {
 
 /* Intel Briefing & Route Fork */
 .ch-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 16px 18px;
-  border-radius: 6px;
-  background: var(--bal-panel);
-  border: 3px solid var(--bal-rim);
-  box-shadow: 0 5px 0 rgba(8, 14, 17, 0.45);
+  padding: 19px 21px;
 }
 .ch-intel-grid {
   display: grid;
@@ -1068,7 +1062,8 @@ dialog.challenge-build-dialog {
   min-width: 15px;
   height: 15px;
   padding: 0 2px;
-  border-radius: 3px;
+  border-radius: 0;
+  clip-path: var(--px-clip-xs);
   background: #2f2005;
   border: 1.5px solid var(--gold);
   box-shadow: 0 1px 0 rgba(8, 14, 17, 0.7);
@@ -1086,7 +1081,8 @@ dialog.challenge-build-dialog {
   align-items: center;
   justify-content: center;
   padding: 1px 3px;
-  border-radius: 3px;
+  border-radius: 0;
+  clip-path: var(--px-clip-xs);
   background: #2d184d;
   border: 1.5px solid #b88cff;
   box-shadow: 0 1px 0 rgba(8, 14, 17, 0.7);
@@ -1096,45 +1092,36 @@ dialog.challenge-build-dialog {
   pointer-events: none;
 }
 
-/* 3–5 Hole Cards Fan: stays strictly inside .inhand's fixed box so .rail never shifts! */
-.inhand[data-count='3'] .card {
-  width: 48%;
-  rotate: 0deg;
+/* Leave room for five upright cards even before a skill adds one. */
+.game:is([data-mode='challenge'], [data-mode='skills']) .hero-seat {
+  max-width: none;
 }
-.inhand[data-count='3'] .card + .card {
-  margin-left: -20%;
+.game:is([data-mode='challenge'], [data-mode='skills']) .inhand {
+  margin-inline: calc(var(--hand-width) * 0.61);
 }
-.inhand[data-count='3'] .card:first-child {
-  rotate: -8deg;
+.game:is([data-mode='challenge'], [data-mode='skills']) .inhand > .card {
+  rotate: none;
 }
-.inhand[data-count='3'] .card:last-child {
-  rotate: 8deg;
+.inhand:has(> :nth-child(3)) > .card + .card {
+  margin-left: -7%;
 }
-.inhand[data-count='4'] .card {
-  width: 46%;
-  rotate: 0deg;
+.inhand:has(> :nth-child(3)) .card-gild-mark {
+  left: 43%;
+  right: auto;
+  top: 0;
+  translate: -50% -85%;
 }
-.inhand[data-count='4'] .card + .card {
-  margin-left: -26%;
+.inhand:has(> :nth-child(3)) .card-tag-mark {
+  left: 43%;
+  bottom: 0;
+  translate: -50% 75%;
+  white-space: nowrap;
 }
-.inhand[data-count='4'] .card:first-child {
-  rotate: -9deg;
-}
-.inhand[data-count='4'] .card:last-child {
-  rotate: 9deg;
-}
-.inhand[data-count='5'] .card {
-  width: 44%;
-  rotate: 0deg;
-}
-.inhand[data-count='5'] .card + .card {
-  margin-left: -30%;
-}
-.inhand[data-count='5'] .card:first-child {
-  rotate: -10deg;
-}
-.inhand[data-count='5'] .card:last-child {
-  rotate: 10deg;
+@container (max-width: 58px) {
+  .inhand:has(> :nth-child(3)) .card-tag-mark {
+    padding: 0;
+    border-width: 1px;
+  }
 }
 
 /* 6–7 Expanded Community Board Cards (preserves exact 5-card .board untouched) */
@@ -1538,7 +1525,7 @@ dialog.challenge-build-dialog {
   padding: 18px 22px 22px;
   border-radius: 6px;
   background: var(--bal-panel);
-  border: 4px solid var(--bal-rim);
+  border: 4px solid var(--bal-tray);
   box-shadow: 0 8px 0 rgba(8, 14, 17, 0.55);
   text-align: center;
 }
@@ -1677,5 +1664,11 @@ dialog.challenge-build-dialog {
   }
   .ch-hud-inspect {
     padding: 0 5px;
+  }
+}
+@media (max-height: 560px) {
+  .ch-table-hud-lane {
+    left: calc(var(--bar-side) + 168px);
+    right: calc(var(--bar-right) + 224px);
   }
 }

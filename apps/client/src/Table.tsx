@@ -2,6 +2,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync, preload } from 'react-dom'
 import { Bot, Dices, Eye, Flame, Gift, Skull, Sparkles, WifiOff, Zap } from 'lucide-react'
 import { gsap } from 'gsap'
+import { botStyle } from '@deveek/poker-engine/bots'
+import { CHALLENGE_BOT_PERSONAS } from '@deveek/poker-engine/challenge'
 import {
   DEFAULT_JOKER,
   HAND_NAMES,
@@ -27,6 +29,8 @@ import { TurnFuse } from './TurnFuse'
 import { Actions } from './Actions'
 import { SessionSummary } from './History'
 import { EffectLogPanel } from './EffectLogPanel'
+import { boardSlots } from './table-cues'
+import { BackCue, BurnedSlot, CardCue, CueCaption, CueContext, preloadTableCues, SeatCue, SwapFlight, useTableCues } from './TableCues'
 import { PracticeOutcome } from './PracticeOutcome'
 import { ChallengeStageOverlay, ChallengeTableHud, ChallengeTableLeftTray } from './ChallengeViews'
 import type { ChallengeTableOps } from './challenge'
@@ -40,7 +44,7 @@ import {
   buildSkillJokerTip,
 } from './tooltip-builders'
 import { MyChips } from './Rebuy'
-import { ChipStack, ChipBreakdown, SquidDebtBadge, SquidStack } from './ChipStack'
+import { ChipStack, SquidDebtBadge, SquidStack } from './ChipStack'
 import { canGift, GiftDialog } from './GiftChips'
 import { ThrowMenu } from './ThrowItems'
 import { EmoteMenu, PlayerSpeechBubble } from './Emotes'
@@ -247,6 +251,52 @@ function PeekRequestDock({
   )
 }
 
+function SeatDetail({ p, v, dealer }: { p: PlayerView; v: ClientSnapshot; dealer: boolean }) {
+  const enemy = v.challenge?.enemyPersonas[p.seat]
+  const persona = enemy && CHALLENGE_BOT_PERSONAS[enemy.persona]
+  const style = p.bot && !v.challenge ? botStyle(p) : undefined
+  const blind = p.seat === v.small ? '小盲' : p.seat === v.big ? '大盲' : ''
+  let hands = 0, entered = 0, raised = 0
+  for (const hand of v.history) {
+    const result = hand.players.find(row => row.id === p.id)
+    if (!result || result.sideBetOnly) continue
+    // Older classic summaries omitted only checks/folds. Other modes had no tracking.
+    if (result.preflop === undefined && hand.mode !== 'classic') continue
+    hands++
+    if (result.preflop) entered++
+    if (result.preflop === 'raise') raised++
+  }
+  return (
+    <div className="seat-detail">
+      <div className="seat-detail-art">
+        <Avatar id={p.joker} />
+        {dealer && <DealerSeal staticView />}
+      </div>
+      <div className="seat-summary">
+        <div className="seat-identity">
+          <strong>{jokerOf(p.joker).name}</strong>
+          <span>{persona?.label ?? style?.label ?? blind}</span>
+        </div>
+        {(persona || style) && <p>{persona?.tip ?? style?.summary}</p>}
+        {p.seat === v.me && <div>剩余筹码 <b className="seat-balance">{fmt(p.chips)}</b></div>}
+        {(p.handsPlayed > 0 || p.sessionNet !== 0) && (
+          <div className="seat-session">
+            <span>本桌 <b>{fmt(p.handsPlayed)}</b> 手</span>
+            <span>盈亏 <b className={p.sessionNet > 0 ? 'up' : p.sessionNet < 0 ? 'down' : ''}>{delta(p.sessionNet)}</b></span>
+          </div>
+        )}
+      </div>
+      {hands > 0 && (
+        <div className="seat-rates" role="group" aria-label="近期牌风">
+          <span>近 <b>{hands}</b> 手</span>
+          <span>主动入池 <b>{Math.round(100 * entered / hands)}%</b></span>
+          <span>翻前加注 <b>{Math.round(100 * raised / hands)}%</b></span>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Seat({
   p, v, send, pending, openRebuy, motion, settling, fireEnding, bestCards, hit, runoutEquity,
 }: {
@@ -309,8 +359,10 @@ function Seat({
   const postedBlind = p.last.startsWith('小盲 ') || p.last.startsWith('大盲 ')
   const showdown = done && p.rank !== undefined && p.status !== 'folded'
   // Only flip opponent cards face-up for normal poker reveals (showdown, voluntary full 亮牌, or approved spectator peek).
-  // All skill/item/mutator reveals are recorded purely in the Effect Log Panel.
-  const revealed = !own && p.cards.length >= 2 && Boolean(p.handRevealed || showdown || p.peeked)
+  const holeCount = p.holeCount ?? 2
+  const revealed = !own && p.cards.length === holeCount && Boolean(p.handRevealed || showdown || p.peeked)
+  const backs = !own && !revealed && Array.from({ length: holeCount }, (_, i) =>
+    <CardBack key={i} className="card back opp-mini-back" />)
   const hasHiddenHand = !own && !revealed && (p.status === 'playing' || p.status === 'allin')
   const canClickOppPeek = !own && !settling && (p.peekState === 'canRequest' || p.peekState === 'canInstant')
   const peekReqPending = pending.has('requestPeek:' + p.id)
@@ -437,10 +489,11 @@ function Seat({
               {p.aura === 'tilt' && <TiltCloud />}
               {dealer && <DealerSeal key={'dealer-' + v.hand} />}
               <PlayerSpeechBubble p={p} v={v} motion={motion} />
+              <SeatCue seat={p.seat} />
             </div>
           </PortraitWrap>
           {!own && (
-            <div className="seat-cards-slot">
+            <div className="seat-cards-slot" data-count={holeCount}>
               {hasHiddenHand && (
                 canClickOppPeek ? (
                   <button
@@ -465,8 +518,7 @@ function Seat({
                       send({ op: 'requestPeek', hand: v.hand, to: p.id })
                     }}
                   >
-                    <CardBack className="card back opp-mini-back" />
-                    <CardBack className="card back opp-mini-back" />
+                    {backs}
                   </button>
                 ) : (
                   <div
@@ -478,14 +530,14 @@ function Seat({
                     data-peek-state={p.peekState}
                     aria-hidden={!p.peekState || p.peekState === 'lockedByBet' ? true : undefined}
                   >
-                    <CardBack className="card back opp-mini-back" />
-                    <CardBack className="card back opp-mini-back" />
+                    {backs}
                     {p.peekState === 'rejected' && (
                       <span className="opp-peek-status is-rejected" role="status">已拒</span>
                     )}
                   </div>
                 )
               )}
+              {hasHiddenHand && <BackCue seat={p.seat} />}
               {revealed && (
                 <div
                   className={'reveal' + (p.peeked ? ' is-peeked' : '') + (runoutEquity ? ' runout-reveal' : '')}
@@ -501,7 +553,7 @@ function Seat({
             </div>
           )}
           {!own && acting && (
-            <TurnFuse key={v.turn} deadline={v.localDeadline} duration={p.bot ? undefined : v.rules.seconds * 1000} />
+            <TurnFuse key={v.turn} motion={motion} deadline={v.localDeadline} duration={p.bot ? undefined : v.rules.seconds * 1000} />
           )}
         </Hand>
         <div className="player-data">
@@ -525,7 +577,7 @@ function Seat({
         </div>
       </div>
       {inspect && !settling && (
-        <Modal title={p.name} close={() => setInspect(false)} small>
+        <Modal title={p.name} close={() => setInspect(false)} small className="seat-dialog">
           {canTarget && <ThrowMenu v={v} to={p.id} send={send} close={() => setInspect(false)} />}
           {own && !v.draft && <EmoteMenu v={v} send={send} close={() => setInspect(false)} />}
           {p.peekState && (
@@ -569,19 +621,7 @@ function Seat({
               </button>
             </div>
           )}
-          <div className="seat-detail">
-            <div className="seat-detail-art">
-              <Avatar id={p.joker} />
-              {dealer && <DealerSeal staticView />}
-            </div>
-            <span>{jokerOf(p.joker).name}</span>
-          </div>
-          {auraSummary && (
-            <div className="field-row">
-              <span>牌桌气场</span>
-              <b className="aura-modal-tag">{auraSummary}</b>
-            </div>
-          )}
+          <SeatDetail p={p} v={v} dealer={dealer} />
           {v.rules.mode === 'skills' && p.joker !== DEFAULT_JOKER && (
             <div
               className="joker-detail"
@@ -592,44 +632,6 @@ function Seat({
                 {p.jokerWait ? `${p.jokerWait} 手后恢复` : '已就绪'}
               </strong>
               <span>{JOKER_SKILLS[p.joker].text}</span>
-            </div>
-          )}
-          <div className="field-row">
-            <span>剩余筹码</span>
-            <b>{fmt(p.chips)}</b>
-          </div>
-          <ChipBreakdown amount={p.chips} />
-          {(p.squids || p.squidDebt) ? (
-            <div className="field-row">
-              <span>鱿鱼游戏</span>
-              <b>
-                {p.squids ? `${p.squids} 只（${fmt(p.squids * v.rules.big)}）` : '0 只'}
-                {p.squidDebt ? ` · 欠 ${fmt(p.squidDebt)}` : ''}
-              </b>
-            </div>
-          ) : null}
-          {!done && (
-            <div className="field-row">
-              <span>本轮已押</span>
-              <Wager player={p} />
-            </div>
-          )}
-          <div className="field-row">
-            <span>本手投入</span>
-            <b>{fmt(p.invested)}</b>
-          </div>
-          {(done || !postedBlind) && (
-            <div className="field-row">
-              <span>{done ? '本手输赢' : '最近行动'}</span>
-              <b>{done ? delta(p.net) : status || p.last || '等待'}</b>
-            </div>
-          )}
-          {p.cards.length > 0 && (own || revealed) && (
-            <div className="seat-cards">
-              {p.cards.map((c, idx) => (
-                <Face key={`${c}-${idx}`} card={c} tags={own ? v.challenge?.cardTags?.[c] : undefined} />
-              ))}
-              <strong>{p.rank}</strong>
             </div>
           )}
           {canGift(v, p) && (
@@ -862,7 +864,7 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
     return () => clearTimeout(timer)
   }, [settled, motion, v.hand])
   const showSummary = settled && v.settleAfterHand && !summaryDismissed
-  useEffect(() => { preloadHandEffects() }, [])
+  useEffect(() => { preloadHandEffects(); preloadTableCues() }, [])
   if (settling || (motion && beforeReveal)) {
     const seat = settling ? v.history[0].pots[0]?.winners[0] : v.me
     const rank = v.players.find(p => p.seat === seat)?.rank
@@ -889,6 +891,8 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
   const self = v.players[index]
   // Keep the previous street until the combination is visible.
   const visibleHand = pendingRunout ?? (motion ? beforeReveal : undefined) ?? v
+  const cues = useTableCues(visibleHand)
+  const slots = boardSlots(v)
   const own = visibleHand.players.find((p) => p.id === self.id)
   const ownBest = visibleHand.ownBestCards
   const handRank = handRankOf(own, ownBest)
@@ -1293,6 +1297,7 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
   const actions = (
     <Actions
       key={v.hand + '-' + v.turn}
+      motion={motion}
       v={v}
       settling={settling}
       send={send}
@@ -1318,10 +1323,13 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
         'game', count <= 2 && 'few', count >= 7 && 'many', bestCards?.length && 'showdown',
       ].filter(Boolean).join(' ')}
       data-hand={v.hand}
+      data-mode={v.challenge ? 'challenge' : v.rules.mode}
       data-settling={settling || undefined}
       data-highlight={settled && v.hand !== enteredOnResult ? v.highlight?.kind : undefined}
     >
+      <CueContext.Provider value={cues}>
       <div className="rail" ref={rail}>
+        <SwapFlight motion={motion} />
         <div className="north">{top.map(seat)}</div>
         <div className="west">{left.map(seat)}</div>
         <div className="east">{right.map(seat)}</div>
@@ -1355,9 +1363,10 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
             className="board"
             ref={board}
             data-reveal-style={v.revealStyle ?? 'slam'}
-            data-count={Math.max(5, v.board.length)}
+            data-count={slots.length}
           >
-            {Array.from({ length: Math.max(5, v.board.length) }, (_, i) => {
+            {slots.map((i, position) => {
+              if (typeof i !== 'number') return <BurnedSlot entry={i} key={position} />
               const official = v.board[i]
               const peek = !official ? v.boardPeeks?.find((pk) => pk.slot === i) : undefined
               const displayCard = official ?? peek?.card
@@ -1372,7 +1381,7 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
               const peekPending = pending.has('peekBoard:' + i)
               const isClosing = state === 'hidden' && closingPeeks.includes(i)
               return (
-                <div className={i === 4 ? 'board-slot river-slot' : 'board-slot'} key={i}>
+                <div className={position === 4 ? 'board-slot river-slot' : 'board-slot'} key={position}>
                   <div
                     className={
                       'board-card'
@@ -1391,6 +1400,7 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
                         <Face
                           key={`${displayCard}-${i}`}
                           card={displayCard}
+                          overlay={official && <CardCue area="board" index={i} />}
                           best={Boolean(official && bestCards?.includes(official))}
                           handRank={official ? rankOf(official) : undefined}
                           hit={official ? hit : undefined}
@@ -1436,6 +1446,7 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
             })}
           </div>
           <div className="community-footer">
+            {!(settled && (activeHighlight || v.bounty || v.squidSettlement || v.sideBetResult || newlyEliminated.length)) && <CueCaption />}
             {settled &&
               (activeHighlight || v.bounty || v.squidSettlement || v.sideBetResult || newlyEliminated.length > 0) && (
               <div className="table-banners" aria-live="polite">
@@ -1506,7 +1517,8 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
                 return (
                   <Face
                     card={c}
-                    key={`${c}-${idx}`}
+                    key={idx}
+                    overlay={<CardCue area="holes" index={idx} />}
                     best={self.seat === winner.seat && bestCards?.includes(c)}
                     handRank={rankOf(c)}
                     hit={settled && bestCards && self.seat !== winner.seat ? undefined : hit}
@@ -1531,6 +1543,7 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
             {v.actor === v.me && !v.challenge && v.deadline > 0 && (
               <TurnFuse
                 key={'fuse-' + v.turn}
+                motion={motion}
                 deadline={v.localDeadline}
                 duration={v.rules.seconds * 1000}
                 paused={turnPending}
@@ -1567,6 +1580,7 @@ export function Table({ v, send, pending = emptyPending, motion, openRebuy, leav
           </div>
         </div>
       </div>
+      </CueContext.Provider>
       {v.peekRequests && v.peekRequests.length > 0 && (
         <PeekRequestDock requests={v.peekRequests} send={send} pending={pending} />
       )}

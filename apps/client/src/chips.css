@@ -26,22 +26,6 @@
   width: 52px;
   font-size: var(--fs-lead);
 }
-.chip-breakdown {
-  display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  font-size: var(--fs-ui);
-}
-.chip-breakdown span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-}
-.chip-breakdown img {
-  width: 26px;
-}
 @media (max-height: 560px) {
   .game .balance {
     margin-top: 0;

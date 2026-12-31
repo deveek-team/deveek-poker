@@ -20,6 +20,15 @@ function reload(t: Table) {
 }
 
 describe('between-hand checkpoints', () => {
+  it('keeps the board peek setting and defaults old rooms to off', () => {
+    const t = table('skills')
+    t.rules = { ...t.rules, allowBoardPeek: true }
+    expect(reload(t).rules.allowBoardPeek).toBe(true)
+    const legacy = JSON.parse(JSON.stringify(t.checkpoint()))
+    delete legacy.rules.allowBoardPeek
+    expect(Table.fromCheckpoint(legacy).rules.allowBoardPeek).toBe(false)
+  })
+
   it('keeps only settled state, including subsequent bounty, rebuy and gift changes', () => {
     const t = table()
     const [a, b] = t.players

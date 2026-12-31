@@ -10,14 +10,7 @@
   right: 0;
   width: 372px;
   max-height: calc(100dvh - var(--top) - 70px);
-  overflow: hidden;
-  padding: 11px;
-  border-radius: 7px;
-  background: var(--bal-panel);
-  border: 3px solid var(--bal-rim);
-  box-shadow:
-    0 5px 0 var(--bal-rim-lip),
-    0 10px 22px rgba(4, 10, 16, 0.58);
+  padding: 14px;
   animation: emote-popover-in 120ms ease-out;
 }
 @keyframes emote-popover-in {
@@ -751,7 +744,7 @@ dialog.tool-panel.chat-dialog {
 @media (max-height: 560px) {
   .emote-popover {
     width: 318px;
-    padding: 8px;
+    padding: 11px;
     top: calc(100% + 5px);
     max-height: calc(100dvh - var(--top) - 52px);
   }

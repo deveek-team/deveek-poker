@@ -41,6 +41,7 @@ export type ConceptId =
   | 'bb_unit'
   | 'ante'
   | 'squid_game'
+  | 'board_peek'
   | 'seven_two'
   | 'open_card'
   | 'bluff_win'
@@ -147,7 +148,7 @@ export const CONCEPTS: Record<ConceptId, ConceptSpec> = {
     patterns: [/印牌|印入|复印|塞进牌库/],
     highlights: ['印牌', '印入', '复印'],
     summary:
-      '永久复制一张牌放进牌库（保留它的双花/±1 贴标），用来冲击五条、同花四条、同花五条等超规牌型！',
+      '印牌副本继承原牌的双花和 ±1 贴标。副本和塞入牌库的鬼牌仅你能抽到，原牌仍可发给对手或翻成公共牌。',
   },
   lowball_flip: {
     id: 'lowball_flip',
@@ -268,6 +269,18 @@ export const CONCEPTS: Record<ConceptId, ConceptSpec> = {
     highlights: ['鱿鱼'],
     summary:
       '3 人及以上在局生效（每只 1 BB）：每手主池唯一赢家得 1 只鱿鱼；场上仅剩最后 1 人为 0 鱿鱼时立即结算，由落单者向其余每人按「鱿鱼数 × 1 BB」赔付。',
+  },
+  board_peek: {
+    id: 'board_peek',
+    title: '偷看公共牌',
+    badge: '牌桌规则',
+    tone: 'blue',
+    priority: 90,
+    scope: 'skills',
+    patterns: [/偷看公共牌/],
+    highlights: ['偷看公共牌'],
+    summary:
+      '弃牌、出局或本手结束后，点击未翻开的公共牌，只有你能看到牌面，持续 1 秒。对局中偷看与外围对赌只能选一种。',
   },
   seven_two: {
     id: 'seven_two',
@@ -423,7 +436,7 @@ export const CONCEPTS: Record<ConceptId, ConceptSpec> = {
     patterns: [/删去|删 3 张|永久撕掉|牌库每少|牌库 ≤45/],
     highlights: ['删去', '永久撕掉', '牌库 ≤45'],
     summary:
-      '永久剔除牌库中的低牌或杂牌（下限 30 张），显著提高摸到大对、高牌、顺子与同花的概率，并强化「薄牌大师」「极简牌盒」。',
+      '从你的牌库永久删除指定牌，最少保留 20 张。对手和公共牌仍能抽到原牌。',
   },
   suit_purge: {
     id: 'suit_purge',
@@ -435,7 +448,7 @@ export const CONCEPTS: Record<ConceptId, ConceptSpec> = {
     patterns: [/提纯|非红心牌|非.*花色/],
     highlights: ['提纯'],
     summary:
-      '随机献祭 3 张非目标花色的牌（牌库下限 30 张），拉高该花色浓度与同花命中率。',
+      '从你的牌库随机删除至多 3 张其他花色的牌，最少保留 20 张。对手和公共牌不受影响。',
   },
   ch_cooldown: {
     id: 'ch_cooldown',

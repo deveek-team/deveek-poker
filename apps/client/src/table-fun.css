@@ -234,9 +234,6 @@
   16% { opacity: 1; }
   100% { transform: translateY(-54px) scale(0.42); opacity: 0; }
 }
-.aura-modal-tag {
-  color: var(--gold);
-}
 
 /* ===== All-In Live Runout Equity Badge ===== */
 .runout-equity {
@@ -438,7 +435,7 @@
 .rv-sheen {
   position: absolute;
   inset: 0;
-  border-radius: 6%;
+  clip-path: var(--px-clip-sm);
   overflow: hidden;
   z-index: 6;
 }
@@ -455,7 +452,7 @@
 .rv-crease {
   position: absolute;
   inset: 0;
-  border-radius: 6%;
+  clip-path: var(--px-clip-sm);
   background: linear-gradient(135deg, rgba(8, 18, 28, 0.36) 0%, rgba(255, 234, 175, 0.24) 16%, transparent 38%);
   opacity: 0;
   z-index: 3;
@@ -464,7 +461,7 @@
   position: absolute;
   inset: -2px;
   border: 2px solid #ffda54;
-  border-radius: 6%;
+  border-radius: 3px;
   opacity: 0;
   z-index: 8;
 }
@@ -478,7 +475,7 @@
   position: absolute;
   inset: -4px;
   border: 2px solid #ff7849;
-  border-radius: 7%;
+  border-radius: 3px;
   box-shadow: 0 0 12px rgba(255, 198, 92, 0.65);
   opacity: 0;
   z-index: 8;
@@ -486,7 +483,7 @@
 .rv-flash {
   position: absolute;
   inset: 0;
-  border-radius: 6%;
+  clip-path: var(--px-clip-sm);
   background: #fffdf4;
   box-shadow: 0 0 18px rgba(255, 232, 148, 0.95);
   opacity: 0;
@@ -558,7 +555,7 @@
 .rv-reel {
   position: absolute;
   inset: 0;
-  border-radius: 6%;
+  clip-path: var(--px-clip-sm);
   overflow: hidden;
   z-index: 7;
   box-shadow: 0 0 0 1.5px #ffda54, inset 0 6px 8px rgba(6, 16, 28, 0.55), inset 0 -6px 8px rgba(6, 16, 28, 0.55);

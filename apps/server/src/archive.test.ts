@@ -12,6 +12,7 @@ function snapshot(hand: number): RoomCheckpoint {
 
 function result(hand: number): Summary {
   return {
+    mode: 'classic',
     hand,
     amount: 20,
     board: [],
@@ -78,6 +79,28 @@ it('rolls back a checkpoint if inserting the settled hand fails', async () => {
     raw.close()
     await db.close()
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it('orders streaks by game and hand, skipping spectators and replacing old records', async () => {
+  const db = await archive('', ':memory:')
+  try {
+    for (const n of [4, 2, 1]) await db.write('first', result(n))
+    const spectator = result(3)
+    Object.assign(spectator.players[1], { sideBetOnly: true, sideBetNet: 10, won: 0 })
+    await db.write('first', spectator)
+    await db.write('second', result(5))
+    expect((await db.rankings())[0]).toMatchObject({
+      name: '乙', hands: 4, net: 50, stats: { longestStreak: 2, sideBetWins: 1 },
+    })
+    await db.update('first', result(3))
+    expect((await db.rankings())[0]).toMatchObject({
+      hands: 5, net: 50, stats: { longestStreak: 4, sideBetWins: 0 },
+    })
+    await db.update('first', { ...result(3), mode: 'skills' })
+    expect((await db.rankings())[0]).toMatchObject({ hands: 4, net: 40, stats: { longestStreak: 2 } })
+  } finally {
+    await db.close()
   }
 })
 

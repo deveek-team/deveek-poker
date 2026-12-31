@@ -102,22 +102,6 @@ dialog.session-summary {
   font-size: var(--fs-ui);
   color: #b9d2d2;
 }
-.leaderboard .records-table tr > :first-child {
-  width: 15%;
-  text-align: center;
-}
-.leaderboard .records-table tr > :nth-child(2) {
-  text-align: left;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-.leaderboard [data-rank] svg {
-  vertical-align: middle;
-  margin-right: 5px;
-}
-.leaderboard [data-rank='1'] { color: var(--gold); }
-.leaderboard [data-rank='2'] { color: #c5dbef; }
-.leaderboard [data-rank='3'] { color: #f7ae79; }
 .records-scroll {
   min-height: 0;
   overflow: auto;
@@ -194,22 +178,22 @@ dialog.session-summary {
 .tool-panel .records-table :is(td,th) {
   padding: 7px 5px;
 }
-.tool-panel .records-table td,
+.records .records-table td,
 .hand-index b, .log-move b, .log-heading b {
   font-family: var(--amount);
   font-variant-numeric: tabular-nums;
   font-size: var(--fs-body);
 }
-.tool-panel .records-table tbody tr:not(.is-me):nth-child(even),
+.records .records-table tbody tr:not(.is-me):nth-child(even),
 .log-move:nth-child(even) {
   background: #2a3f44;
 }
-.tool-panel .records-table td:last-child {
+.records .records-table td:last-child {
   background: #121e2373;
 }
-.tool-panel .records-scroll {
+.records .records-scroll {
   background: #203338;
-  border-radius: 4px;
+  clip-path: var(--px-clip-sm);
   scrollbar-width: thin;
   scrollbar-color: #799197 #1a2a2e;
 }

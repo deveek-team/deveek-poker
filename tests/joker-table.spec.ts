@@ -2,6 +2,7 @@ import { testToken } from './test-token'
 import type { Page } from '@playwright/test'
 import { test, expect, login } from './fixtures'
 import { Client, type Room } from '@colyseus/sdk'
+import { botStyle } from '@deveek/poker-engine/bots'
 import { JOKERS, JOKER_SKILLS, MAX_SEATS, SKILL_JOKERS, type SkillJoker, type Snapshot } from '@deveek/protocol'
 import { mkdirSync, writeFileSync } from 'node:fs'
 const btn = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
@@ -98,10 +99,13 @@ test('the home portrait is keyboard-selectable and follows the player into a cla
   await page.locator('.my-profile .avatar').click()
   await expect(page.locator('.seat-detail')).toContainText('幻彩小丑')
   await expect(page.locator('.joker-detail')).toHaveCount(0)
-  await expect(page.locator('.seat-cards .card')).toHaveCount(2)
+  await expect(page.locator('.seat-detail')).toContainText('剩余筹码')
+  await expect(page.locator('.seat-dialog .card')).toHaveCount(0)
   await btn(page, '关闭').click()
   await page.locator('.seat .avatar').click()
   await expect(page.locator('.seat-detail')).toContainText(JOKERS.find((j) => j.id === botJoker)!.name)
+  await expect(page.locator('.seat-detail')).toContainText(botStyle({ joker: botJoker, name: '' })!.summary)
+  await expect(page.locator('.seat-detail')).not.toContainText('剩余筹码')
   await expect(page.locator('.joker-detail')).toHaveCount(0)
 })
 
@@ -319,8 +323,8 @@ test('8 seated players, full raise panel, flop and all-in showdown', async ({
     await expect(page.locator('.seat .wager.checked')).toHaveText(Array(MAX_SEATS - 1).fill('过牌'))
     await expect(page.locator('.seat .last, .wager.checked .bet-chips')).toHaveCount(0)
     await btn(page, '查看 远山').click()
-    await expect(page.locator('dialog .wager')).toHaveText('0')
-    await expect(page.locator('dialog')).toContainText('过牌')
+    await expect(page.locator('.seat-dialog .seat-detail')).toBeVisible()
+    await expect(page.locator('dialog .wager, dialog .seat-rates')).toHaveCount(0)
     await btn(page, '关闭').click()
     await btn(page, '查看本轮下注').click()
     await expect(page.locator('.bets-summary')).toContainText('本轮合计 0')
@@ -340,7 +344,8 @@ test('8 seated players, full raise panel, flop and all-in showdown', async ({
     await checkLayout(page, 'showdown', browserName)
     await btn(page, '查看 远山').click()
     await expect(page.locator('.seat-detail')).toContainText(JOKERS[1].name)
-    await expect(page.locator('.seat-cards .card')).toHaveCount(2)
+    await expect(page.locator('.seat-dialog .card')).toHaveCount(0)
+    await expect(page.locator('.seat-rates')).toContainText('近 1 手')
     expect(problems).toEqual([])
     if (!test.info().errors.length) {
       mkdirSync('release/verification', { recursive: true })
@@ -436,8 +441,9 @@ test('street wagers remain visible across raises, partial calls, folds and all-i
     await expect(seat(3).locator('.wager')).toBeVisible()
     await expect(seat(3).locator('.wager')).toHaveText('20')
     await seat(1).click()
-    await expect(page.locator('dialog .wager')).toHaveText('600')
-    await expect(page.locator('dialog')).toContainText('跟注 590')
+    await expect(page.locator('.seat-dialog .seat-detail')).toBeVisible()
+    await expect(page.locator('.seat-dialog')).not.toContainText('跟注 590')
+    await expect(page.locator('dialog .wager')).toHaveCount(0)
     await btn(page, '关闭').click()
     await btn(page, '加注').click()
     await btn(page, '全下').click()

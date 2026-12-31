@@ -240,7 +240,8 @@
     transform: translate(-50%, -50%);
     margin-top: 0;
   }
-  .east .seat .wager {
+  .east .seat .wager,
+  .north > .seat:last-child:not(:only-child) .wager {
     left: auto;
     right: calc(var(--size) + 4px + (100% - var(--size) - 4px) / 2);
     transform: translate(50%, -50%);
@@ -251,12 +252,22 @@
     gap: 4px;
     font-size: var(--fs-ui);
   }
+  .info-pill.bets-open {
+    height: min(44px, 15cqh);
+  }
+  .bets-open::before,
+  .bets-open::after {
+    inset-block: max(2px, 50% - 13px);
+  }
   .seat .player-data {
     font-size: var(--fs-ui);
     gap: 3px;
   }
 }
 @media (max-height: 380px) {
+  .info-pill.bets-open {
+    height: clamp(22px, 11cqh + 3px, 33px);
+  }
   .seat .wager {
     padding: 1px 3px;
     min-height: 13px;
@@ -267,6 +278,11 @@
     padding: 0 6px;
     gap: 3px;
     font-size: var(--fs-meta);
+  }
+}
+@media (max-height: 560px) and (max-width: 640px) {
+  .my-state .wager.long .bet-chips {
+    display: none;
   }
 }
 .bets-summary {

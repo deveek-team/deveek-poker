@@ -31,7 +31,7 @@ export interface Preferences {
 }
 export type PreferenceProps = { prefs: Preferences; change: (prefs: Preferences) => void }
 
-export function SettingsTools({ prefs, change, open }: PreferenceProps & { open: () => void }) {
+export function SettingsTools({ prefs, change, open }: PreferenceProps & { open?: () => void }) {
   return (
     <>
       <Tool
@@ -39,7 +39,7 @@ export function SettingsTools({ prefs, change, open }: PreferenceProps & { open:
         icon={prefs.sound ? Volume2 : VolumeX}
         action={() => change({ ...prefs, sound: !prefs.sound })}
       />
-      <Tool title="游戏设置" icon={Gear} action={open} />
+      {open && <Tool title="游戏设置" icon={Gear} action={open} />}
     </>
   )
 }
@@ -102,7 +102,7 @@ export function Settings({
   const activeCardBack = cardBack(prefs.cardBack)
 
   return (
-    <Modal title="游戏设置" close={close} className={'settings' + (showServer ? ' has-server' : '')}>
+    <Modal title="游戏设置" icon={Gear} close={close} className={'settings' + (showServer ? ' has-server' : '')}>
       <div className="settings-grid">
         <section className="settings-deck settings-audio" aria-label="音量与配乐">
           <div className="settings-deck-head">
@@ -203,8 +203,8 @@ export function Settings({
                 >
                   <img
                     className="card-back-thumb"
-                    width={57}
-                    height={73}
+                    width={73}
+                    height={93}
                     draggable={false}
                     src={cardBackSrc(id)}
                     alt=""

@@ -67,8 +67,8 @@ void main() {
   float phase = 2.3*sin(4.*p.x+8.*p.y+2.3*f);
   float tintAmp = edge*edge*(.013+.087*ridge*ridge+.055*line*h);
   float rim = smoothstep(.48,1.,edge);
-  fieldA = vec4(base, tint, tintAmp, phase);
-  fieldB = vec4(accent, rim * (.12 + .18*line), rim * .035, 0.);
+  fieldA = vec4(base, tint, tintAmp, sin(phase));
+  fieldB = vec4(accent, rim * (.12 + .18*line), rim * .035, cos(phase));
 }`
 
 const bakedFragment = `#version 300 es
@@ -76,7 +76,7 @@ precision highp float;
 out vec4 finalColor;
 uniform sampler2D uFieldA;
 uniform sampler2D uFieldB;
-uniform float uTime;
+uniform vec2 uWave;
 uniform vec3 uDeep;
 uniform vec3 uInk;
 uniform vec3 uLight;
@@ -86,7 +86,7 @@ void main() {
   ivec2 coord = ivec2(gl_FragCoord.xy);
   vec4 a = texelFetch(uFieldA, coord, 0);
   vec4 b = texelFetch(uFieldB, coord, 0);
-  float glow = .63*sin(.52*uTime+a.w) + .37*cos(.39*uTime-a.w);
+  float glow = dot(uWave, vec2(a.w,b.w));
   float tint = a.y + a.z * glow;
   float accent = b.x + uAllIn * (b.y + b.z * glow);
   vec3 c = mix(uDeep,uInk,a.x) + (uLight-uInk)*tint + (uAccent-uInk)*accent;
@@ -98,7 +98,7 @@ const directFragment = `#version 300 es
 precision highp float;
 in vec2 vTextureCoord;
 out vec4 finalColor;
-uniform float uTime;
+uniform vec2 uWave;
 uniform vec3 uDeep;
 uniform vec3 uInk;
 uniform vec3 uLight;
@@ -121,7 +121,7 @@ void main(){
   float tint = (.055+.945*edge)*(.055+.48*ridge*ridge+.046*line);
   float accent = edge*.18*exp(-850.*(h-.196)*(h-.196));
   float phase = 2.3*sin(4.*p.x+8.*p.y+2.3*f);
-  float glow = .63*sin(.52*uTime+phase) + .37*cos(.39*uTime-phase);
+  float glow = dot(uWave, vec2(sin(phase),cos(phase)));
   tint += edge*edge*(.013+.087*ridge*ridge+.055*line*h)*glow;
   accent += uAllIn * smoothstep(.48,1.,edge) * (.12 + .18*line + .035*glow);
   vec3 c = mix(uDeep,uInk,base) + (uLight-uInk)*tint + (uAccent-uInk)*accent;
@@ -245,7 +245,7 @@ export function Felt({ motion, quiet, rank }: { motion: boolean; quiet: boolean;
 
       const program = renderProgram!
       gl.useProgram(program)
-      const uTime = gl.getUniformLocation(program, 'uTime')
+      const uWave = gl.getUniformLocation(program, 'uWave')
       const uAllIn = gl.getUniformLocation(program, 'uAllIn')
       const uDeep = gl.getUniformLocation(program, 'uDeep')
       const uInk = gl.getUniformLocation(program, 'uInk')
@@ -277,7 +277,11 @@ export function Felt({ motion, quiet, rank }: { motion: boolean; quiet: boolean;
           gl.activeTexture(gl.TEXTURE1)
           gl.bindTexture(gl.TEXTURE_2D, texB)
         }
-        gl.uniform1f(uTime, time)
+        // Expand sin(t + phase) and cos(t - phase) once per frame.
+        gl.uniform2f(uWave,
+          .63 * Math.cos(.52 * time) + .37 * Math.sin(.39 * time),
+          .63 * Math.sin(.52 * time) + .37 * Math.cos(.39 * time),
+        )
         gl.uniform1f(uAllIn, rimValue)
         gl.uniform3fv(uDeep, current[0])
         gl.uniform3fv(uInk, current[1])
@@ -312,7 +316,6 @@ export function Felt({ motion, quiet, rank }: { motion: boolean; quiet: boolean;
       }
 
       let last = performance.now()
-      let nextGlow = last
 
       const needsLoop = () =>
         !document.hidden && (active.current.motion || target !== colors[active.current.index] || progress < 1)
@@ -321,40 +324,34 @@ export function Felt({ motion, quiet, rank }: { motion: boolean; quiet: boolean;
         frame = 0
         if (document.hidden) return
         const { motion, index } = active.current
-        const dirty = target !== colors[index] || progress < 1
-        if (!dirty && !motion) return
-        if (dirty || now >= nextGlow) {
-          const dt = Math.max(0, Math.min((now - last) / 1000, 0.1))
-          last = now
-          if (target !== colors[index]) {
-            current.forEach((rgb, i) => from[i].set(rgb))
-            fromRim = rimValue
-            target = colors[index]
-            progress = 0
-          }
-          if (progress < 1) {
-            nextGlow = now
-            const duration = index === allInIndex ? 1.1 : 1.6
-            progress = motion ? Math.min(1, progress + dt / duration) : 1
-            const t = progress * progress * (3 - 2 * progress)
-            rimValue = fromRim + ((index === allInIndex ? 1 : 0) - fromRim) * t
-            current.forEach((rgb, i) => {
-              for (let j = 0; j < rgb.length; j++) {
-                rgb[j] = from[i][j] + (target[i][j] - from[i][j]) * t
-              }
-            })
-          }
-          if (progress === 1) nextGlow = Math.max(nextGlow + 1000 / 24, now)
-          if (motion) time += dt
-          draw()
+        if (!needsLoop()) return
+        const dt = Math.max(0, Math.min((now - last) / 1000, 0.1))
+        last = now
+        if (target !== colors[index]) {
+          current.forEach((rgb, i) => from[i].set(rgb))
+          fromRim = rimValue
+          target = colors[index]
+          progress = 0
         }
+        if (progress < 1) {
+          const duration = index === allInIndex ? 1.1 : 1.6
+          progress = motion ? Math.min(1, progress + dt / duration) : 1
+          const t = progress * progress * (3 - 2 * progress)
+          rimValue = fromRim + ((index === allInIndex ? 1 : 0) - fromRim) * t
+          current.forEach((rgb, i) => {
+            for (let j = 0; j < rgb.length; j++) {
+              rgb[j] = from[i][j] + (target[i][j] - from[i][j]) * t
+            }
+          })
+        }
+        if (motion) time += dt
+        draw()
         if (needsLoop()) frame = requestAnimationFrame(tick)
       }
 
       const schedule = () => {
         if (!frame && needsLoop()) {
           last = performance.now()
-          if (target !== colors[active.current.index]) nextGlow = last
           frame = requestAnimationFrame(tick)
         }
       }

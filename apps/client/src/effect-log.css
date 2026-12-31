@@ -5,6 +5,7 @@
  * Strictly uses canonical typography tokens from fonts.css. */
 
 .ef-log-panel {
+  --log-min-height: 136px;
   position: fixed;
   top: calc(var(--bar-top, 6px) + 52px);
   right: var(--bar-right, 8px);
@@ -12,22 +13,23 @@
   width: 296px;
   height: clamp(190px, calc(100dvh - 460px), 336px);
   min-width: 200px;
-  min-height: 136px;
+  min-height: var(--log-min-height);
   max-width: calc(100vw - var(--bar-right, 8px) - 12px);
   max-height: calc(100dvh - var(--bar-top, 6px) - 64px);
   display: flex;
   flex-direction: column;
-  border-radius: 6px;
-  background: rgba(18, 30, 36, 0.94);
-  border: 2px solid var(--bal-rim);
-  box-shadow: 0 5px 0 rgba(8, 14, 17, 0.58);
+  padding: 0 4px 5px;
   color: var(--paper);
-  overflow: hidden;
   pointer-events: auto;
+  container-type: inline-size;
+}
+
+/* A fresh table only needs one short message. Never override a saved size. */
+.ef-log-panel.is-empty:not(.is-resized) {
+  height: var(--log-min-height);
 }
 
 .ef-log-panel.is-resizing {
-  border-color: var(--gold);
   -webkit-user-select: none;
   user-select: none;
 }
@@ -35,85 +37,39 @@
 .ef-log-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
-  padding: 6px 8px 6px 10px;
-  background: rgba(13, 22, 27, 0.96);
-  border-bottom: 2px solid #425d66;
+  padding: 2px 0 3px 8px;
   flex: none;
+  text-shadow: 0 2px var(--bal-shadow);
+  line-height: var(--lh-tight);
+  font-size: var(--fs-body);
 }
 
-.ef-log-head-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
+.ef-log-head > svg {
   color: var(--gold);
 }
 
-.ef-log-head-title strong {
-  font-size: var(--fs-ui);
-  line-height: var(--lh-tight);
-  color: #ffffff;
+.ef-log-head strong {
+  margin-right: auto;
   white-space: nowrap;
 }
 
-.ef-log-hand-now {
-  padding: 1px 6px;
-  border-radius: 3px;
-  background: #3d3113;
-  border: 1px solid var(--gold);
-  color: var(--gold);
-  font-family: var(--amount);
-  font-size: var(--fs-badge);
-  line-height: var(--lh-tight);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+.ef-log-head .block.tool {
+  --bx: 3px;
+  --by: 3px;
+  --drop: 2px;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
 }
 
-.ef-log-count {
-  padding: 1px 5px;
-  border-radius: 3px;
-  background: #273e47;
-  color: #b7d8db;
-  font-family: var(--amount);
-  font-size: var(--fs-badge);
-  line-height: var(--lh-tight);
-  font-variant-numeric: tabular-nums;
+.ef-log-head .tool svg {
+  width: 16px;
+  height: 16px;
 }
 
-.ef-log-head-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-}
-
-.ef-log-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  min-height: 24px;
-  padding: 0;
-  border-radius: 4px;
-  background: #324850;
-  border: 1px solid #597680;
-  color: #d9ecec;
-  flex: none;
-}
-
-.ef-log-reset:hover {
-  background: #3d5b66;
-  border-color: var(--gold);
-  color: var(--gold);
-}
-
-.ef-log-close:hover {
-  background: #c92634;
-  border-color: #ff8e86;
-  color: #ffffff;
+.ef-log-head .tool:focus-visible {
+  outline-offset: -2px;
 }
 
 .ef-log-body-wrap {
@@ -122,6 +78,8 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  clip-path: var(--px-clip-sm);
+  background: #14242b;
 }
 
 .ef-log-body {
@@ -129,248 +87,143 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 7px 8px 16px 8px;
+  scroll-padding-top: 32px;
   scrollbar-color: #6ca0a8 #132128;
   scrollbar-width: thin;
 }
 
-.ef-log-body::-webkit-scrollbar {
-  width: 6px;
-}
-
-.ef-log-body::-webkit-scrollbar-track {
-  background: #132128;
-}
-
-.ef-log-body::-webkit-scrollbar-thumb {
-  background: #58828b;
-  border-radius: 3px;
-}
-
-.ef-log-body::-webkit-scrollbar-thumb:hover {
-  background: #7ab0b8;
-}
-
 .ef-log-stream {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  padding-bottom: 6px;
 }
 
 .ef-log-empty {
-  padding: 18px 8px;
+  margin: auto;
+  padding: 4px;
   text-align: center;
-  font-size: var(--fs-meta);
-  line-height: var(--lh-ui);
-  color: #9bb8be;
+  font-size: var(--fs-ui);
+  color: #b3ccd0;
 }
 
-/* Flat chronological hand section (no nested card-in-card borders) */
-.ef-log-group {
+.ef-log-panel.is-empty :is(.ef-log-stream, .ef-log-group) {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  height: 100%;
 }
 
-.ef-log-group.is-older,
-.ef-log-group.is-stage {
-  opacity: 0.78;
-  transition: opacity 0.14s ease;
+/* The hand stays in view even when a long series of effects fills the panel. */
+.ef-log-group {
+  --hand-face: #22353d;
+  --hand-label: #b3cbd1;
+  --hand-ink: #213239;
+  --detail: #b4ccd3;
 }
 
-.ef-log-group.is-older:hover,
-.ef-log-group.is-stage:hover {
-  opacity: 1;
+.ef-log-group.is-prev {
+  --hand-face: #203b50;
+  --hand-label: #9bd4ff;
+  --hand-ink: #122f46;
+  --detail: #c5dfef;
 }
 
-/* Inline horizontal hand timeline separator */
+.ef-log-group.is-current {
+  --hand-face: #38362b;
+  --hand-label: var(--gold);
+  --hand-ink: #362707;
+  --detail: #deebea;
+}
+
 .ef-log-hand-sep {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 1px 0;
-}
-
-.ef-log-hand-sep::before,
-.ef-log-hand-sep::after {
-  content: '';
-  flex: 1;
-  height: 0;
-  border-top: 1px dashed rgba(114, 148, 158, 0.36);
-}
-
-.ef-log-hand-sep::before {
-  flex: 0 0 10px;
-}
-
-.ef-log-group.is-current .ef-log-hand-sep::before,
-.ef-log-group.is-current .ef-log-hand-sep::after {
-  border-top: 1px solid rgba(255, 218, 84, 0.56);
-}
-
-.ef-log-group.is-prev .ef-log-hand-sep::before,
-.ef-log-group.is-prev .ef-log-hand-sep::after {
-  border-top: 1px dashed rgba(89, 181, 255, 0.48);
-}
-
-.ef-log-hand-sep strong {
-  font-size: var(--fs-meta);
+  gap: 8px;
+  min-height: 30px;
+  padding: 4px 10px;
+  background: var(--hand-face);
+  color: var(--hand-label);
+  font-size: var(--fs-ui);
   line-height: var(--lh-tight);
-  color: #ffffff;
-  white-space: nowrap;
-}
-
-.ef-log-group.is-prev .ef-log-hand-sep strong {
-  color: #c7e3f6;
-}
-
-.ef-log-group.is-older .ef-log-hand-sep strong,
-.ef-log-group.is-stage .ef-log-hand-sep strong {
-  color: #9fbcc2;
-}
-
-.ef-log-group-count {
-  font-family: var(--amount);
-  font-size: var(--fs-badge);
-  line-height: var(--lh-tight);
-  font-variant-numeric: tabular-nums;
-  color: #8eb0b8;
-  white-space: nowrap;
 }
 
 .ef-log-hand-tag {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1px 5px;
-  border-radius: 3px;
-  font-size: var(--fs-badge);
-  line-height: var(--lh-tight);
+  padding: 2px 5px;
+  clip-path: var(--px-clip-xs);
+  background: var(--hand-label);
+  color: var(--hand-ink);
+  font-size: var(--fs-meta);
   white-space: nowrap;
 }
 
-.ef-log-hand-tag.is-current {
-  background: var(--gold);
-  color: #131922;
-}
-
-.ef-log-hand-tag.is-prev {
-  background: #1a4164;
-  color: #9ed5ff;
-  border: 1px solid #4c95cf;
-}
-
-.ef-log-hand-tag.is-older,
-.ef-log-hand-tag.is-stage {
-  background: #233740;
-  color: #98b6bc;
-}
-
-.ef-log-hand-empty {
+.ef-log-group-count {
+  margin-left: auto;
+  font-family: var(--amount);
+  font-variant-numeric: tabular-nums;
   font-size: var(--fs-meta);
-  line-height: var(--lh-ui);
-  color: #8eaeb5;
-  padding: 2px 6px 4px;
+  white-space: nowrap;
 }
 
-/* Chronological log rows (oldest at top, newest at bottom) */
 .ef-log-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
 }
 
 .ef-log-entry {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 5px 7px;
-  border-radius: 4px;
-  background: rgba(14, 24, 30, 0.56);
-  border: 1px solid rgba(90, 122, 132, 0.2);
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 5px 10px;
 }
 
-.ef-log-group.is-current .ef-log-entry {
-  background: rgba(29, 44, 48, 0.92);
-  border-color: rgba(255, 218, 84, 0.26);
+.ef-log-entry + .ef-log-entry {
+  border-top: 1px solid #30444a;
 }
 
-.ef-log-group.is-current .ef-log-entry.is-latest {
-  border-color: rgba(255, 218, 84, 0.52);
-  animation: ef-log-arrive 420ms ease-out;
+.ef-log-entry.is-latest {
+  background: #2c3029;
+  animation: ef-log-arrive 360ms ease-out;
 }
 
 @keyframes ef-log-arrive {
-  from {
-    background: rgba(84, 68, 22, 0.65);
-  }
-  to {
-    background: rgba(29, 44, 48, 0.92);
-  }
+  from { background: #54451e; }
 }
 
-.ef-log-group.is-prev .ef-log-entry {
-  background: rgba(17, 30, 41, 0.7);
-  border-color: rgba(89, 181, 255, 0.18);
-}
-
-.ef-log-entry-top {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+.ef-log-context {
+  display: grid;
+  justify-items: center;
   gap: 4px;
-}
-
-/* Crisp pixel square tone marker (replaces thick left stripes) */
-.ef-log-tone-dot {
-  width: 5px;
-  height: 5px;
-  flex: none;
-  background: #678791;
-}
-
-.ef-log-tone-dot.is-good {
-  background: #48c78e;
-}
-
-.ef-log-tone-dot.is-gold {
-  background: var(--gold);
-}
-
-.ef-log-tone-dot.is-bad {
-  background: #ff6b6b;
-}
-
-.ef-log-tone-dot.is-info {
-  background: #59b5ff;
+  line-height: var(--lh-ui);
+  font-size: var(--fs-meta);
+  color: #a6c2c9;
 }
 
 .ef-log-src {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 4px;
-  border-radius: 3px;
-  font-size: var(--fs-badge);
+  width: 100%;
+  padding: 2px 0;
+  text-align: center;
   line-height: var(--lh-tight);
-  white-space: nowrap;
+  clip-path: var(--px-clip-xs);
+  color: #8df2e4;
+  background: #1a4745;
 }
 
 .ef-log-src.is-skill {
-  background: #472875;
-  color: #e4d4ff;
+  background: #50357b;
+  color: #ecdeff;
 }
 
-.ef-log-src.is-item {
+.ef-log-src.is-item,
+.ef-log-src.is-mutator {
   background: #593511;
   color: #ffd996;
 }
 
 .ef-log-src.is-relic {
   background: #173a61;
-  color: #8fd2ff;
+  color: #9bd7ff;
 }
 
 .ef-log-src.is-boss {
@@ -378,19 +231,9 @@
   color: #ffb8b5;
 }
 
-.ef-log-src.is-mutator {
-  background: #572d14;
-  color: #ffcf96;
-}
-
 .ef-log-src.is-gilded {
   background: #573d0b;
   color: var(--gold);
-}
-
-.ef-log-src.is-rule {
-  background: #1a4745;
-  color: #8df2e4;
 }
 
 .ef-log-src.is-summary {
@@ -398,137 +241,109 @@
   color: #8af2be;
 }
 
+.ef-log-content {
+  overflow-wrap: anywhere;
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+
+.ef-log-entry-top,
+.ef-log-meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+
 .ef-log-title {
-  font-size: var(--fs-meta);
-  line-height: var(--lh-tight);
-  color: #ffffff;
-}
-
-.ef-log-group.is-prev .ef-log-title {
-  color: #d7e9f5;
-}
-
-.ef-log-group.is-older .ef-log-title,
-.ef-log-group.is-stage .ef-log-title {
-  color: #bdd3d9;
-}
-
-.ef-log-actor {
-  font-size: var(--fs-badge);
-  line-height: var(--lh-tight);
-  color: #a9c7cc;
-}
-
-.ef-log-priv {
-  padding: 1px 4px;
-  border-radius: 3px;
-  background: #4c370b;
-  border: 1px solid var(--gold);
-  color: var(--gold);
-  font-size: var(--fs-badge);
-  line-height: var(--lh-tight);
-  white-space: nowrap;
+  color: var(--paper);
 }
 
 .ef-log-delta {
   margin-left: auto;
-  padding: 1px 5px;
-  border-radius: 3px;
-  background: #233842;
-  color: #e6f4f4;
+  text-align: right;
   font-family: var(--amount);
-  font-size: var(--fs-meta);
-  line-height: var(--lh-tight);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  color: #9bd4ff;
 }
 
 .ef-log-delta.is-good {
-  background: #154231;
   color: #82f0bd;
 }
 
 .ef-log-delta.is-gold {
-  background: #4a350b;
   color: var(--gold);
 }
 
 .ef-log-delta.is-bad {
-  background: #541c24;
   color: #ff9c94;
 }
 
-.ef-log-delta.is-info {
-  background: #173a59;
-  color: #9bd4ff;
-}
-
-.ef-log-detail {
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
+.ef-log-meta {
+  margin-top: 2px;
   font-size: var(--fs-meta);
-  line-height: var(--lh-ui);
-  color: #dff0f0;
-  word-break: break-word;
+  color: #abd2df;
 }
 
-.ef-log-group.is-prev .ef-log-detail {
-  color: #abc5d6;
-}
-
-.ef-log-group.is-older .ef-log-detail,
-.ef-log-group.is-stage .ef-log-detail {
-  color: #98b5bc;
-}
-
-.ef-log-phase {
-  flex: none;
-  padding: 1px 4px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.08);
-  color: #a3c4cb;
-  font-size: var(--fs-badge);
-  line-height: var(--lh-tight);
-}
-
-/* Floating jump-to-bottom pill when user scrolls up to read history */
-.ef-log-jump {
-  position: absolute;
-  left: 50%;
-  bottom: 8px;
-  transform: translateX(-50%);
-  z-index: 2;
+.ef-log-priv {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-height: 24px;
-  padding: 3px 10px;
-  border-radius: 4px;
-  background: rgba(23, 41, 49, 0.96);
-  border: 1px solid #75a3ad;
-  box-shadow: 0 3px 0 rgba(8, 14, 17, 0.65);
-  color: #e6f6f6;
-  font-size: var(--fs-badge);
-  line-height: var(--lh-tight);
+  gap: 3px;
+  color: var(--gold);
   white-space: nowrap;
 }
 
-.ef-log-jump:hover {
-  background: #2b4e5c;
-  border-color: var(--bal-rim);
-  color: #ffffff;
+.ef-log-detail {
+  margin-top: 2px;
+  color: var(--detail);
+  text-wrap: pretty;
 }
 
-.ef-log-jump.has-new {
+.ef-log-jump {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  transform: translateX(-50%);
+  z-index: 2;
+  gap: 4px;
+  padding: 6px 10px;
+  background: var(--bal-slate);
+  clip-path: var(--px-clip-sm);
+  color: var(--paper);
+  font-size: var(--fs-meta);
+}
+
+.ef-log-jump.has-new,
+.ef-log-jump:hover,
+.ef-log-jump:focus-visible {
   background: var(--gold);
-  border-color: #fff3b0;
-  color: #131922;
+  color: var(--ink);
 }
 
-.ef-log-jump.has-new:hover {
-  background: #ffe47d;
-  color: #101222;
+@container (max-width: 246px) {
+  .ef-log-head {
+    gap: 2px;
+    padding: 1px 0 3px 4px;
+    font-size: var(--fs-ui);
+  }
+
+  .ef-log-head .block.tool {
+    width: 32px;
+    min-height: 32px;
+    height: 32px;
+  }
+
+  .ef-log-hand-sep {
+    min-height: 24px;
+    padding: 3px 6px;
+    gap: 6px;
+  }
+
+  .ef-log-entry {
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: 6px;
+    padding: 4px 6px;
+  }
 }
 
 /* Resize handles along free edges (panel is anchored top-right) */
@@ -628,22 +443,10 @@
 
 @media (max-width: 760px), (max-height: 440px) {
   .ef-log-panel {
+    --log-min-height: 120px;
     top: calc(var(--bar-top, 6px) + 46px);
     width: min(226px, 44vw);
     height: min(172px, calc(100dvh - 108px));
-    min-height: 120px;
-  }
-  .ef-log-head {
-    padding: 4px 6px 4px 8px;
-  }
-  .ef-log-body {
-    padding: 5px 6px 14px 6px;
-  }
-  .ef-log-stream {
-    gap: 6px;
-  }
-  .ef-log-entry {
-    padding: 4px 5px;
   }
 }
 
