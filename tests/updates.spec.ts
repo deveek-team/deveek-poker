@@ -47,6 +47,7 @@ test('manual repair restores missing and corrupt offline files without losing th
   await repair.click()
   await expect(page.getByText('缓存已修复')).toBeVisible({ timeout: 15000 })
   await page.getByRole('button', { name: '重新加载' }).click()
+  await expect(page.getByRole('dialog', { name: '更新日志' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '创建房间' })).toBeVisible()
   const restored = await page.evaluate(async () => {
     const cache = await caches.open('deveek-static-' + document.documentElement.dataset.build)
@@ -102,18 +103,19 @@ test('the HTML, worker and uncached version endpoint identify the same build', a
   }
 })
 
-test('a release updates the idle tab and lets a practice hand finish in another tab', async ({ page, context, baseURL }) => {
+test('a release prompts without silent reload, transitions smoothly on click, and fresh tabs load the new build directly', async ({ page, context, baseURL }) => {
   const { version } = await (await fetch(baseURL + '/version.json')).json()
   const next = 'abcdef0123456789'
   let release = version
   let html = version
   let checks = 0
   const origin = createServer(async (req, res) => {
-    if (req.url === '/version.json') checks++
+    const pathname = new URL(req.url!, 'http://127.0.0.1').pathname
+    if (pathname === '/version.json') checks++
     const served = await fetch(baseURL + req.url!, { method: req.method, body: req.method === 'POST' ? await new Response(req as any).text() : undefined })
     res.writeHead(served.status, { 'content-type': served.headers.get('content-type')!, 'cache-control': 'no-store' })
-    if (['/', '/index.html', '/sw.js', '/version.json'].includes(req.url!)) {
-      const build = req.url === '/' || req.url === '/index.html' ? html : release
+    if (['/', '/index.html', '/sw.js', '/version.json'].includes(pathname)) {
+      const build = pathname === '/' || pathname === '/index.html' ? html : release
       res.end((await served.text()).replace(version, build))
     } else res.end(Buffer.from(await served.arrayBuffer()))
   })
@@ -124,13 +126,16 @@ test('a release updates the idle tab and lets a practice hand finish in another 
     await page.goto(url)
     await login(page)
     await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
+    // Production builds must ignore the dev-only updatePreview parameter.
+    await expect(page.getByRole('button', { name: /发现新版本|新版本已就绪/ })).toHaveCount(0)
     await page.getByRole('button', { name: '创建房间' }).click()
     await page.getByRole('button', { name: '单人模式' }).click()
     await page.getByRole('button', { name: '开始游戏' }).click()
     await expect(page.locator('.game')).toBeVisible()
     const home = await context.newPage()
-    await home.goto(url)
+    await home.goto(url + '/?updatePreview=ready')
     await expect(home.locator('footer')).toContainText(version.slice(0, 7))
+    await expect(home.getByRole('button', { name: /更新新版/ })).toHaveCount(0)
     await expect.poll(() => checks).toBeGreaterThan(0)
     // The worker has been published, but a replica still serves the previous HTML.
     release = 'bad0000000000000'
@@ -139,18 +144,49 @@ test('a release updates the idle tab and lets a practice hand finish in another 
     expect(await home.evaluate(() => caches.keys())).toContain('deveek-static-' + version)
     expect(await home.evaluate(() => caches.keys())).not.toContain('deveek-static-' + release)
     await expect(home.locator('footer')).toContainText(version.slice(0, 7))
+    // Publish matching HTML and worker: home should NOT silently reload; it should show the update pill.
     const before = checks
     html = next
     release = next
     await home.evaluate(() => window.dispatchEvent(new Event('online')))
     await expect.poll(() => checks).toBeGreaterThan(before)
-    await expect(home.locator('footer')).toContainText(next.slice(0, 7), { timeout: 15000 })
+    const homeUpdateBtn = home.getByRole('button', { name: /新版本已就绪/ })
+    await expect(homeUpdateBtn).toBeVisible({ timeout: 15000 })
+    await expect(home.locator('html')).toHaveAttribute('data-build', version)
     expect(await home.evaluate(() => caches.keys())).not.toContain('deveek-static-' + version)
+    // Clicking the update pill smoothly switches to the new build without a login screen flash.
+    await homeUpdateBtn.click()
+    await expect(home.locator('html')).toHaveAttribute('data-build', next, { timeout: 15000 })
+    await expect(home.locator('footer')).toContainText(next.slice(0, 7))
+    await expect(home.getByRole('button', { name: '创建房间' })).toBeVisible()
+    await expect(home.getByRole('button', { name: /新版本已就绪/ })).toHaveCount(0)
+    // The active game tab stayed uninterrupted on the previous build, and leaving returns to home with the prompt.
     await expect(page.locator('html')).toHaveAttribute('data-build', version)
     await expect(page.locator('.game')).toBeVisible()
     await page.getByRole('button', { name: '离开房间' }).click()
     await page.getByRole('button', { name: '离开', exact: true }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-build', version)
+    const pageUpdateBtn = page.getByRole('button', { name: /新版本已就绪/ })
+    await expect(pageUpdateBtn).toBeVisible()
+    await pageUpdateBtn.click()
+    await expect(page.locator('html')).toHaveAttribute('data-build', next, { timeout: 15000 })
     await expect(page.locator('footer')).toContainText(next.slice(0, 7))
+    // Fresh navigation after another release loads the newest HTML directly via network-first navigation,
+    // silently syncing the service worker in the background without prompting for a second reload.
+    const latest = '1122334455667788'
+    html = latest
+    release = latest
+    const fresh = await context.newPage()
+    await fresh.goto(url)
+    await expect(fresh.locator('html')).toHaveAttribute('data-build', latest)
+    await expect(fresh.locator('footer')).toContainText(latest.slice(0, 7))
+    await expect(fresh.getByRole('button', { name: '创建房间' })).toBeVisible()
+    await expect.poll(async () => {
+      const names = await fresh.evaluate(() => caches.keys())
+      return names.includes('deveek-static-' + latest)
+    }, { timeout: 15000 }).toBe(true)
+    await expect(fresh.getByRole('button', { name: /新版本已就绪/ })).toHaveCount(0)
+    await fresh.close()
   } finally {
     origin.closeAllConnections()
     await new Promise<void>(done => origin.close(() => done()))

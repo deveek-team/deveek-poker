@@ -416,6 +416,24 @@ footer > span,
   align-items: center;
   gap: 9px;
 }
+footer .footer-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+footer .update-pill {
+  --clip: var(--px-clip-sm);
+  --drop: 3px;
+  --by: 7px;
+  height: 44px;
+  min-height: 44px;
+  margin-block: -12px;
+  padding: 0 11px;
+  gap: 6px;
+  font-size: var(--fs-ui);
+  white-space: nowrap;
+}
 footer .version {
   pointer-events: auto;
   min-height: 40px;
@@ -427,6 +445,70 @@ footer .version:hover,
 footer .version:focus-visible,
 footer .version:active {
   color: var(--gold);
+}
+@media (max-width: 780px) {
+  footer:has(.update-pill) .suits {
+    display: none;
+  }
+}
+.update-curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #09262f;
+  color: var(--paper);
+  font-size: var(--fs-body);
+  line-height: var(--lh-ui);
+  text-shadow: 0 2px var(--ink);
+}
+.update-curtain-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px;
+  background: #17303c;
+  clip-path: var(--px-clip-sm);
+  box-shadow: 0 4px var(--ink);
+  color: #8ff2cb;
+}
+.update-curtain.is-entering {
+  animation: update-curtain-in 200ms ease-out forwards;
+}
+.update-curtain.is-leaving {
+  pointer-events: none;
+  animation: update-curtain-out 260ms ease-out forwards;
+}
+.app.still .update-curtain.is-entering,
+.app.still .update-curtain.is-leaving,
+.app.still .update-curtain .spin {
+  animation: none;
+}
+.update-curtain .spin {
+  animation: update-spin 900ms steps(8) infinite;
+}
+@keyframes update-curtain-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes update-curtain-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes update-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 dialog.changelog {
   width: min(560px, 94%);
@@ -507,6 +589,13 @@ dialog.changelog {
   footer .version {
     min-height: 32px;
     margin-block: -6px;
+  }
+  footer .update-pill {
+    --by: 5px;
+    height: 36px;
+    min-height: 36px;
+    margin-block: -8px;
+    padding: 0 9px;
   }
   .changelog .modal-title {
     padding-bottom: 8px;

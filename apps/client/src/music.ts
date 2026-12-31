@@ -35,6 +35,18 @@ function createTrack(name: TrackName, pack: MusicPack, level: number) {
 }
 
 type Track = ReturnType<typeof createTrack>
+const activeTrackSets = new Set<Map<TrackKey, Track>>()
+
+export function fadeOutMusic(duration = 180) {
+  for (const tracks of activeTrackSets) {
+    for (const track of tracks.values()) {
+      if (track.id === undefined || !track.sound.playing(track.id)) continue
+      clearTimeout(track.fadeTimer)
+      track.fadeTimer = undefined
+      fade(track, track.id, 0, duration)
+    }
+  }
+}
 
 function fade(track: Track, id: number, target: number, duration: number) {
   const from = track.sound.volume(id)
@@ -118,8 +130,10 @@ export function useBackgroundMusic(
 
   useEffect(() => {
     const tracks = music.current
+    activeTrackSets.add(tracks)
 
     return () => {
+      activeTrackSets.delete(tracks)
       for (const track of tracks.values()) {
         clearTimeout(track.fadeTimer)
         track.sound.unload()

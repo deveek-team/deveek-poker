@@ -1,15 +1,61 @@
 import { useEffect, useRef, useState } from 'react'
 import { version } from '../package.json'
+import { fadeOutMusic } from './music'
 import { native } from './network'
 
 const build = document.documentElement.dataset.build!
 export const versionLabel = `v${version} · ${build.slice(0, 7)}`
-const enabled = import.meta.env.PROD && !native
-type Status = 'idle' | 'checking' | 'current' | 'downloading' | 'ready' | 'failed' | 'repairing' | 'repaired' | 'repairFailed'
+const TRANSITION_KEY = 'poker-update-transition'
+const TRANSITION_TTL = 15000
+
+type Status =
+  | 'idle'
+  | 'checking'
+  | 'current'
+  | 'downloading'
+  | 'ready'
+  | 'failed'
+  | 'repairing'
+  | 'repaired'
+  | 'repairFailed'
+  | 'applying'
+
+type PreviewStatus = Extract<Status, 'ready' | 'repaired' | 'failed' | 'applying'>
+
+const previewStatuses = new Set<PreviewStatus>(['ready', 'repaired', 'failed', 'applying'])
+const devPreview: PreviewStatus | undefined = (() => {
+  if (!import.meta.env.DEV) return undefined
+  const value = new URLSearchParams(location.search).get('updatePreview') as PreviewStatus | null
+  return value && previewStatuses.has(value) ? value : undefined
+})()
+
+const enabled = (import.meta.env.PROD && !native) || Boolean(devPreview)
+
 export type WebUpdates = {
   status: Status
   canRepair: boolean
   check: (repair?: boolean) => void
+  apply: () => void
+}
+
+export function consumeUpdateTransition(): boolean {
+  try {
+    const raw = sessionStorage.getItem(TRANSITION_KEY)
+    if (!raw) return false
+    sessionStorage.removeItem(TRANSITION_KEY)
+    const parsed = JSON.parse(raw) as { ts?: number }
+    return typeof parsed?.ts === 'number' && Date.now() - parsed.ts < TRANSITION_TTL
+  } catch {
+    return false
+  }
+}
+
+function markUpdateTransition() {
+  try {
+    sessionStorage.setItem(TRANSITION_KEY, JSON.stringify({ ts: Date.now() }))
+  } catch {
+    // Restricted storage still reloads normally.
+  }
 }
 
 function pageLocation() {
@@ -36,14 +82,17 @@ function repairCache(controller: ServiceWorker) {
   })
 }
 
-export function useWebUpdates(idle: boolean): WebUpdates | undefined {
-  const [status, setStatus] = useState<Status>('idle')
+export function useWebUpdates(motion = true): WebUpdates | undefined {
+  const [status, setStatus] = useState<Status>(() => devPreview ?? 'idle')
   const [canRepair, setCanRepair] = useState(false)
   const checkNow = useRef<(repair?: boolean) => void>(() => {})
   const destination = useRef<string | undefined>(undefined)
+  const applying = useRef(devPreview === 'applying')
+  const motionRef = useRef(motion)
+  motionRef.current = motion
 
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled || devPreview) return
     let workers: ServiceWorkerContainer | undefined
     try {
       workers = navigator.serviceWorker
@@ -58,24 +107,55 @@ export function useWebUpdates(idle: boolean): WebUpdates | undefined {
     let installed = ''
     let ready = false
     let retryRepair = false
-    const identify = () => workers?.controller?.postMessage('get-build')
+    let controllerChanged = false
+    const identify = () => {
+      const controller = workers?.controller
+      if (!controller) return
+      if (controller.state === 'activated') {
+        controller.postMessage('get-build')
+        return
+      }
+      const onState = () => {
+        if (controller.state === 'activated' || controller.state === 'redundant') {
+          controller.removeEventListener('statechange', onState)
+          if (!stopped && controller.state === 'activated' && workers?.controller === controller) {
+            controller.postMessage('get-build')
+          }
+        }
+      }
+      controller.addEventListener('statechange', onState)
+    }
+    const onControllerChange = () => {
+      controllerChanged = true
+      identify()
+    }
     function onMessage(event: MessageEvent) {
       if (event.source !== workers?.controller || event.data?.type !== 'build') return
       installed = event.data.version
       setCanRepair(installed === build)
-      if (installed !== build) {
-        // A different tab can complete the update while this one is playing.
+      if (controllerChanged && installed !== build) {
+        // A different tab completed an update while this one stays on the previous build.
         ready = true
         destination.current = undefined
         setStatus('ready')
       }
     }
     workers?.addEventListener('message', onMessage)
-    workers?.addEventListener('controllerchange', identify)
+    workers?.addEventListener('controllerchange', onControllerChange)
     identify()
 
+    async function syncWorker(registration: ServiceWorkerRegistration | undefined, target: string) {
+      if (!registration || !workers) throw new Error('Missing registration')
+      if (!registration.installing) await registration.update()
+      const worker = registration.installing ?? registration.waiting
+      if (worker) await activation(worker)
+      await confirmBuild(workers, target)
+      installed = target
+      setCanRepair(installed === build)
+    }
+
     async function check(manual = false, repair = false) {
-      if (stopped || ready || document.hidden) return
+      if (stopped || ready || applying.current || document.hidden) return
       if (checking) {
         if (manual) {
           queued = repair ? 'repair' : 'check'
@@ -100,8 +180,18 @@ export function useWebUpdates(idle: boolean): WebUpdates | undefined {
             if (workers.controller) throw error
           }
         }
-        if (stopped || ready) return
+        if (stopped || ready || applying.current) return
+        if (workers?.controller && !installed) {
+          installed = await readBuild(workers)
+          if (installed) setCanRepair(installed === build)
+        }
+        if (stopped || ready || applying.current) return
         if (target === build) {
+          // Network-first navigation can load the latest HTML before the previous SW upgrades.
+          if (workers?.controller && installed && installed !== build) {
+            await syncWorker(registration, target)
+          }
+          if (stopped || ready || applying.current) return
           if (repair && workers?.controller) {
             await repairCache(workers.controller)
             ready = true
@@ -116,36 +206,35 @@ export function useWebUpdates(idle: boolean): WebUpdates | undefined {
           next.searchParams.set('_build', target)
           const html = await fetch(next, { cache: 'no-store', signal: AbortSignal.timeout(6000) })
           if (!html.ok || !(await html.text()).includes('data-build="' + target + '"')) throw new Error('Stale entry')
-          if (ready) return
+          if (ready || applying.current) return
+          ready = true
           destination.current = next.href
           setStatus('ready')
         } else {
           if (installed !== target) {
             setStatus('downloading')
-            if (!registration) throw new Error('Missing registration')
-            if (!registration.installing) await registration.update()
-            const worker = registration.installing ?? registration.waiting
-            if (worker) await activation(worker)
-            if (!ready) await confirmBuild(workers, target)
+            await syncWorker(registration, target)
           }
+          if (stopped || applying.current) return
+          ready = true
           destination.current = undefined
           setStatus('ready')
         }
         failures = 0
         retryRepair = false
       } catch {
-        if (ready || stopped) return
+        if (ready || stopped || applying.current) return
         failures++
         retryRepair = repair
         setStatus(repair ? 'repairFailed' : 'failed')
       } finally {
         checking = false
         const delay = failures === 1 ? 10000 : failures === 2 ? 30000 : 60000
-        if (queued && !document.hidden) {
+        if (queued && !document.hidden && !applying.current) {
           const action = queued
           queued = undefined
           void check(true, action === 'repair')
-        } else if (!stopped && !ready) timer = window.setTimeout(automatic, delay)
+        } else if (!stopped && !ready && !applying.current) timer = window.setTimeout(automatic, delay)
       }
     }
     const automatic = () => void check(false, retryRepair)
@@ -159,18 +248,63 @@ export function useWebUpdates(idle: boolean): WebUpdates | undefined {
       document.removeEventListener('visibilitychange', automatic)
       window.removeEventListener('online', automatic)
       workers?.removeEventListener('message', onMessage)
-      workers?.removeEventListener('controllerchange', identify)
+      workers?.removeEventListener('controllerchange', onControllerChange)
     }
   }, [])
 
-  useEffect(() => {
-    if (!idle || (status !== 'ready' && status !== 'repaired')) return
-    const page = pageLocation()
-    if (destination.current) page.replace(destination.current)
-    else page.reload()
-  }, [status, idle])
+  const apply = () => {
+    if (applying.current) return
+    applying.current = true
+    const smooth = motionRef.current
+    setStatus('applying')
+    fadeOutMusic(smooth ? 180 : 0)
+    markUpdateTransition()
+    const navigate = () => {
+      const page = pageLocation()
+      if (import.meta.env.DEV && devPreview) {
+        const next = new URL(page.href)
+        next.searchParams.delete('updatePreview')
+        page.replace(next.href)
+        return
+      }
+      if (destination.current) page.replace(destination.current)
+      else page.reload()
+    }
+    window.setTimeout(navigate, smooth ? 220 : 30)
+  }
 
-  return enabled ? { status, canRepair, check: repair => checkNow.current(repair) } : undefined
+  return enabled
+    ? {
+        status,
+        canRepair,
+        check: repair => {
+          if (import.meta.env.DEV && devPreview) {
+            setStatus(repair ? 'repaired' : 'ready')
+            return
+          }
+          checkNow.current(repair)
+        },
+        apply,
+      }
+    : undefined
+}
+
+function readBuild(workers: ServiceWorkerContainer) {
+  return new Promise<string>((resolve) => {
+    const finish = (version: string) => {
+      clearTimeout(timer)
+      workers.removeEventListener('message', received)
+      resolve(version)
+    }
+    const received = (event: MessageEvent) => {
+      if (event.source === workers.controller && event.data?.type === 'build') {
+        finish(event.data.version)
+      }
+    }
+    const timer = window.setTimeout(() => finish(''), 2000)
+    workers.addEventListener('message', received)
+    workers.controller?.postMessage('get-build')
+  })
 }
 
 function confirmBuild(workers: ServiceWorkerContainer, target: string) {

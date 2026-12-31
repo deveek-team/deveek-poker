@@ -120,15 +120,15 @@ export function Home({
   )
 }
 
-function UpdateControls({ updates, close }: { updates: WebUpdates; close: () => void }) {
-  const { status, canRepair, check } = updates
-  const busy = status === 'checking' || status === 'downloading' || status === 'repairing'
+function UpdateControls({ updates }: { updates: WebUpdates }) {
+  const { status, canRepair, check, apply } = updates
+  const busy = status === 'checking' || status === 'downloading' || status === 'repairing' || status === 'applying'
   const ready = status === 'ready' || status === 'repaired'
   const failed = status === 'failed' || status === 'repairFailed'
   const text = {
     idle: '', checking: '正在检查…', current: '已是最新版本', downloading: '正在下载新版本…',
     ready: '新版本已就绪', failed: '更新失败，将自动重试', repairing: '正在校验缓存…',
-    repaired: '缓存已修复', repairFailed: '修复失败，将自动重试',
+    repaired: '缓存已修复', repairFailed: '修复失败，将自动重试', applying: '正在切换新版本…',
   }[status]
   return (
     <div className="update-controls">
@@ -137,7 +137,7 @@ function UpdateControls({ updates, close }: { updates: WebUpdates; close: () => 
         <button onClick={() => check(true)}><Wrench size={16} />修复缓存</button>
       )}
       <button className={ready ? 'block green' : 'block blue'} disabled={busy}
-        onClick={ready ? close : () => check(status === 'repairFailed')}>
+        onClick={ready ? apply : () => check(status === 'repairFailed')}>
         <RefreshCw size={16} />
         {ready ? (status === 'ready' ? '立即更新' : '重新加载') : failed ? '立即重试' : '检查更新'}
       </button>
@@ -161,7 +161,7 @@ export function Changelog({ close, updates }: { close: () => void; updates?: Web
           </section>
         ))}
       </div>
-      {updates && <UpdateControls updates={updates} close={close} />}
+      {updates && <UpdateControls updates={updates} />}
     </Modal>
   )
 }

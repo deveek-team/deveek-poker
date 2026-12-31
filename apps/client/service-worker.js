@@ -129,6 +129,27 @@ self.addEventListener('activate', event => {
     await self.clients.claim()
   })())
 })
+async function navigateIndex(request) {
+  const cached = await (await caches.open(key)).match('/index.html')
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 1200)
+  try {
+    const response = await fetch(request.url, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      signal: controller.signal,
+    })
+    clearTimeout(timer)
+    if (response.ok) {
+      const html = await response.clone().text()
+      if (html.includes('data-build="')) return response
+    }
+  } catch {
+    clearTimeout(timer)
+  }
+  return cached || fetch(request)
+}
+
 self.addEventListener('fetch', event => {
   const {request}=event
   if(request.method!=='GET')return
@@ -139,6 +160,10 @@ self.addEventListener('fetch', event => {
     if(isChunk(path)){
       event.respondWith(caches.match(path, {cacheName:previousChunks}).then(cached => cached || fetch(request)))
     }
+    return
+  }
+  if(path==='/index.html' && request.mode==='navigate'){
+    event.respondWith(navigateIndex(request))
     return
   }
   event.respondWith((async()=>{

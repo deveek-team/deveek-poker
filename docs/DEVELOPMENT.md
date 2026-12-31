@@ -90,6 +90,7 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 | 手机帧间隔 | 开发版登录后带 `?debug=1` 查看 [DEBUG 标题](../apps/client/src/Extras.tsx)，自动化用 [mobile-rendering.spec.ts](../tests/mobile-rendering.spec.ts) | 每两秒显示游戏内 `requestAnimationFrame` 的平均频率和最长间隔，切回前台重新采样。分别在横屏和锁竖屏时看大厅、陪练行动、翻牌和全下。记录设备、浏览器与节能设置。回调频率不能直接代表屏幕刷新率或 GPU 实际呈现的帧数。 |
 | 本局结算 | `pnpm exec playwright test -g "settlement after hand"`（[browser.spec.ts](../tests/browser.spec.ts)） | 双人自动发牌桌，预约、撤销、弃牌结束本手、全桌查看与继续 |
 | 历史盈亏榜 | 开发版 [localhost:5173/?leaderboard=demo](http://localhost:5173/?leaderboard=demo)（[示例](../apps/client/src/ranking-preview.ts)） | 登录后直达长名单，点本人行展开同花顺等示例战绩。仅本地展示，不读写真实榜单，去掉参数刷新即可退出。固定牌序和模拟结算见 [history.test.ts](../tests/history.test.ts)。 |
+| 网页更新提示与过场 | 开发版 `?updatePreview=ready\|repaired\|failed\|applying`（[updates.ts](../apps/client/src/updates.ts)） | 仅 `import.meta.env.DEV` 生效；直达首页右下角「更新新版」/「重新加载」按钮、失败警告或切换新版本过场幕布，点更新可完整复现淡出重载淡入效果，生产构建自动剔除。端到端验收见 [updates.spec.ts](../tests/updates.spec.ts)。 |
 
 ## 验收
 
@@ -243,7 +244,9 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 
 [更新检查](../apps/client/src/updates.ts)在生产网页启动、回到前台、恢复联网和前台每分钟触发。检查或更新失败后依次间隔 10 秒、30 秒、60 秒重试，之后保持每分钟一次。首页版本号旁会出现警告，点版本号可手动检查或重试。
 
-有 Service Worker 控制页面时，等新版[离线缓存](../apps/client/service-worker.js)接管后再刷新。「修复缓存」按构建清单校验当前版本，仅重新下载缺失或损坏的文件，校验通过后才写入。无 Service Worker 控制的网页（如局域网 HTTP）先验证带构建号的入口 HTML 与 `/version.json` 一致，再用该地址加载。两种路径都只在空闲首页刷新，牌局、重连和弹窗等到回首页再更新。
+[离线缓存](../apps/client/service-worker.js)对页面导航请求 `/index.html` 采用短超时（1.2 秒）网络优先策略，离线、超时或响应异常时即时回退本地缓存，使在线用户发版后首次打开即可直接进入新版，并在后台静默升级 Service Worker。会话恢复采用乐观模式，已有本机凭据时直接进入首页并后台校验 `/identity/session`，避免重载时闪现「正在登录…」。
+
+有 Service Worker 控制页面时，后台等待新版[离线缓存](../apps/client/service-worker.js)接管后进入就绪态；「修复缓存」按构建清单校验当前版本，仅重新下载缺失或损坏的文件，校验通过后才写入。无 Service Worker 控制的网页（如局域网 HTTP）先验证带构建号的入口 HTML 与 `/version.json` 一致，再进入就绪态。两种路径就绪后**均不再在空闲首页静默自动强刷**，而是在首页右下角版本号旁显示「更新新版」（缓存修复后为「重新加载」），玩家点击该按钮或更新日志内「立即更新」后淡出配乐并经深色过场幕布平滑切换，牌局、重连和弹窗全程不被打断。
 
 ### Docker
 

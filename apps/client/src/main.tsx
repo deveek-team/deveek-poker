@@ -10,13 +10,14 @@ import {
   Coffee,
   Ellipsis,
   Flag,
+  RefreshCw,
   Settings as Gear,
   Signal,
   ScrollText,
   TriangleAlert,
   WifiOff,
 } from 'lucide-react'
-import type { Profile, Session } from '@deveek/protocol'
+import type { JokerId, Profile, Session } from '@deveek/protocol'
 import './fonts.css'
 import './theme.css'
 import './table.css'
@@ -42,7 +43,7 @@ import {
   ChallengeShopScreen,
   ChallengeSummaryScreen,
 } from './ChallengeViews'
-import { useWebUpdates, versionLabel } from './updates'
+import { consumeUpdateTransition, useWebUpdates, versionLabel } from './updates'
 import { audio, listenForControls, warmButtonSound } from './sound'
 import { useBackgroundMusic } from './music'
 import { installMobileInputBridge } from './mobile-input'
@@ -103,10 +104,20 @@ function Root() {
   useEffect(preloadCardBacks, [])
   const [handMusic, setHandMusic] = useState<TableMusic>()
   const [room, setRoom] = useState<RoomScene>()
-  const [canReload, setCanReload] = useState(false)
-  const updates = useWebUpdates(canReload)
+  const [enteringFromUpdate, setEnteringFromUpdate] = useState(() => consumeUpdateTransition())
+  const updates = useWebUpdates(prefs.motion)
+  useEffect(() => {
+    if (!enteringFromUpdate) return
+    if (!prefs.motion) {
+      setEnteringFromUpdate(false)
+      return
+    }
+    const timer = window.setTimeout(() => setEnteringFromUpdate(false), 300)
+    return () => clearTimeout(timer)
+  }, [enteringFromUpdate, prefs.motion])
   useBackgroundMusic(prefs.sound && (prefs.music ?? true), musicPack(prefs.musicPack),
     handMusic, prefs.musicVolume, !!room)
+  const applyingUpdate = updates?.status === 'applying'
   return (
     <CardBackContext.Provider value={cardBack(prefs.cardBack)}>
       <div className={[
@@ -114,34 +125,47 @@ function Root() {
       ].filter(Boolean).join(' ')}>
         <Felt motion={prefs.motion} quiet={!!room} rank={room?.rank ?? -1} />
         {!room && <FloatingChips />}
-        <AccountGate prefs={prefs} change={change}>{(session, logout) => (
+        <AccountGate prefs={prefs} change={change}>{(session, logout, syncedJoker) => (
           <App
             session={session}
             logout={logout}
+            syncedJoker={syncedJoker}
             setHandMusic={setHandMusic}
             setRoom={setRoom}
-            setCanReload={setCanReload}
             updates={updates}
             prefs={prefs}
             change={change}
           />
         )}</AccountGate>
         <TooltipViewport />
+        {applyingUpdate ? (
+          <div className="update-curtain is-entering" role="status" aria-live="polite">
+            <span className="update-curtain-badge">
+              <RefreshCw size={18} className="spin" aria-hidden="true" />
+              正在切换新版本…
+            </span>
+          </div>
+        ) : enteringFromUpdate ? (
+          <div className="update-curtain is-leaving" aria-hidden="true" />
+        ) : null}
       </div>
     </CardBackContext.Provider>
   )
 }
-function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, prefs, change }: {
+function App({ session, logout, syncedJoker, setHandMusic, setRoom, updates, prefs, change }: {
   session: Session
   logout: () => void
+  syncedJoker?: JokerId
   setHandMusic: (music?: TableMusic) => void
   setRoom: (room?: RoomScene) => void
-  setCanReload: (idle: boolean) => void
   updates: ReturnType<typeof useWebUpdates>
   prefs: Preferences
   change: (prefs: Preferences) => void
 }) {
   const [joker, setJoker] = useState(() => cachedAvatar(session.name))
+  useEffect(() => {
+    if (syncedJoker) setJoker(syncedJoker)
+  }, [syncedJoker])
   const profile = { name: session.name, joker }
   const save = (p: Profile) => {
     setJoker(p.joker)
@@ -187,12 +211,8 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
     ? v.chat.filter((m) => m.id > readChatId && m.playerId !== self?.id).length
     : 0
   const reconnect = net.status === 'reconnecting'
-  const idle = !v && !inChallengeHub && !page && (net.status === 'ready' || net.status === 'offline')
   const updateFailed = updates?.status === 'failed' || updates?.status === 'repairFailed'
-  useEffect(() => {
-    setCanReload(idle)
-    return () => setCanReload(false)
-  }, [idle, setCanReload])
+  const updateReady = updates?.status === 'ready' || updates?.status === 'repaired'
   useEffect(() => {
     if (v?.code) warmButtonSound()
   }, [Boolean(v?.code)])
@@ -417,16 +437,29 @@ function App({ session, logout, setHandMusic, setRoom, setCanReload, updates, pr
               <Suit key={s} s={s} />
             ))}
           </div>
-          <button
-            className="version"
-            title={updateFailed ? '更新失败，点此重试' : '更新日志'}
-            aria-label={versionLabel + ' 更新日志' + (updateFailed ? ' 更新失败' : '')}
-            aria-haspopup="dialog"
-            onClick={() => open('changelog')}
-          >
-            {updateFailed ? <TriangleAlert size={18} color="var(--gold)" /> : <ScrollText size={16} />}
-            {versionLabel}
-          </button>
+          <div className="footer-right">
+            {updateReady && updates && page !== 'changelog' && (
+              <button
+                type="button"
+                className="block green update-pill"
+                onClick={updates.apply}
+                aria-label={updates.status === 'repaired' ? '缓存已修复，重新加载' : '新版本已就绪，点击更新'}
+              >
+                <RefreshCw size={14} aria-hidden="true" />
+                {updates.status === 'repaired' ? '重新加载' : '更新新版'}
+              </button>
+            )}
+            <button
+              className="version"
+              title={updateFailed ? '更新失败，点此重试' : updateReady ? '新版本已就绪，点此查看更新日志' : '更新日志'}
+              aria-label={versionLabel + ' 更新日志' + (updateFailed ? ' 更新失败' : updateReady ? ' 有新版本' : '')}
+              aria-haspopup="dialog"
+              onClick={() => open('changelog')}
+            >
+              {updateFailed ? <TriangleAlert size={18} color="var(--gold)" /> : <ScrollText size={16} />}
+              {versionLabel}
+            </button>
+          </div>
         </footer>
       )}
       {!v && (page === 'join' || page === 'create' || page === 'profile') && (

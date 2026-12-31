@@ -51,50 +51,60 @@ async function request(path: string, data: unknown) {
 }
 
 export function AccountGate({ children, ...preferences }: PreferenceProps & {
-  children: (session: Session, logout: () => void) => ReactNode
+  children: (session: Session, logout: () => void, syncedJoker?: JokerId) => ReactNode
 }) {
-  const [session, setSession] = useState<Session | undefined>()
-  const [checking, setChecking] = useState(true)
+  const [session, setSession] = useState<Session | undefined>(() => SessionSchema.safeParse(read(sessionKey)).data)
+  const [syncedJoker, setSyncedJoker] = useState<JokerId | undefined>()
   useEffect(() => {
+    let cancelled = false
     const saved = SessionSchema.safeParse(read(sessionKey)).data
     async function restore() {
       if (!saved) return
-      let current = saved
       try {
         const response = await request('/session', { ...saved, joker: pendingAvatar(saved.name) })
+        if (cancelled) return
         if (response.status === 401 || response.status === 400) {
           localStorage.removeItem(sessionKey)
           sessionStorage.removeItem(account(saved.name) + ':seat')
+          setSession((current) => (current?.token === saved.token ? undefined : current))
           return
         }
         if (response.status === 200) {
           const status = SessionStatusSchema.parse(await response.json())
-          if (status.joker) cacheAvatar(saved.name, status.joker)
+          if (cancelled) return
+          if (status.joker) {
+            cacheAvatar(saved.name, status.joker)
+            setSyncedJoker(status.joker)
+          }
           if (status.isTest !== undefined && status.isTest !== saved.isTest) {
-            current = { ...saved, isTest: status.isTest }
-            localStorage.setItem(sessionKey, JSON.stringify(current))
+            const next = { ...saved, isTest: status.isTest }
+            localStorage.setItem(sessionKey, JSON.stringify(next))
+            setSession((current) => (current?.token === saved.token ? next : current))
           }
         }
       } catch {
         // Cached practice remains available offline. Online rooms always verify the token.
       }
-      setSession(current)
     }
-    void restore().finally(() => setChecking(false))
+    void restore()
     const changed = (event: StorageEvent) => {
       if (event.key === sessionKey || event.key === 'poker-server' || event.key === null) location.reload()
     }
     window.addEventListener('storage', changed)
-    return () => window.removeEventListener('storage', changed)
+    return () => {
+      cancelled = true
+      window.removeEventListener('storage', changed)
+    }
   }, [])
   if (!session)
-    return checking ? <main className="login" role="status">正在登录…</main> : <LoginForm {...preferences} onLogin={setSession} />
+    return <LoginForm {...preferences} onLogin={(next) => { setSyncedJoker(undefined); setSession(next) }} />
   return children(session, () => {
     localStorage.removeItem(sessionKey)
     sessionStorage.removeItem(account(session.name) + ':seat')
     void request('/logout', session).catch(() => {})
+    setSyncedJoker(undefined)
     setSession(undefined)
-  })
+  }, syncedJoker)
 }
 
 function LoginForm({ onLogin, prefs, change }: PreferenceProps & { onLogin: (session: Session) => void }) {
