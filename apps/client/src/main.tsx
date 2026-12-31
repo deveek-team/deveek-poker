@@ -104,8 +104,9 @@ function Root() {
   useEffect(preloadCardBacks, [])
   const [handMusic, setHandMusic] = useState<TableMusic>()
   const [room, setRoom] = useState<RoomScene>()
+  const [canReload, setCanReload] = useState(false)
   const [enteringFromUpdate, setEnteringFromUpdate] = useState(() => consumeUpdateTransition())
-  const updates = useWebUpdates(prefs.motion)
+  const updates = useWebUpdates(canReload, prefs.motion)
   useEffect(() => {
     if (!enteringFromUpdate) return
     if (!prefs.motion) {
@@ -132,6 +133,7 @@ function Root() {
             syncedJoker={syncedJoker}
             setHandMusic={setHandMusic}
             setRoom={setRoom}
+            setCanReload={setCanReload}
             updates={updates}
             prefs={prefs}
             change={change}
@@ -142,7 +144,7 @@ function Root() {
           <div className="update-curtain is-entering" role="status" aria-live="polite">
             <span className="update-curtain-badge">
               <RefreshCw size={18} className="spin" aria-hidden="true" />
-              正在切换新版本…
+              {updates?.applyingKind === 'repair' ? '正在重新加载…' : '正在更新新版本…'}
             </span>
           </div>
         ) : enteringFromUpdate ? (
@@ -152,12 +154,13 @@ function Root() {
     </CardBackContext.Provider>
   )
 }
-function App({ session, logout, syncedJoker, setHandMusic, setRoom, updates, prefs, change }: {
+function App({ session, logout, syncedJoker, setHandMusic, setRoom, setCanReload, updates, prefs, change }: {
   session: Session
   logout: () => void
   syncedJoker?: JokerId
   setHandMusic: (music?: TableMusic) => void
   setRoom: (room?: RoomScene) => void
+  setCanReload: (idle: boolean) => void
   updates: ReturnType<typeof useWebUpdates>
   prefs: Preferences
   change: (prefs: Preferences) => void
@@ -211,8 +214,13 @@ function App({ session, logout, syncedJoker, setHandMusic, setRoom, updates, pre
     ? v.chat.filter((m) => m.id > readChatId && m.playerId !== self?.id).length
     : 0
   const reconnect = net.status === 'reconnecting'
+  const idle = !v && !inChallengeHub && !page && (net.status === 'ready' || net.status === 'offline')
   const updateFailed = updates?.status === 'failed' || updates?.status === 'repairFailed'
   const updateReady = updates?.status === 'ready' || updates?.status === 'repaired'
+  useEffect(() => {
+    setCanReload(idle)
+    return () => setCanReload(false)
+  }, [idle, setCanReload])
   useEffect(() => {
     if (v?.code) warmButtonSound()
   }, [Boolean(v?.code)])

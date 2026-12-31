@@ -128,7 +128,8 @@ function UpdateControls({ updates }: { updates: WebUpdates }) {
   const text = {
     idle: '', checking: '正在检查…', current: '已是最新版本', downloading: '正在下载新版本…',
     ready: '新版本已就绪', failed: '更新失败，将自动重试', repairing: '正在校验缓存…',
-    repaired: '缓存已修复', repairFailed: '修复失败，将自动重试', applying: '正在切换新版本…',
+    repaired: '缓存已修复', repairFailed: '修复失败，将自动重试',
+    applying: updates.applyingKind === 'repair' ? '正在重新加载…' : '正在更新新版本…',
   }[status]
   return (
     <div className="update-controls">

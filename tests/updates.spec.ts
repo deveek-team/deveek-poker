@@ -103,7 +103,7 @@ test('the HTML, worker and uncached version endpoint identify the same build', a
   }
 })
 
-test('a release prompts without silent reload, transitions smoothly on click, and fresh tabs load the new build directly', async ({ page, context, baseURL }) => {
+test('a release auto-updates idle home smoothly, keeps playing tabs uninterrupted, and fresh tabs load the new build directly', async ({ page, context, baseURL }) => {
   const { version } = await (await fetch(baseURL + '/version.json')).json()
   const next = 'abcdef0123456789'
   let release = version
@@ -144,31 +144,21 @@ test('a release prompts without silent reload, transitions smoothly on click, an
     expect(await home.evaluate(() => caches.keys())).toContain('deveek-static-' + version)
     expect(await home.evaluate(() => caches.keys())).not.toContain('deveek-static-' + release)
     await expect(home.locator('footer')).toContainText(version.slice(0, 7))
-    // Publish matching HTML and worker: home should NOT silently reload; it should show the update pill.
+    // Publish matching HTML and worker: idle home auto-transitions smoothly to the new build.
     const before = checks
     html = next
     release = next
     await home.evaluate(() => window.dispatchEvent(new Event('online')))
     await expect.poll(() => checks).toBeGreaterThan(before)
-    const homeUpdateBtn = home.getByRole('button', { name: /新版本已就绪/ })
-    await expect(homeUpdateBtn).toBeVisible({ timeout: 15000 })
-    await expect(home.locator('html')).toHaveAttribute('data-build', version)
-    expect(await home.evaluate(() => caches.keys())).not.toContain('deveek-static-' + version)
-    // Clicking the update pill smoothly switches to the new build without a login screen flash.
-    await homeUpdateBtn.click()
     await expect(home.locator('html')).toHaveAttribute('data-build', next, { timeout: 15000 })
     await expect(home.locator('footer')).toContainText(next.slice(0, 7))
     await expect(home.getByRole('button', { name: '创建房间' })).toBeVisible()
-    await expect(home.getByRole('button', { name: /新版本已就绪/ })).toHaveCount(0)
-    // The active game tab stayed uninterrupted on the previous build, and leaving returns to home with the prompt.
+    expect(await home.evaluate(() => caches.keys())).not.toContain('deveek-static-' + version)
+    // The active game tab stayed uninterrupted on the previous build, and leaving returns to idle home which auto-updates.
     await expect(page.locator('html')).toHaveAttribute('data-build', version)
     await expect(page.locator('.game')).toBeVisible()
     await page.getByRole('button', { name: '离开房间' }).click()
     await page.getByRole('button', { name: '离开', exact: true }).click()
-    await expect(page.locator('html')).toHaveAttribute('data-build', version)
-    const pageUpdateBtn = page.getByRole('button', { name: /新版本已就绪/ })
-    await expect(pageUpdateBtn).toBeVisible()
-    await pageUpdateBtn.click()
     await expect(page.locator('html')).toHaveAttribute('data-build', next, { timeout: 15000 })
     await expect(page.locator('footer')).toContainText(next.slice(0, 7))
     // Fresh navigation after another release loads the newest HTML directly via network-first navigation,

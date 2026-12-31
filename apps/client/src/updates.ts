@@ -34,6 +34,7 @@ const enabled = (import.meta.env.PROD && !native) || Boolean(devPreview)
 export type WebUpdates = {
   status: Status
   canRepair: boolean
+  applyingKind: 'update' | 'repair'
   check: (repair?: boolean) => void
   apply: () => void
 }
@@ -82,14 +83,17 @@ function repairCache(controller: ServiceWorker) {
   })
 }
 
-export function useWebUpdates(motion = true): WebUpdates | undefined {
+export function useWebUpdates(idle: boolean, motion = true): WebUpdates | undefined {
   const [status, setStatus] = useState<Status>(() => devPreview ?? 'idle')
   const [canRepair, setCanRepair] = useState(false)
+  const [applyingKind, setApplyingKind] = useState<'update' | 'repair'>('update')
   const checkNow = useRef<(repair?: boolean) => void>(() => {})
   const destination = useRef<string | undefined>(undefined)
   const applying = useRef(devPreview === 'applying')
   const motionRef = useRef(motion)
   motionRef.current = motion
+  const statusRef = useRef(status)
+  statusRef.current = status
 
   useEffect(() => {
     if (!enabled || devPreview) return
@@ -256,8 +260,9 @@ export function useWebUpdates(motion = true): WebUpdates | undefined {
     if (applying.current) return
     applying.current = true
     const smooth = motionRef.current
+    setApplyingKind(statusRef.current === 'repaired' ? 'repair' : 'update')
     setStatus('applying')
-    fadeOutMusic(smooth ? 180 : 0)
+    fadeOutMusic(smooth ? 240 : 0)
     markUpdateTransition()
     const navigate = () => {
       const page = pageLocation()
@@ -270,13 +275,19 @@ export function useWebUpdates(motion = true): WebUpdates | undefined {
       if (destination.current) page.replace(destination.current)
       else page.reload()
     }
-    window.setTimeout(navigate, smooth ? 220 : 30)
+    window.setTimeout(navigate, smooth ? 350 : 30)
   }
+
+  useEffect(() => {
+    if (devPreview || !idle || (status !== 'ready' && status !== 'repaired')) return
+    apply()
+  }, [status, idle])
 
   return enabled
     ? {
         status,
         canRepair,
+        applyingKind,
         check: repair => {
           if (import.meta.env.DEV && devPreview) {
             setStatus(repair ? 'repaired' : 'ready')
