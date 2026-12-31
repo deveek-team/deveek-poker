@@ -1,12 +1,24 @@
-import { Capacitor } from '@capacitor/core'
 import './fonts.css'
 import './window-frame.css'
 import './viewport.css'
-import { attachMobileInputHost } from './mobile-input'
+
+const win = window as typeof window & {
+  Capacitor?: { isNativePlatform?: () => boolean }
+  CapacitorCustomPlatform?: { name?: string }
+  androidBridge?: unknown
+  webkit?: { messageHandlers?: { bridge?: unknown } }
+}
+
+const isNative = Boolean(
+  win.Capacitor?.isNativePlatform?.() ||
+    (win.CapacitorCustomPlatform?.name && win.CapacitorCustomPlatform.name !== 'web') ||
+    win.androidBridge ||
+    win.webkit?.messageHandlers?.bridge,
+)
 
 const shouldWrap =
   window === window.top &&
-  !Capacitor.isNativePlatform() &&
+  !isNative &&
   (matchMedia('(pointer: coarse)').matches || innerWidth < innerHeight)
 
 if (shouldWrap) {
@@ -15,6 +27,7 @@ if (shouldWrap) {
   let rotated = innerWidth < innerHeight
   let imeOpen = false
   let imeOpenedWidth = 0
+  let closeHost: ((commit: boolean) => void) | undefined
 
   const applyRotation = (next: boolean) => {
     rotated = next
@@ -25,22 +38,13 @@ if (shouldWrap) {
     if (imeOpen) {
       // Ignore keyboard height shrink in portrait; only un-rotate on real physical rotation to landscape.
       if (innerWidth > imeOpenedWidth + 80 && innerWidth >= innerHeight) {
-        host.close(true)
+        closeHost?.(true)
         applyRotation(false)
       }
       return
     }
     applyRotation(innerWidth < innerHeight)
   }
-
-  const host = attachMobileInputHost(
-    () => rotated,
-    (open) => {
-      imeOpen = open
-      if (open) imeOpenedWidth = innerWidth
-      else syncRotation()
-    },
-  )
 
   applyRotation(rotated)
   const frame = document.createElement('iframe')
@@ -50,6 +54,18 @@ if (shouldWrap) {
   frame.allow = 'autoplay; clipboard-write'
   frame.src = url.href
   root.append(frame)
+
+  void import('./mobile-input').then(({ attachMobileInputHost }) => {
+    const host = attachMobileInputHost(
+      () => rotated,
+      (open) => {
+        imeOpen = open
+        if (open) imeOpenedWidth = innerWidth
+        else syncRotation()
+      },
+    )
+    closeHost = host.close
+  })
 
   window.addEventListener('resize', syncRotation)
   window.addEventListener('orientationchange', syncRotation)

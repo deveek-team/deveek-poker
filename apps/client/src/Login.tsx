@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { Eye, EyeOff, LogIn, Server } from 'lucide-react'
 import {
   DEFAULT_JOKER, LoginSchema, ProfileSchema, SessionProfileSchema, SessionSchema, SessionStatusSchema,
@@ -6,8 +6,11 @@ import {
 } from '@deveek/protocol'
 import { account, endpoint, parseEndpoint } from './network'
 import { Avatar, Modal, Picker, Tool } from './common'
-import { ServerForm, Settings, SettingsTools, type PreferenceProps } from './Extras'
+import { SettingsTools, type PreferenceProps } from './SettingsTools'
 import './login.css'
+
+const LazySettings = lazy(() => import('./Settings').then((m) => ({ default: m.Settings })))
+const LazyServerForm = lazy(() => import('./Settings').then((m) => ({ default: m.ServerForm })))
 
 const server = endpoint()
 const sessionKey = 'poker-session:' + server
@@ -221,10 +224,16 @@ function LoginForm({ onLogin, prefs, change }: PreferenceProps & { onLogin: (ses
           {busy ? '登录中…' : '登录'}
         </button>
       </form>
-      {settings === 'game' && <Settings prefs={prefs} change={change} close={() => showSettings(undefined)} />}
+      {settings === 'game' && (
+        <Suspense fallback={null}>
+          <LazySettings prefs={prefs} change={change} close={() => showSettings(undefined)} />
+        </Suspense>
+      )}
       {settings === 'server' && (
         <Modal title="服务器设置" close={() => showSettings(undefined)}>
-          <ServerForm close={() => showSettings(undefined)} />
+          <Suspense fallback={null}>
+            <LazyServerForm close={() => showSettings(undefined)} />
+          </Suspense>
         </Modal>
       )}
     </main>

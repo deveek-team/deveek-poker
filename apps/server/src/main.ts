@@ -147,6 +147,8 @@ const server = new Server({
           res.setHeader('Cache-Control', 'no-store')
         } else if (path.startsWith(distRoot + sep + 'assets' + sep)) {
           res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+        } else if (path.startsWith(distRoot + sep + 'fonts' + sep)) {
+          res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=2592000')
         } else if (path.startsWith(distRoot + sep + 'sounds' + sep) || path.startsWith(distRoot + sep + 'art' + sep)) {
           res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800')
         } else {

@@ -11,38 +11,15 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react'
-import { Modal, Tool } from './common'
-import { cardBack, cardBacks, cardBackSrc, type CardBackId } from './card-backs'
+import { Modal } from './common'
+import { cardBack, cardBacks, cardBackSrc } from './card-backs'
 import { endpoint, lanDebug, native, parseEndpoint } from './network'
-import { musicPack, musicPacks, type MusicPack } from './music-tracks'
+import { musicPack, musicPacks } from './music-tracks'
 import { previewEffects } from './sound'
+import { type PreferenceProps } from './SettingsTools'
 import './settings.css'
 
-export interface Preferences {
-  sound: boolean
-  volume?: number
-  effectsVolume?: number
-  musicVolume?: number
-  music?: boolean
-  musicPack?: MusicPack
-  cardBack?: CardBackId
-  crt: boolean
-  motion: boolean
-}
-export type PreferenceProps = { prefs: Preferences; change: (prefs: Preferences) => void }
-
-export function SettingsTools({ prefs, change, open }: PreferenceProps & { open?: () => void }) {
-  return (
-    <>
-      <Tool
-        title={prefs.sound ? '静音' : '开启声音'}
-        icon={prefs.sound ? Volume2 : VolumeX}
-        action={() => change({ ...prefs, sound: !prefs.sound })}
-      />
-      {open && <Tool title="游戏设置" icon={Gear} action={open} />}
-    </>
-  )
-}
+export { SettingsTools, type PreferenceProps, type Preferences } from './SettingsTools'
 
 const VOLUME_CHANNELS = [
   { key: 'volume', label: '总音量', icon: Volume2, tone: 'master' },

@@ -675,6 +675,36 @@ footer .suits {
   height: auto;
   display: block;
 }
+.emblem.has-motion .leaf {
+  animation: fan-leaf-in 0.75s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.emblem.has-motion .leaf0 { animation-delay: 0ms; }
+.emblem.has-motion .leaf1 { animation-delay: 45ms; }
+.emblem.has-motion .leaf2 { animation-delay: 90ms; }
+.emblem.has-motion .leaf3 { animation-delay: 135ms; }
+.emblem.has-motion .main-joker { animation-delay: 180ms; }
+.emblem.has-motion .wordmark {
+  animation: wordmark-pop 0.85s cubic-bezier(0.22, 1.35, 0.36, 1) 0.15s both;
+}
+@keyframes fan-leaf-in {
+  from {
+    transform: translateY(34px) rotate(0deg);
+  }
+}
+@keyframes wordmark-pop {
+  0% {
+    transform: scale(0.85);
+  }
+  55% {
+    transform: scale(1.03);
+  }
+  78% {
+    transform: scale(0.99);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
 .leaf0 {
   transform: rotate(-30deg);
   top: 10%;

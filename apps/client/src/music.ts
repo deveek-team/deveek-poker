@@ -222,6 +222,9 @@ export function useBackgroundMusic(
         for (const track of tracks.values()) pause(track)
         return
       }
+      // Wait until WebAudio is unlocked before fetching the 1.5MB theme track so first paint
+      // and webfont downloads are never starved by unplayable audio on cold load.
+      if (context && context.state !== 'running') return
       if (active.sound.state() === 'unloaded') active.sound.load()
       if (active.sound.state() !== 'loaded') return
       // Only decode table/hand tracks once the player enters a room, keeping Login/Home lean.
@@ -230,7 +233,6 @@ export function useBackgroundMusic(
         if (theme.sound.state() === 'unloaded') theme.sound.load()
         pumpPreload()
       }
-      if (context && context.state !== 'running') return
       bringIn(active, transition, gain.current)
       for (const [key, track] of [...tracks]) {
         if (key !== activeKey) fadeOut(tracks, key, track, transition)

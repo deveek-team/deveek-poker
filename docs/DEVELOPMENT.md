@@ -240,9 +240,11 @@ Playwright 测试复用 [fixtures.ts](../tests/fixtures.ts) 的静音处理。�
 
 ### 网页更新
 
-整包发布客户端。保留 `/`、`/index.html`、`/sw.js`、`/version.json` 的 `Cache-Control: no-store`，首次切换时清掉 CDN 旧缓存。首页末尾显示网页来源的构建哈希前七位。
+整包发布客户端。保留 `/`、`/index.html`、`/sw.js`、`/version.json` 的 `Cache-Control: no-store`，首次切换时清掉 CDN 旧缓存；`/assets/*` 使用 `immutable` 长缓存，`/fonts/*`、`/art/*`、`/sounds/*` 使用长缓存加 `stale-while-revalidate`。首页末尾显示网页来源的构建哈希前七位。
 
-[更新检查](../apps/client/src/updates.ts)在生产网页启动、回到前台、恢复联网和前台每分钟触发。检查或更新失败后依次间隔 10 秒、30 秒、60 秒重试，之后保持每分钟一次。首页版本号旁会出现警告，点版本号可手动检查或重试。
+生产构建在[离线插件](../apps/client/offline.ts)中向 `index.html` 自动注入主入口 chunk（`main-*.js` / `main-*.css`）与核心中文字体切片（`QiuYeYuanTi-16-core.woff2`）的预加载标签，消除[横屏入口](../apps/client/src/entry.ts)到主应用的串行等待；同时按场景懒加载牌桌（[RoomView.tsx](../apps/client/src/RoomView.tsx)）、肉鸽爬塔（[ChallengeHost.tsx](../apps/client/src/ChallengeHost.tsx)）及设置/规则/榜单/更新日志弹窗，并在浏览器解锁音频上下文前延迟拉取 `table-music.mp3`，避免首屏抢占带宽。若新增大段界面中文文案，可用[字体子集脚本](../scripts/font-subset.mjs)重新生成核心字体切片与互斥 `unicode-range`。
+
+[更新检查](../apps/client/src/updates.ts)在生产网页启动、回到前台、恢复联网和前台每分钟触发；首次冷访问（尚无已激活 Service Worker 时）会在首屏加载与核心字体就绪后再启动首次 SW 注册与后台预缓存，不与首屏渲染争抢带宽。检查或更新失败后依次间隔 10 秒、30 秒、60 秒重试，之后保持每分钟一次。首页版本号旁会出现警告，点版本号可手动检查或重试。
 
 [离线缓存](../apps/client/service-worker.js)对页面导航请求 `/index.html` 采用短超时（1.2 秒）网络优先策略，离线、超时或响应异常时即时回退本地缓存，使在线用户发版后首次打开即可直接进入新版，并在后台静默升级 Service Worker。会话恢复采用乐观模式，已有本机凭据时直接进入首页并后台校验 `/identity/session`，避免重载时闪现「正在登录…」。
 

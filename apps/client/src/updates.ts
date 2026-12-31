@@ -243,11 +243,57 @@ export function useWebUpdates(idle: boolean, motion = true): WebUpdates | undefi
     }
     const automatic = () => void check(false, retryRepair)
     checkNow.current = repair => void check(true, repair)
-    automatic()
+    // On a cold visit without an active Service Worker yet, wait until first paint & core
+    // fonts settle before starting the background precache so SW never competes with initial load.
+    let cancelColdStart: (() => void) | undefined
+    if (workers && !workers.controller) {
+      let launched = false
+      let fallbackTimer: number | undefined
+      let idleId: number | undefined
+      const launch = () => {
+        if (launched || stopped) return
+        launched = true
+        clearTimeout(fallbackTimer)
+        if (idleId !== undefined && typeof window.cancelIdleCallback === 'function') {
+          window.cancelIdleCallback(idleId)
+        }
+        window.removeEventListener('load', scheduleLaunch)
+        automatic()
+      }
+      const scheduleLaunch = () => {
+        if (launched || stopped) return
+        const settle = () => {
+          if (launched || stopped) return
+          if (typeof window.requestIdleCallback === 'function') {
+            idleId = window.requestIdleCallback(launch, { timeout: 400 })
+          } else {
+            fallbackTimer = window.setTimeout(launch, 120)
+          }
+        }
+        void Promise.race([
+          document.fonts?.ready ?? Promise.resolve(),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 1500)),
+        ]).then(settle)
+      }
+      fallbackTimer = window.setTimeout(launch, 2000)
+      if (document.readyState === 'complete') scheduleLaunch()
+      else window.addEventListener('load', scheduleLaunch, { once: true })
+      cancelColdStart = () => {
+        launched = true
+        clearTimeout(fallbackTimer)
+        if (idleId !== undefined && typeof window.cancelIdleCallback === 'function') {
+          window.cancelIdleCallback(idleId)
+        }
+        window.removeEventListener('load', scheduleLaunch)
+      }
+    } else {
+      automatic()
+    }
     document.addEventListener('visibilitychange', automatic)
     window.addEventListener('online', automatic)
     return () => {
       stopped = true
+      cancelColdStart?.()
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', automatic)
       window.removeEventListener('online', automatic)

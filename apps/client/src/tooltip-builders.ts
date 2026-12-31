@@ -813,31 +813,7 @@ export function buildConceptCardsTip(ids: readonly ConceptId[]): TooltipData | u
   return concepts.length ? { concepts } : undefined
 }
 
-export function buildConceptTip(
-  id: ConceptId,
-  overrides?: {
-    title?: string
-    badge?: string
-    subtitle?: string
-    body?: string
-    rows?: readonly TooltipRow[]
-    extraConcepts?: readonly ConceptId[]
-  },
-): TooltipData {
-  const spec = CONCEPTS[id]
-  const concepts = (overrides?.extraConcepts ?? [])
-    .filter((cid) => cid !== id && Boolean(CONCEPTS[cid]))
-    .map((cid) => CONCEPTS[cid])
-  return {
-    title: overrides?.title ?? spec.title,
-    badge: overrides?.badge ?? spec.badge,
-    subtitle: overrides?.subtitle,
-    body: overrides?.body ?? spec.summary,
-    tone: spec.tone,
-    rows: overrides?.rows,
-    concepts: concepts.length ? concepts : undefined,
-  }
-}
+export { buildConceptTip } from './glossary'
 
 export function buildChallengeEventChoiceSupplementTip(label: string, detail: string): TooltipData | undefined {
   const concepts = resolveConcepts({

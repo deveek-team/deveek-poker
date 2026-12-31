@@ -7,6 +7,8 @@
  * and `packages/protocol/src/index.ts`.
  */
 
+import type { TooltipData, TooltipRow } from './Tooltip'
+
 export type TooltipTone = 'neutral' | 'blue' | 'gold' | 'purple' | 'orange' | 'red' | 'green'
 
 export type ConceptId =
@@ -711,4 +713,30 @@ export function collectHighlightTerms(concepts: readonly ConceptSpec[]): string[
     for (const h of c.highlights ?? []) set.add(h)
   }
   return [...set].sort((a, b) => b.length - a.length)
+}
+
+export function buildConceptTip(
+  id: ConceptId,
+  overrides?: {
+    title?: string
+    badge?: string
+    subtitle?: string
+    body?: string
+    rows?: readonly TooltipRow[]
+    extraConcepts?: readonly ConceptId[]
+  },
+): TooltipData {
+  const spec = CONCEPTS[id]
+  const concepts = (overrides?.extraConcepts ?? [])
+    .filter((cid) => cid !== id && Boolean(CONCEPTS[cid]))
+    .map((cid) => CONCEPTS[cid])
+  return {
+    title: overrides?.title ?? spec.title,
+    badge: overrides?.badge ?? spec.badge,
+    subtitle: overrides?.subtitle,
+    body: overrides?.body ?? spec.summary,
+    tone: spec.tone,
+    rows: overrides?.rows,
+    concepts: concepts.length ? concepts : undefined,
+  }
 }
